@@ -1,0 +1,308 @@
+<Window
+    x:Class="MyEnv.Dialogs.ConfigEditorWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:MyEnv.Controls"
+    xmlns:vm="using:MyEnv.ViewModels"
+    Title="编辑配置">
+    <Grid x:Name="RootGrid" Background="Transparent">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 自定义标题栏：整个区域可拖动窗口，系统的最小化 / 关闭按钮绘制在右侧 -->
+        <Grid
+            x:Name="TitleBarDragRegion"
+            Grid.Row="0"
+            Padding="16,0,152,0"
+            Background="Transparent">
+            <StackPanel
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="10"
+                IsHitTestVisible="False">
+                <Image Width="18" Height="18" Source="Assets/app.png" />
+                <TextBlock
+                    x:Name="TitleBarText"
+                    VerticalAlignment="Center"
+                    FontSize="12"
+                    FontWeight="SemiBold"
+                    Text="编辑配置" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 浮动提示层：盖在内容上方，不占布局，出现后自动消失。 -->
+        <controls:ToastHost
+            x:Name="ToastElement"
+            Grid.Row="1"
+            Margin="16,8,16,0"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Top"
+            Canvas.ZIndex="10" />
+
+        <Grid
+            Grid.Row="1"
+            Margin="16,12,16,16"
+            ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="260" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 左侧：Nginx 实际会加载的所有配置文件 -->
+            <Border Padding="12" Style="{StaticResource CardStyle}">
+                <Grid RowSpacing="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Grid>
+                        <TextBlock
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Text="配置文件" />
+                        <TextBlock
+                            x:Name="FileCountText"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="0 个" />
+                    </Grid>
+
+                    <StackPanel
+                        Grid.Row="1"
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <Button
+                            x:Name="NewFileButton"
+                            Click="NewFileButton_Click"
+                            ToolTipService.ToolTip="在会被 include 的目录中新建配置文件">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon FontSize="12" Glyph="&#xE710;" />
+                                <TextBlock Text="新建" />
+                            </StackPanel>
+                        </Button>
+                        <Button
+                            x:Name="RefreshFilesButton"
+                            Click="RefreshFilesButton_Click"
+                            ToolTipService.ToolTip="重新扫描 include 引用的文件">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon FontSize="12" Glyph="&#xE72C;" />
+                                <TextBlock Text="刷新" />
+                            </StackPanel>
+                        </Button>
+                        <Button
+                            x:Name="DeleteFileButton"
+                            Click="DeleteFileButton_Click"
+                            IsEnabled="False"
+                            ToolTipService.ToolTip="删除当前配置文件（主配置不能删除）">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon FontSize="12" Glyph="&#xE74D;" />
+                                <TextBlock Text="删除" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <ListView
+                        x:Name="FileList"
+                        Grid.Row="2"
+                        Padding="0"
+                        Background="Transparent"
+                        ItemContainerStyle="{StaticResource VersionListItemStyle}"
+                        SelectionChanged="FileList_SelectionChanged"
+                        SelectionMode="Single">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ConfigFileItem">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- 已加载的文件用普通文档图标；未加载的用黄色警告图标。 -->
+                                    <FontIcon
+                                        VerticalAlignment="Top"
+                                        FontSize="14"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Glyph="&#xE8A5;"
+                                        Visibility="{x:Bind LoadedIconVisibility, Mode=OneWay}" />
+                                    <FontIcon
+                                        VerticalAlignment="Top"
+                                        FontSize="14"
+                                        Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                        Glyph="&#xE7BA;"
+                                        Visibility="{x:Bind UnloadedIconVisibility, Mode=OneWay}" />
+
+                                    <StackPanel Grid.Column="1" Spacing="2">
+                                        <TextBlock
+                                            FontSize="13"
+                                            FontWeight="SemiBold"
+                                            Text="{x:Bind FileName}"
+                                            TextTrimming="CharacterEllipsis" />
+                                        <TextBlock
+                                            FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                            Text="{x:Bind DisplayPath}"
+                                            TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+
+                                    <StackPanel
+                                        Grid.Column="2"
+                                        VerticalAlignment="Top"
+                                        Orientation="Horizontal"
+                                        Spacing="4">
+                                        <!-- 有未保存修改时显示彩色圆点，保存后自动消失。 -->
+                                        <Ellipse
+                                            Width="8"
+                                            Height="8"
+                                            VerticalAlignment="Center"
+                                            Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                                            ToolTipService.ToolTip="有未保存的修改"
+                                            Visibility="{x:Bind DirtyDotVisibility, Mode=OneWay}" />
+                                        <!-- 未加载：Nginx 当前不会读取这个文件，用颜色徽标提醒。 -->
+                                        <Border
+                                            Padding="6,1"
+                                            Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                                            CornerRadius="7"
+                                            Visibility="{x:Bind UnloadedBadgeVisibility, Mode=OneWay}">
+                                            <TextBlock
+                                                FontSize="10"
+                                                Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                                Text="未加载" />
+                                        </Border>
+                                        <Border
+                                            Padding="6,1"
+                                            Background="{ThemeResource AccentFillColorSecondaryBrush}"
+                                            CornerRadius="7"
+                                            Visibility="{x:Bind MainBadgeVisibility}">
+                                            <TextBlock
+                                                FontSize="10"
+                                                Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                                                Text="主配置" />
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <TextBlock
+                        Grid.Row="3"
+                        FontSize="11"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        Text="“未加载”的文件不会被 Nginx 读取，需要在主配置中 include 后才会生效。"
+                        TextWrapping="Wrap" />
+                </Grid>
+            </Border>
+
+            <!-- 右侧：编辑器 -->
+            <Grid Grid.Column="1" RowSpacing="10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Spacing="2">
+                        <TextBlock
+                            x:Name="CurrentFileText"
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Text="未选择文件"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            x:Name="CurrentFileHintText"
+                            FontSize="11"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <StackPanel
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <ProgressRing
+                            x:Name="BusyRing"
+                            Width="18"
+                            Height="18"
+                            IsActive="False"
+                            Visibility="Collapsed" />
+                        <Button
+                            x:Name="FormatButton"
+                            Click="FormatButton_Click"
+                            Content="格式化"
+                            IsEnabled="False"
+                            Style="{StaticResource CardButtonStyle}"
+                            ToolTipService.ToolTip="按 Nginx 配置层级重新缩进" />
+                        <Button
+                            x:Name="SaveButton"
+                            Click="SaveButton_Click"
+                            Content="保存"
+                            IsEnabled="False"
+                            Style="{StaticResource CardButtonStyle}"
+                            ToolTipService.ToolTip="保存并校验配置（Ctrl+S）" />
+                        <Button
+                            x:Name="SaveReloadButton"
+                            Click="SaveReloadButton_Click"
+                            Content="保存并重载"
+                            IsEnabled="False"
+                            Style="{StaticResource AccentButtonStyle}"
+                            ToolTipService.ToolTip="保存、校验并让运行中的 Nginx 重新加载配置" />
+                    </StackPanel>
+                </Grid>
+
+                <!--
+                    必须用 PreviewKeyDown：RichEditBox 会先在自己内部处理 Ctrl+Z 等快捷键，
+                    KeyDown 事件收不到这些按键。SelectionFlyout 设为 null 是为了去掉
+                    组件自带的粗体 / 斜体 / 下划线富文本浮层，右键菜单改用纯文本菜单。
+                -->
+                <RichEditBox
+                    x:Name="ConfigEditor"
+                    Grid.Row="1"
+                    IsEnabled="False"
+                    Paste="ConfigEditor_Paste"
+                    PointerPressed="ConfigEditor_PointerPressed"
+                    PreviewKeyDown="ConfigEditor_PreviewKeyDown"
+                    SelectionChanged="ConfigEditor_SelectionChanged"
+                    SelectionFlyout="{x:Null}"
+                    Style="{StaticResource CodeRichEditBoxStyle}"
+                    TextChanged="ConfigEditor_TextChanged">
+                    <!--
+                        Ctrl+Shift+Z 和 Ctrl+Y 作为重做的兜底快捷键：
+                        PreviewKeyDown 能处理时不会触发这里，处理不到时由加速器补上。
+                    -->
+                    <RichEditBox.KeyboardAccelerators>
+                        <KeyboardAccelerator
+                            Key="Z"
+                            Invoked="RedoKeyboardAccelerator_Invoked"
+                            Modifiers="Control,Shift" />
+                        <KeyboardAccelerator
+                            Key="Y"
+                            Invoked="RedoKeyboardAccelerator_Invoked"
+                            Modifiers="Control" />
+                    </RichEditBox.KeyboardAccelerators>
+                </RichEditBox>
+
+                <!-- 底部只保留完整文件路径；未保存状态用左侧文件列表中的圆点表示。 -->
+                <TextBlock
+                    x:Name="FilePathText"
+                    Grid.Row="2"
+                    FontSize="11"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    TextTrimming="CharacterEllipsis" />
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

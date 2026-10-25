@@ -1,0 +1,234 @@
+using Microsoft.UI.Xaml.Controls;
+using MyEnv.Core;
+using MyEnv.Models;
+
+namespace MyEnv.Services;
+
+/// <summary>
+/// 安装任务的后台调度器。
+/// 任务的生命周期由它持有，页面只负责“订阅并显示”，因此离开安装页不会取消安装；
+/// 下载完成后解压、写入安装记录也会继续执行，不需要用户停留在 Java / Nginx 页面。
+/// 允许同一组件或不同组件的多个版本同时安装，每个任务独立暂停、继续和取消。
+/// </summary>
+public sealed class InstallJobManager
+{
+    private readonly ServiceManager _serviceManager;
+    private readonly LanguageManager _languageManager;
+
+    // 只由 UI 线程访问：任务都从界面按钮启动，状态变更也在 UI 线程回调。
+    private readonly Dictionary<string, InstallJob> _jobs = new(StringComparer.OrdinalIgnoreCase);
+
+    public InstallJobManager(ServiceManager serviceManager, LanguageManager languageManager)
+    {
+        _serviceManager = serviceManager;
+        _languageManager = languageManager;
+    }
+
+    /// <summary>某一版本的最新进度或阶段发生变化。</summary>
+    public event EventHandler<InstallJob>? JobProgressChanged;
+
+    /// <summary>任务进入运行、暂停、完成、失败或取消状态。</summary>
+    public event EventHandler<InstallJob>? JobStateChanged;
+
+    public InstallJob? Find(string componentId, string version) =>
+        _jobs.TryGetValue(BuildKey(componentId, version), out var job) ? job : null;
+
+    public IReadOnlyList<InstallJob> GetJobs(string componentId) =>
+        _jobs.Values
+            .Where(job => string.Equals(job.ComponentId, componentId, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+    /// <summary>
+    /// 开始一个新任务；如果同一版本已暂停，则直接用原来源继续。
+    /// 已完成的版本会被调用方的“是否已安装”检查拦住，不会走到这里。
+    /// </summary>
+    public InstallJob Start(
+        ComponentDefinition definition,
+        SupportedVersion version,
+        InstallSourceSelection source)
+    {
+        var key = BuildKey(definition.Id, version.Version);
+        if (_jobs.TryGetValue(key, out var existing))
+        {
+            if (existing.State == InstallJobState.Running)
+            {
+                return existing;
+            }
+
+            if (existing.State == InstallJobState.Paused)
+            {
+                Resume(existing);
+                return existing;
+            }
+
+            // 失败 / 已取消的任务被新一次安装替换。
+            _jobs.Remove(key);
+        }
+
+        var job = new InstallJob
+        {
+            Definition = definition,
+            Version = version,
+            Source = source
+        };
+
+        _jobs[key] = job;
+        Run(job);
+        return job;
+    }
+
+    /// <summary>请求暂停。当前网络请求会中断，但已下载的 .part 文件保留，继续时会续传。</summary>
+    public void Pause(InstallJob job)
+    {
+        if (job.State != InstallJobState.Running || job.PauseRequested)
+        {
+            return;
+        }
+
+        job.PauseRequested = true;
+        job.Cancellation?.Cancel();
+    }
+
+    /// <summary>从暂停状态继续。始终使用任务创建时记录的来源，避免切换来源后续传错文件。</summary>
+    public void Resume(InstallJob job)
+    {
+        if (job.State != InstallJobState.Paused)
+        {
+            return;
+        }
+
+        job.PauseRequested = false;
+        job.CancelRequested = false;
+        Run(job);
+    }
+
+    /// <summary>取消任务；暂停中的任务直接移除，不保留进度界面。</summary>
+    public void Cancel(InstallJob job)
+    {
+        if (job.State == InstallJobState.Running)
+        {
+            job.CancelRequested = true;
+            job.Cancellation?.Cancel();
+            return;
+        }
+
+        if (job.State is InstallJobState.Paused or InstallJobState.Failed)
+        {
+            _jobs.Remove(BuildKey(job.ComponentId, job.VersionNumber));
+            job.State = InstallJobState.Canceled;
+            job.Progress = new InstallProgressInfo(InstallPhase.Paused, "已取消。");
+            RaiseState(job);
+        }
+    }
+
+    /// <summary>用户关闭了失败 / 暂停的进度区域，删除任务记录。</summary>
+    public void Dismiss(InstallJob job) =>
+        _jobs.Remove(BuildKey(job.ComponentId, job.VersionNumber));
+
+    private async void Run(InstallJob job)
+    {
+        var generation = ++job.Generation;
+        job.State = InstallJobState.Running;
+        job.Cancellation = new CancellationTokenSource();
+        var token = job.Cancellation.Token;
+
+        // 从暂停继续时，上一次的进度阶段仍是“已暂停”；先换成准备状态，
+        // 避免界面在第一批下载回调到达前短暂显示“继续下载”按钮。
+        if (job.Progress.Phase is InstallPhase.Paused or InstallPhase.Failed or InstallPhase.Completed)
+        {
+            job.Progress = new InstallProgressInfo(
+                InstallPhase.Preparing,
+                job.Source.Kind == InstallSourceKind.Local ? "正在准备导入…" : "正在准备下载…");
+        }
+
+        // 页面可能在任务开始后才订阅；先广播一次让进度区域立即出现。
+        RaiseState(job);
+
+        var progress = new Progress<InstallProgressInfo>(info =>
+        {
+            // 暂停 / 取消后，上一轮仍可能有少量回调排队；只接受当前这一轮的数据。
+            if (job.Generation != generation || job.State != InstallJobState.Running)
+            {
+                return;
+            }
+
+            job.Progress = info;
+            JobProgressChanged?.Invoke(this, job);
+        });
+
+        try
+        {
+            var result = job.Definition.Kind == ComponentKind.Service
+                ? await _serviceManager.InstallAsync(
+                    job.Definition, job.Version, job.Source, progress, token)
+                : await _languageManager.InstallAsync(
+                    job.Definition, job.Version, job.Source, progress, token);
+
+            if (job.CancelRequested)
+            {
+                return;
+            }
+
+            if (result.Success)
+            {
+                job.Progress = new InstallProgressInfo(InstallPhase.Completed, result.Message);
+                job.State = InstallJobState.Completed;
+
+                // 完成的任务不需要再恢复界面；页面通过本次事件展示“安装完成”。
+                _jobs.Remove(BuildKey(job.ComponentId, job.VersionNumber));
+                ShowToast(result.Message, InfoBarSeverity.Success);
+            }
+            else
+            {
+                job.Progress = new InstallProgressInfo(InstallPhase.Failed, result.Message);
+                job.State = InstallJobState.Failed;
+                ShowToast(result.Message, InfoBarSeverity.Error);
+            }
+        }
+        catch (OperationCanceledException) when (job.PauseRequested)
+        {
+            job.Progress = new InstallProgressInfo(
+                InstallPhase.Paused,
+                "已暂停，下次安装会继续下载。");
+            job.State = InstallJobState.Paused;
+        }
+        catch (OperationCanceledException)
+        {
+            job.Progress = new InstallProgressInfo(InstallPhase.Paused, "已取消。");
+            job.State = InstallJobState.Canceled;
+            _jobs.Remove(BuildKey(job.ComponentId, job.VersionNumber));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"安装 {job.Definition.DisplayName} {job.VersionNumber} 失败", ex);
+            job.Progress = new InstallProgressInfo(InstallPhase.Failed, $"安装失败：{ex.Message}");
+            job.State = InstallJobState.Failed;
+            ShowToast(job.Progress.Message, InfoBarSeverity.Error);
+        }
+        finally
+        {
+            job.Cancellation?.Dispose();
+            job.Cancellation = null;
+            job.PauseRequested = false;
+            job.CancelRequested = false;
+            RaiseState(job);
+        }
+    }
+
+    private void RaiseState(InstallJob job) => JobStateChanged?.Invoke(this, job);
+
+    /// <summary>任务可能在后台线程结束；Toast 控件只能在 UI 线程操作。</summary>
+    private static void ShowToast(string message, InfoBarSeverity severity)
+    {
+        var shell = App.Shell;
+        if (shell is null)
+        {
+            return;
+        }
+
+        shell.DispatcherQueue.TryEnqueue(() => App.ShowToast(message, severity));
+    }
+
+    private static string BuildKey(string componentId, string version) =>
+        $"{componentId}\u001F{version}";
+}

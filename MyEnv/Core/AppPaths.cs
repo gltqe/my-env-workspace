@@ -1,0 +1,134 @@
+namespace MyEnv.Core;
+
+/// <summary>
+/// 应用相关路径。默认数据根目录是 exe 同级的 MyEnvHome，
+/// 用户可以在设置中整体切换数据根目录；config / cache / logs / services / languages
+/// 始终是数据根目录下的固定子目录，不再单独配置。
+/// 自定义位置记录在默认 MyEnvHome 下的 data-root.json 指针文件中。
+/// </summary>
+public static class AppPaths
+{
+    /// <summary>exe 所在目录。单文件发布时也指向 exe 本身所在目录。</summary>
+    public static string AppDirectory { get; } = ResolveAppDirectory();
+
+    /// <summary>默认数据根目录：exe 同级的 MyEnvHome。</summary>
+    public static string DefaultHomeDirectory =>
+        Path.Combine(AppDirectory, AppConstants.HomeFolderName);
+
+    /// <summary>数据根目录指针文件。固定放在默认 MyEnvHome 下，避免“配置里记录配置位置”的循环依赖。</summary>
+    public static string DataRootPointerFilePath =>
+        Path.Combine(DefaultHomeDirectory, AppConstants.DataRootPointerFileName);
+
+    public static string DefaultConfigDirectory => GetConfigDirectory(DefaultHomeDirectory);
+
+    public static string DefaultCacheDirectory => GetCacheDirectory(DefaultHomeDirectory);
+
+    public static string DefaultLogDirectory => GetLogDirectory(DefaultHomeDirectory);
+
+    public static string DefaultServicesRoot => GetServicesRoot(DefaultHomeDirectory);
+
+    public static string DefaultLanguagesRoot => GetLanguagesRoot(DefaultHomeDirectory);
+
+    // 以下是旧版（数据直接放在 exe 同级）的路径，只在升级迁移时读取。
+    public static string LegacyConfigPointerFilePath =>
+        Path.Combine(AppDirectory, AppConstants.LegacyConfigPointerFileName);
+
+    public static string LegacyConfigDirectory =>
+        Path.Combine(AppDirectory, AppConstants.DefaultConfigFolderName);
+
+    public static string LegacyServicesRoot =>
+        Path.Combine(AppDirectory, AppConstants.ServicesFolderName);
+
+    public static string LegacyLanguagesRoot =>
+        Path.Combine(AppDirectory, AppConstants.LanguagesFolderName);
+
+    public static string LegacyCacheDirectory =>
+        Path.Combine(LegacyConfigDirectory, AppConstants.CacheFolderName);
+
+    public static string LegacyLogDirectory =>
+        Path.Combine(LegacyConfigDirectory, AppConstants.LogsFolderName);
+
+    /// <summary>迁移旧目录时使用的临时目录，成功后整体改名为 MyEnvHome。</summary>
+    public static string MigrationStagingDirectory =>
+        Path.Combine(AppDirectory, AppConstants.MigrationStagingFolderName);
+
+    public static string GetConfigDirectory(string dataRoot) =>
+        Path.Combine(dataRoot, AppConstants.DefaultConfigFolderName);
+
+    public static string GetCacheDirectory(string dataRoot) =>
+        Path.Combine(dataRoot, AppConstants.CacheFolderName);
+
+    public static string GetLogDirectory(string dataRoot) =>
+        Path.Combine(dataRoot, AppConstants.LogsFolderName);
+
+    public static string GetServicesRoot(string dataRoot) =>
+        Path.Combine(dataRoot, AppConstants.ServicesFolderName);
+
+    public static string GetLanguagesRoot(string dataRoot) =>
+        Path.Combine(dataRoot, AppConstants.LanguagesFolderName);
+
+    /// <summary>把相对路径解析为绝对路径，同时去掉末尾分隔符。</summary>
+    public static string NormalizeDirectory(string path)
+    {
+        var fullPath = Path.GetFullPath(path.Trim());
+        return fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    public static bool PathsEqual(string? left, string? right)
+    {
+        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+        {
+            return false;
+        }
+
+        try
+        {
+            return string.Equals(
+                NormalizeDirectory(left),
+                NormalizeDirectory(right),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>把位于 oldRoot 下的路径替换为 newRoot 下的对应路径；不在其下时原样返回。</summary>
+    public static string ReplaceRoot(string path, string oldRoot, string newRoot)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return path;
+        }
+
+        var normalizedOldRoot = NormalizeDirectory(oldRoot);
+        if (PathsEqual(path, normalizedOldRoot))
+        {
+            return newRoot;
+        }
+
+        var prefix = normalizedOldRoot + Path.DirectorySeparatorChar;
+        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return path;
+        }
+
+        return Path.Combine(newRoot, path[prefix.Length..]);
+    }
+
+    private static string ResolveAppDirectory()
+    {
+        var processPath = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(processPath))
+        {
+            var directory = Path.GetDirectoryName(processPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                return directory;
+            }
+        }
+
+        return AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+    }
+}

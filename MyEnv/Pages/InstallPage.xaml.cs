@@ -1,0 +1,858 @@
+using System.Collections.ObjectModel;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Navigation;
+using MyEnv.Core;
+using MyEnv.Dialogs;
+using MyEnv.Models;
+using MyEnv.Services;
+using MyEnv.ViewModels;
+
+namespace MyEnv.Pages;
+
+/// <summary>
+/// 安装页：列出组件支持的版本，安装来源支持“下载源”或“本地目录导入”。
+/// 安装任务交给 InstallJobManager 持有，因此离开本页不会中断下载，下载完成后也会自动解压并写入安装记录。
+/// 同一个组件可以同时安装多个版本，每个版本单独暂停 / 继续 / 取消。
+/// </summary>
+public sealed partial class InstallPage : Page, IComponentPage
+{
+    private const string LocalSourceDisplayName = "本地导入";
+    private const string LocalInPlaceSourceDisplayName = "本地导入（原目录）";
+
+    private readonly AppHost _host;
+    private readonly ObservableCollection<InstallVersionItem> _items = [];
+
+    private readonly Queue<InstallJob> _activationQueue = [];
+
+    private ComponentDefinition? _definition;
+    private DownloadSource? _selectedSource;
+    private bool _isDetectingLocalVersion;
+    private bool _isSubscribedToJobs;
+    private bool _isActivationPromptOpen;
+
+    public string ComponentId { get; private set; } = ComponentCatalog.NginxId;
+
+    public InstallPage()
+    {
+        InitializeComponent();
+
+        _host = AppHost.Current
+            ?? throw new InvalidOperationException("应用尚未完成初始化。");
+
+        VersionItems.ItemsSource = _items;
+    }
+
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+
+        if (e.Parameter is InstallPageParameter parameter)
+        {
+            ComponentId = parameter.ComponentId;
+        }
+
+        _definition = ComponentCatalog.Find(ComponentId);
+        if (_definition is null || !_definition.IsAvailable || _definition.DownloadSources.Count == 0)
+        {
+            PageTitleText.Text = "安装新版本";
+            PageSubtitleText.Text = "该组件暂未支持安装。";
+            PageInfoBar.Severity = InfoBarSeverity.Warning;
+            PageInfoBar.Message = "当前版本只支持安装 Nginx 和 Java。";
+            PageInfoBar.IsOpen = true;
+            return;
+        }
+
+        PageTitleText.Text = $"安装 {_definition.DisplayName}";
+        PageSubtitleText.Text = "选择需要安装的版本与安装来源";
+        LocalDirectoryHintText.Text = BuildLocalImportHint(_definition);
+
+        DownloadSourceRadioButton.IsChecked = true;
+        UpdateVersionListState();
+
+        SourceList.ItemsSource = _definition.DownloadSources;
+        SelectInitialSource();
+        LoadVersions();
+        SubscribeJobEvents();
+        RestoreRunningJobs();
+    }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+
+        // 只取消界面订阅，不取消安装任务：下载和安装由 InstallJobManager 在后台继续。
+        UnsubscribeJobEvents();
+    }
+
+    // ------------------------------------------------------------ 下载源
+
+    /// <summary>
+    /// 打开页面时优先选中“正在安装 / 已暂停 / 上次失败”任务使用的来源，
+    /// 这样进度行和来源列表保持一致；没有历史任务时使用目录里的默认来源。
+    /// </summary>
+    private void SelectInitialSource()
+    {
+        if (_definition is null)
+        {
+            return;
+        }
+
+        var jobs = _host.InstallJobManager.GetJobs(ComponentId);
+        var sourceId = jobs.FirstOrDefault(job => job.State == InstallJobState.Running)?.Source.SourceId
+                       ?? jobs.FirstOrDefault(job => job.State == InstallJobState.Paused)?.Source.SourceId
+                       ?? jobs.FirstOrDefault(job => job.State == InstallJobState.Failed)?.Source.SourceId;
+
+        var source = _definition.DownloadSources.FirstOrDefault(item =>
+                         !string.IsNullOrWhiteSpace(sourceId)
+                         && string.Equals(item.Id, sourceId, StringComparison.OrdinalIgnoreCase))
+                     ?? _definition.DownloadSources.FirstOrDefault(item => item.IsDefault)
+                     ?? _definition.DownloadSources.FirstOrDefault();
+
+        _selectedSource = source;
+        SourceList.SelectedItem = source;
+
+        // SelectedItem 在一些情况下不会触发 SelectionChanged（例如同一对象重复赋值），这里兜底刷新一次。
+        UpdateSelectedSourceInfo();
+    }
+
+    private void SourceList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        _selectedSource = SourceList.SelectedItem as DownloadSource;
+        UpdateSelectedSourceInfo();
+        RefreshVersionAvailability();
+    }
+
+    private void UpdateSelectedSourceInfo()
+    {
+        if (SelectedSourceDescriptionText is null || SelectedSourceHomeLink is null)
+        {
+            return;
+        }
+
+        var source = _selectedSource;
+        SelectedSourceDescriptionText.Text = source?.Description ?? string.Empty;
+
+        var homePage = source?.HomePageUrl;
+        SelectedSourceHomeLink.Content = homePage ?? string.Empty;
+        SelectedSourceHomeLink.Visibility = string.IsNullOrWhiteSpace(homePage)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
+
+    private void SelectedSourceHomeLink_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_selectedSource?.HomePageUrl))
+        {
+            FileSystemHelper.OpenUrl(_selectedSource.HomePageUrl);
+        }
+    }
+
+    /// <summary>切换来源后，逐个版本更新“该来源是否提供此版本”。</summary>
+    private void RefreshVersionAvailability()
+    {
+        foreach (var item in _items)
+        {
+            item.SetDownload(FindDownload(_selectedSource, item.VersionNumber));
+        }
+    }
+
+    private static SupportedVersion? FindDownload(DownloadSource? source, string version) =>
+        source?.Versions.FirstOrDefault(entry =>
+            string.Equals(entry.Version, version, StringComparison.OrdinalIgnoreCase));
+
+    // ------------------------------------------------------------ 版本列表
+
+    private void LoadVersions()
+    {
+        _items.Clear();
+
+        if (_definition is null)
+        {
+            return;
+        }
+
+        foreach (var version in _definition.Versions)
+        {
+            var item = new InstallVersionItem(version)
+            {
+                IsInstalled = _host.Repository.IsVersionInstalled(_definition.Id, version.Version)
+            };
+            item.SetDownload(FindDownload(_selectedSource, version.Version));
+            _items.Add(item);
+        }
+
+        RefreshAllInstalledHint();
+    }
+
+    private void SourceRadioButtons_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DownloadSourcePanel is null || LocalSourcePanel is null)
+        {
+            return;
+        }
+
+        // 只切换面板，不主动弹出目录选择器；由用户点击“选择文件夹”后再打开。
+        var isLocal = LocalSourceRadioButton.IsChecked == true;
+        DownloadSourcePanel.Visibility = isLocal ? Visibility.Collapsed : Visibility.Visible;
+        LocalSourcePanel.Visibility = isLocal ? Visibility.Visible : Visibility.Collapsed;
+        UpdateVersionListState();
+    }
+
+    /// <summary>
+    /// 本地导入时版本号来自目录检测，不需要用户再点版本列表里的“安装”。
+    /// 列表仍然可交互（进度行里的暂停/关闭按钮需要它可用），但点击安装会提示改用上方入口。
+    /// </summary>
+    private void UpdateVersionListState()
+    {
+        var isLocal = LocalSourceRadioButton.IsChecked == true;
+        LocalModeVersionHint.Visibility = isLocal ? Visibility.Visible : Visibility.Collapsed;
+        VersionItems.Opacity = isLocal ? 0.85 : 1;
+    }
+
+    // ------------------------------------------------------------ 本地导入
+
+    private async void ChooseLocalDirectoryButton_Click(object sender, RoutedEventArgs e)
+    {
+        await PickLocalDirectoryAsync();
+    }
+
+    /// <summary>
+    /// 选择本地目录后的完整流程：校验目录 → 检测版本 → 弹出确认框（是否导入、是否复制）→ 开始导入。
+    /// 界面上不直接展示所选路径，避免“选完就显示路径但还没导入”的误导。
+    /// </summary>
+    private async Task PickLocalDirectoryAsync()
+    {
+        if (_definition is null || _isDetectingLocalVersion)
+        {
+            return;
+        }
+
+        var folder = await FolderPickerHelper.PickFolderAsync();
+        if (folder is null)
+        {
+            return;
+        }
+
+        if (!TryValidateLocalDirectory(folder, out var error))
+        {
+            ShowInfoBar(error, InfoBarSeverity.Error);
+            return;
+        }
+
+        var detector = LocalVersionDetectorRegistry.Find(_definition.Id);
+        if (detector is null)
+        {
+            ShowInfoBar($"{_definition.DisplayName} 暂不支持自动检测版本。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        _isDetectingLocalVersion = true;
+        SetLocalDetectionBusy(true);
+        LocalVersionDetectionResult detection;
+        try
+        {
+            detection = await detector.DetectAsync(_definition, folder, CancellationToken.None);
+        }
+        finally
+        {
+            _isDetectingLocalVersion = false;
+            SetLocalDetectionBusy(false);
+        }
+
+        var dialog = new LocalImportDialog(_definition, folder, detection, _definition.Versions)
+        {
+            XamlRoot = XamlRoot
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var versionText = dialog.SelectedVersion?.Trim();
+        if (string.IsNullOrWhiteSpace(versionText))
+        {
+            ShowInfoBar("请选择要导入的版本。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        if (_host.Repository.IsVersionInstalled(_definition.Id, versionText))
+        {
+            ShowInfoBar(
+                $"{_definition.DisplayName} {versionText} 已经安装，请勿重复导入。",
+                InfoBarSeverity.Warning);
+            return;
+        }
+
+        // 同一版本已经在下载或导入时不再重复启动，避免两个任务写同一个目录。
+        var existingJob = _host.InstallJobManager.Find(_definition.Id, versionText);
+        if (existingJob is { State: InstallJobState.Running or InstallJobState.Paused })
+        {
+            ShowInfoBar(
+                $"{_definition.DisplayName} {versionText} 正在导入或安装中，请等待完成。",
+                InfoBarSeverity.Informational);
+            return;
+        }
+
+        // 检测到的新版本即使不在内置列表中也可以导入，因此这里允许临时创建版本对象。
+        var version = ComponentCatalog.FindVersion(_definition, versionText)
+                      ?? new SupportedVersion { Version = versionText };
+
+        var item = FindItem(version.Version);
+        if (item is null)
+        {
+            item = new InstallVersionItem(version);
+            item.SetDownload(FindDownload(_selectedSource, version.Version));
+            _items.Insert(0, item);
+        }
+
+        var source = new InstallSourceSelection(
+            InstallSourceKind.Local,
+            dialog.ImportMode == LocalImportMode.CopyToInstallDirectory
+                ? LocalSourceDisplayName
+                : LocalInPlaceSourceDisplayName,
+            folder,
+            dialog.ImportMode);
+
+        PageInfoBar.IsOpen = false;
+        _host.InstallJobManager.Start(_definition, version, source);
+    }
+
+    private void SetLocalDetectionBusy(bool busy)
+    {
+        ChooseLocalDirectoryButton.IsEnabled = !busy;
+        LocalDetectProgressRing.IsActive = busy;
+        LocalDetectProgressRing.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>检查所选目录是否是该组件的解压根目录，服务组件还要求配置文件存在。</summary>
+    private bool TryValidateLocalDirectory(string path, out string error)
+    {
+        error = string.Empty;
+        if (_definition is null)
+        {
+            error = "组件信息尚未加载完成，请稍后再试。";
+            return false;
+        }
+
+        var executableRelativePath = _definition.ExecutableRelativePath;
+        if (string.IsNullOrWhiteSpace(executableRelativePath))
+        {
+            error = "该组件暂不支持从本地导入。";
+            return false;
+        }
+
+        if (!File.Exists(Path.Combine(path, executableRelativePath)))
+        {
+            error = $"所选目录中未找到 {executableRelativePath}。请选择解压后的 {_definition.DisplayName} 根目录。";
+            return false;
+        }
+
+        var configRelativePath = _definition.ConfigRelativePath;
+        if (_definition.Kind == ComponentKind.Service
+            && !string.IsNullOrWhiteSpace(configRelativePath)
+            && !File.Exists(Path.Combine(path, configRelativePath)))
+        {
+            error = $"所选目录中未找到 {configRelativePath}。请选择完整的 {_definition.DisplayName} 根目录。";
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>生成“目录规范”说明，明确需要选择的目录层级。</summary>
+    private static string BuildLocalImportHint(ComponentDefinition definition)
+    {
+        var executable = definition.ExecutableRelativePath ?? string.Empty;
+        var common = $"请选择解压后的 {definition.DisplayName} 根目录，目录下应直接包含 {executable}；"
+                     + "选择后会先检测版本，再由你决定是否复制到安装目录。";
+
+        return definition.Kind == ComponentKind.Service
+            ? common + "复制或直接使用时都会分配可用端口并写入配置文件。"
+            : common + "导入后不会自动切换环境变量。";
+    }
+
+    // ------------------------------------------------------------ 开始安装
+
+    private void InstallVersion_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string version } || _definition is null)
+        {
+            return;
+        }
+
+        if (LocalSourceRadioButton.IsChecked == true)
+        {
+            ShowInfoBar("本地导入请点击上方“选择文件夹”。", InfoBarSeverity.Informational);
+            return;
+        }
+
+        var item = FindItem(version);
+        if (item is null || item.IsInstalled)
+        {
+            return;
+        }
+
+        var source = _selectedSource;
+        if (source is null)
+        {
+            ShowInfoBar("请先选择一个下载源。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        var download = item.Download;
+        if (download is null)
+        {
+            ShowInfoBar(
+                $"{source.DisplayName} 暂未提供 {_definition.DisplayName} {item.VersionNumber}，请切换其他来源。",
+                InfoBarSeverity.Warning);
+            return;
+        }
+
+        var selection = new InstallSourceSelection(
+            InstallSourceKind.Download,
+            source.DisplayName,
+            download.DownloadUrl,
+            SourceId: source.Id);
+
+        PageInfoBar.IsOpen = false;
+
+        // 同版本已暂停时，Start 会沿用任务原来的来源继续下载，不会切换到当前列表选中的来源。
+        _host.InstallJobManager.Start(_definition, download, selection);
+    }
+
+    private InstallVersionItem? FindItem(string version) =>
+        _items.FirstOrDefault(entry =>
+            string.Equals(entry.Version.Version, version, StringComparison.OrdinalIgnoreCase));
+
+    // ------------------------------------------------------------ 后台任务事件
+
+    private void SubscribeJobEvents()
+    {
+        if (_isSubscribedToJobs)
+        {
+            return;
+        }
+
+        _isSubscribedToJobs = true;
+        _host.InstallJobManager.JobProgressChanged += OnJobProgressChanged;
+        _host.InstallJobManager.JobStateChanged += OnJobStateChanged;
+    }
+
+    private void UnsubscribeJobEvents()
+    {
+        if (!_isSubscribedToJobs)
+        {
+            return;
+        }
+
+        _isSubscribedToJobs = false;
+        _host.InstallJobManager.JobProgressChanged -= OnJobProgressChanged;
+        _host.InstallJobManager.JobStateChanged -= OnJobStateChanged;
+    }
+
+    private void OnJobProgressChanged(object? sender, InstallJob job)
+    {
+        if (!string.Equals(job.ComponentId, ComponentId, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var item = EnsureItem(job);
+        if (item is not null)
+        {
+            ApplyProgress(item, job);
+        }
+    }
+
+    private void OnJobStateChanged(object? sender, InstallJob job)
+    {
+        if (!string.Equals(job.ComponentId, ComponentId, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        ApplyJobState(job);
+    }
+
+    /// <summary>打开页面时，把仍在运行 / 暂停 / 失败的任务恢复到对应版本行。</summary>
+    private void RestoreRunningJobs()
+    {
+        foreach (var job in _host.InstallJobManager.GetJobs(ComponentId))
+        {
+            ApplyJobState(job);
+        }
+    }
+
+    private void ApplyJobState(InstallJob job)
+    {
+        var item = EnsureItem(job);
+        if (item is null)
+        {
+            return;
+        }
+
+        switch (job.State)
+        {
+            case InstallJobState.Running:
+                item.IsInstalled = _host.Repository.IsVersionInstalled(job.ComponentId, job.VersionNumber);
+                item.IsBusy = true;
+                item.IsPaused = false;
+                ApplyProgress(item, job);
+                break;
+
+            case InstallJobState.Paused:
+                item.IsBusy = false;
+                item.IsPaused = true;
+                ApplyProgress(item, job);
+                break;
+
+            case InstallJobState.Completed:
+                item.IsInstalled = true;
+                item.IsBusy = false;
+                item.IsPaused = false;
+                ApplyProgress(item, job);
+                RefreshAllInstalledHint();
+                if (job.Definition.Kind == ComponentKind.Language)
+                {
+                    _ = PromptActivateLanguageAsync(job);
+                }
+
+                break;
+
+            case InstallJobState.Failed:
+                item.IsBusy = false;
+                item.IsPaused = false;
+                ApplyProgress(item, job);
+                ShowInfoBar(job.Progress.Message, InfoBarSeverity.Error);
+                break;
+
+            case InstallJobState.Canceled:
+                item.IsBusy = false;
+                item.IsPaused = false;
+                item.HideProgress();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// 找到任务对应的版本行；本地导入的版本号可能不在内置列表中，需要临时补一行。
+    /// </summary>
+    private InstallVersionItem? EnsureItem(InstallJob job)
+    {
+        var item = FindItem(job.VersionNumber);
+        if (item is not null)
+        {
+            return item;
+        }
+
+        item = new InstallVersionItem(job.Version)
+        {
+            IsInstalled = _host.Repository.IsVersionInstalled(job.ComponentId, job.VersionNumber)
+        };
+        item.SetDownload(FindDownload(_selectedSource, job.VersionNumber));
+        _items.Insert(0, item);
+        return item;
+    }
+
+    /// <summary>把任务的阶段和网络统计写到对应版本行。</summary>
+    private void ApplyProgress(InstallVersionItem item, InstallJob job)
+    {
+        var info = job.Progress;
+        var isLocal = job.Source.Kind == InstallSourceKind.Local;
+
+        item.ShowProgress = true;
+        item.ProgressMessage = info.Message;
+        item.IsBusy = job.State == InstallJobState.Running;
+        item.IsPaused = job.State == InstallJobState.Paused;
+
+        switch (info.Phase)
+        {
+            case InstallPhase.Downloading:
+                item.ProgressTitle = BuildProgressTitle(item, isLocal ? "正在导入" : "正在安装");
+                item.IsProgressRingActive = true;
+                item.IsProgressIndeterminate = info.Percentage is null;
+                if (info.Percentage is double percentage)
+                {
+                    item.ProgressValue = percentage;
+                    item.ProgressPercent = $"{Math.Round(percentage)}%";
+                }
+                else
+                {
+                    item.ProgressPercent = string.Empty;
+                }
+
+                item.ProgressDetail = BuildDownloadDetail(info);
+                item.ShowPauseResume = true;
+                item.PauseResumeText = "暂停";
+                item.CanPauseResume = true;
+                item.CancelButtonText = "取消";
+                item.CanCancel = true;
+                break;
+
+            case InstallPhase.Extracting:
+            case InstallPhase.Importing:
+            case InstallPhase.Finalizing:
+                item.ProgressTitle = BuildProgressTitle(item, isLocal ? "正在导入" : "正在安装");
+                item.IsProgressRingActive = true;
+                item.IsProgressIndeterminate = true;
+                item.ProgressPercent = string.Empty;
+                item.ProgressDetail = string.Empty;
+                item.ShowPauseResume = false;
+                item.CancelButtonText = "取消";
+                item.CanCancel = true;
+                break;
+
+            case InstallPhase.Paused:
+                item.ProgressTitle = BuildProgressTitle(item, "已暂停");
+                item.IsProgressRingActive = false;
+                item.IsProgressIndeterminate = false;
+                item.ProgressPercent = "已暂停";
+                item.ProgressDetail = string.Empty;
+                item.ShowPauseResume = true;
+                item.PauseResumeText = "继续下载";
+                item.CanPauseResume = true;
+                item.CancelButtonText = "关闭";
+                item.CanCancel = true;
+                break;
+
+            case InstallPhase.Completed:
+                item.ProgressTitle = BuildProgressTitle(item, isLocal ? "导入完成" : "安装完成");
+                item.IsProgressRingActive = false;
+                item.IsProgressIndeterminate = false;
+                item.ProgressValue = 100;
+                item.ProgressPercent = "100%";
+                item.ProgressDetail = string.Empty;
+                item.ShowPauseResume = false;
+                item.CancelButtonText = "关闭";
+                item.CanCancel = true;
+                break;
+
+            case InstallPhase.Failed:
+                item.ProgressTitle = BuildProgressTitle(item, isLocal ? "导入失败" : "安装失败");
+                item.IsProgressRingActive = false;
+                item.IsProgressIndeterminate = false;
+                item.ProgressPercent = "失败";
+                item.ProgressDetail = string.Empty;
+                item.ShowPauseResume = false;
+                item.CancelButtonText = "关闭";
+                item.CanCancel = true;
+                break;
+
+            default:
+                item.ProgressTitle = BuildProgressTitle(item, isLocal ? "正在导入" : "正在安装");
+                item.IsProgressRingActive = true;
+                item.IsProgressIndeterminate = true;
+                item.ProgressPercent = string.Empty;
+                item.ProgressDetail = string.Empty;
+                item.ShowPauseResume = false;
+                item.CancelButtonText = "取消";
+                item.CanCancel = true;
+                break;
+        }
+    }
+
+    /// <summary>统一生成“组件名 + 空格 + 版本 + 空格 + 状态”，避免文案粘连或出现前导空格。</summary>
+    private string BuildProgressTitle(InstallVersionItem item, string state)
+    {
+        var name = _definition?.DisplayName ?? ComponentCatalog.Nginx.DisplayName;
+        return $"{name} {item.VersionNumber} {state}";
+    }
+
+    private static string BuildDownloadDetail(InstallProgressInfo info)
+    {
+        var received = info.ReceivedBytes ?? 0;
+        var sizeText = info.TotalBytes is long total && total > 0
+            ? $"{FormatHelper.FormatBytes(received)} / {FormatHelper.FormatBytes(total)}"
+            : FormatHelper.FormatBytes(received);
+
+        return info.BytesPerSecond > 0
+            ? $"{sizeText} · {FormatHelper.FormatSpeed(info.BytesPerSecond)}"
+            : sizeText;
+    }
+
+    private void RefreshAllInstalledHint()
+    {
+        AllInstalledHintText.Visibility = _items.Count > 0 && _items.All(item => item.IsInstalled)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    // ------------------------------------------------------------ 单行操作按钮
+
+    private void ItemPauseResumeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string version })
+        {
+            return;
+        }
+
+        var item = FindItem(version);
+        if (item is null)
+        {
+            return;
+        }
+
+        var job = _host.InstallJobManager.Find(ComponentId, version);
+        if (job is null)
+        {
+            item.HideProgress();
+            return;
+        }
+
+        switch (job.State)
+        {
+            case InstallJobState.Running:
+                // 先禁用按钮，避免重复点击；状态事件到达后会重新启用。
+                item.CanPauseResume = false;
+                _host.InstallJobManager.Pause(job);
+                break;
+
+            case InstallJobState.Paused:
+                item.CanPauseResume = false;
+                _host.InstallJobManager.Resume(job);
+                break;
+
+            default:
+                item.HideProgress();
+                break;
+        }
+    }
+
+    private void ItemCancelButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string version })
+        {
+            return;
+        }
+
+        var item = FindItem(version);
+        if (item is null)
+        {
+            return;
+        }
+
+        var job = _host.InstallJobManager.Find(ComponentId, version);
+        if (job is null)
+        {
+            // 已完成的任务已经从管理器移除，这里的“关闭”只隐藏进度行。
+            item.HideProgress();
+            return;
+        }
+
+        if (job.State == InstallJobState.Running)
+        {
+            item.CanPauseResume = false;
+            item.CanCancel = false;
+        }
+
+        // 运行中的任务会走取消流程；暂停 / 失败的任务会被直接移除并隐藏进度。
+        _host.InstallJobManager.Cancel(job);
+    }
+
+    // ------------------------------------------------------------ 安装完成后的切换提示
+
+    /// <summary>
+    /// Java 安装完成后询问是否立即切换环境，避免未经允许修改用户变量。
+    /// 同时完成多个版本时依次询问，避免 WinUI 不允许同时打开多个 ContentDialog。
+    /// </summary>
+    private async Task PromptActivateLanguageAsync(InstallJob job)
+    {
+        _activationQueue.Enqueue(job);
+        if (_isActivationPromptOpen)
+        {
+            return;
+        }
+
+        _isActivationPromptOpen = true;
+        try
+        {
+            while (_activationQueue.Count > 0)
+            {
+                // 页面已经切走或窗口正在关闭时不再弹窗，后台任务本身已经完成。
+                if (!_isSubscribedToJobs || XamlRoot is null)
+                {
+                    _activationQueue.Clear();
+                    return;
+                }
+
+                await ShowActivationDialogAsync(_activationQueue.Dequeue());
+            }
+        }
+        finally
+        {
+            _isActivationPromptOpen = false;
+        }
+    }
+
+    private async Task ShowActivationDialogAsync(InstallJob job)
+    {
+        if (_definition is null || XamlRoot is null)
+        {
+            return;
+        }
+
+        var installed = _host.Repository.GetInstalledLanguages(_definition.Id)
+            .FirstOrDefault(entry =>
+                string.Equals(entry.Version, job.VersionNumber, StringComparison.OrdinalIgnoreCase));
+        if (installed is null)
+        {
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = "安装完成",
+            Content = $"Java {job.VersionNumber} 已安装。是否立即把当前用户的 JAVA_HOME 切换到此版本？"
+                      + Environment.NewLine
+                      + "如果系统级 PATH 会抢占，切换过程会请求管理员权限同步系统 JAVA_HOME。",
+            PrimaryButtonText = "立即切换",
+            CloseButtonText = "稍后",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+
+        ContentDialogResult dialogResult;
+        try
+        {
+            dialogResult = await dialog.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            // 页面在弹窗过程中被卸载时 XamlRoot 会失效，直接跳过切换询问。
+            AppLog.Warn($"显示 Java 切换提示失败：{ex.Message}");
+            return;
+        }
+
+        if (dialogResult != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var result = await _host.LanguageManager.ActivateAsync(installed);
+        if (result.Success)
+        {
+            App.ShowResult(result);
+        }
+        else
+        {
+            ShowInfoBar(result.Message, InfoBarSeverity.Error);
+        }
+    }
+
+    private void BackButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Shell is not null)
+        {
+            App.Shell.GoBack();
+        }
+    }
+
+    private void ShowInfoBar(string message, InfoBarSeverity severity)
+    {
+        PageInfoBar.Severity = severity;
+        PageInfoBar.Message = message;
+        PageInfoBar.IsOpen = true;
+    }
+}

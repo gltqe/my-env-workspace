@@ -1,0 +1,220 @@
+namespace MyEnv.Models;
+
+/// <summary>
+/// 项目内置的组件与版本清单。
+/// 新增一个受支持的软件版本时，只需要在这里增加版本条目并发布新版本程序。
+/// </summary>
+public static class ComponentCatalog
+{
+    public const string NginxId = "nginx";
+    public const string MysqlId = "mysql";
+    public const string RedisId = "redis";
+    public const string JavaId = "java";
+    public const string PythonId = "python";
+    public const string RustId = "rust";
+
+    // 下载源 Id：安装记录、缓存和界面恢复都靠它区分来源。
+    public const string NginxOfficialSourceId = "nginx-official";
+    public const string JavaOfficialSourceId = "java-official";
+    public const string JavaMicrosoftSourceId = "java-microsoft";
+    public const string JavaAdoptiumSourceId = "java-adoptium";
+
+    public static readonly ComponentDefinition Nginx = new()
+    {
+        Id = NginxId,
+        Kind = ComponentKind.Service,
+        DisplayName = "Nginx",
+        Description = "高性能 HTTP 服务器与反向代理",
+        Glyph = "\uE774",
+        IsAvailable = true,
+        SuggestedPortStart = 8080,
+        ExecutableRelativePath = "nginx.exe",
+        ConfigRelativePath = Path.Combine("conf", "nginx.conf"),
+        DownloadPageUrl = "https://nginx.org/en/download.html",
+        DownloadSources =
+        [
+            // Nginx 官方直接提供 Windows 版本，暂时没有可靠的第三方 Windows 二进制来源。
+            new DownloadSource
+            {
+                Id = NginxOfficialSourceId,
+                DisplayName = "官方源",
+                Provider = "nginx.org",
+                Description = "Nginx 官网发布，稳定可靠，推荐优先使用。",
+                IconGlyph = "\uE774",
+                Type = DownloadSourceType.Official,
+                HomePageUrl = "https://nginx.org/en/download.html",
+                IsDefault = true,
+                Versions =
+                [
+                    new SupportedVersion
+                    {
+                        Version = "1.30.6",
+                        DownloadUrl = "https://nginx.org/download/nginx-1.30.6.zip",
+                        FileName = "nginx-1.30.6.zip",
+                        IsRecommended = true
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "1.28.3",
+                        DownloadUrl = "https://nginx.org/download/nginx-1.28.3.zip",
+                        FileName = "nginx-1.28.3.zip"
+                    }
+                ]
+            }
+        ]
+    };
+
+    public static readonly ComponentDefinition Mysql = new()
+    {
+        Id = MysqlId,
+        Kind = ComponentKind.Service,
+        DisplayName = "MySQL",
+        Description = "关系型数据库服务（即将支持）",
+        Glyph = "\uE8F1",
+        IsAvailable = false,
+        DownloadPageUrl = "https://www.mysql.com/"
+    };
+
+    public static readonly ComponentDefinition Redis = new()
+    {
+        Id = RedisId,
+        Kind = ComponentKind.Service,
+        DisplayName = "Redis",
+        Description = "高性能内存键值缓存（即将支持）",
+        Glyph = "\uE945",
+        IsAvailable = false,
+        DownloadPageUrl = "https://redis.io/"
+    };
+
+    public static readonly ComponentDefinition Java = new()
+    {
+        Id = JavaId,
+        Kind = ComponentKind.Language,
+        DisplayName = "Java",
+        Description = "OpenJDK 多版本环境管理",
+        Glyph = "\uE943",
+        IsAvailable = true,
+        ExecutableRelativePath = Path.Combine("bin", "java.exe"),
+        DownloadPageUrl = "https://jdk.java.net/archive/",
+        DownloadSources =
+        [
+            // OpenJDK 参考实现：jdk.java.net 提供的 GA 归档，不带厂商额外补丁。
+            new DownloadSource
+            {
+                Id = JavaOfficialSourceId,
+                DisplayName = "OpenJDK",
+                Provider = "jdk.java.net",
+                Description = "OpenJDK 官方参考实现，未附加厂商补丁。",
+                IconGlyph = "\uE774",
+                IconSource = "Assets/openjdk.ico",
+                Type = DownloadSourceType.Official,
+                HomePageUrl = "https://jdk.java.net/archive/",
+                IsDefault = true,
+                Versions =
+                [
+                    new SupportedVersion
+                    {
+                        Version = "21.0.2",
+                        DownloadUrl = "https://download.java.net/java/GA/jdk21.0.2/f2283984656d49d69e91c558476027ac/13/GPL/openjdk-21.0.2_windows-x64_bin.zip",
+                        FileName = "openjdk-21.0.2_windows-x64_bin.zip",
+                        IsRecommended = true
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "17.0.2",
+                        DownloadUrl = "https://download.java.net/java/GA/jdk17.0.2/dfd4a8d0985749f896bed50d7138ee7f/8/GPL/openjdk-17.0.2_windows-x64_bin.zip",
+                        FileName = "openjdk-17.0.2_windows-x64_bin.zip"
+                    }
+                ]
+            },
+            // 微软构建：即点即用的 aka.ms 直链，目前提供 21.0.2。
+            new DownloadSource
+            {
+                Id = JavaMicrosoftSourceId,
+                DisplayName = "Microsoft OpenJDK",
+                Provider = "Microsoft",
+                Description = "微软构建的 OpenJDK，与 Windows 集成较好。",
+                IconGlyph = "\uE753",
+                IconSource = "Assets/microsoft.ico",
+                Type = DownloadSourceType.Vendor,
+                HomePageUrl = "https://learn.microsoft.com/java/openjdk/download",
+                Versions =
+                [
+                    new SupportedVersion
+                    {
+                        Version = "21.0.2",
+                        DownloadUrl = "https://aka.ms/download-jdk/microsoft-jdk-21.0.2-windows-x64.zip",
+                        FileName = "microsoft-jdk-21.0.2-windows-x64.zip"
+                    }
+                ]
+            },
+            // Adoptium Temurin：GitHub Release 资源，适合官方直链不可达时切换。
+            new DownloadSource
+            {
+                Id = JavaAdoptiumSourceId,
+                DisplayName = "Adoptium Temurin",
+                Provider = "GitHub · adoptium",
+                Description = "Eclipse Adoptium 的 Temurin 构建，社区维护。",
+                IconGlyph = "\uE943",
+                IconSource = "Assets/github.svg",
+                Type = DownloadSourceType.GitHub,
+                HomePageUrl = "https://adoptium.net/temurin/releases/",
+                Versions =
+                [
+                    new SupportedVersion
+                    {
+                        Version = "21.0.2",
+                        DownloadUrl = "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.2%2B13/OpenJDK21U-jdk_x64_windows_hotspot_21.0.2_13.zip",
+                        FileName = "OpenJDK21U-jdk_x64_windows_hotspot_21.0.2_13.zip"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "17.0.2",
+                        DownloadUrl = "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.2%2B8/OpenJDK17U-jdk_x64_windows_hotspot_17.0.2_8.zip",
+                        FileName = "OpenJDK17U-jdk_x64_windows_hotspot_17.0.2_8.zip"
+                    }
+                ]
+            }
+        ]
+    };
+
+    public static readonly ComponentDefinition Python = new()
+    {
+        Id = PythonId,
+        Kind = ComponentKind.Language,
+        DisplayName = "Python",
+        Description = "Python 解释器环境（即将支持）",
+        Glyph = "\uE943",
+        IsAvailable = false,
+        DownloadPageUrl = "https://www.python.org/"
+    };
+
+    public static readonly ComponentDefinition Rust = new()
+    {
+        Id = RustId,
+        Kind = ComponentKind.Language,
+        DisplayName = "Rust",
+        Description = "Rust 工具链环境（即将支持）",
+        Glyph = "\uE943",
+        IsAvailable = false,
+        DownloadPageUrl = "https://www.rust-lang.org/"
+    };
+
+    public static IReadOnlyList<ComponentDefinition> All { get; } =
+        [Nginx, Mysql, Redis, Java, Python, Rust];
+
+    public static IReadOnlyList<ComponentDefinition> Services { get; } =
+        All.Where(item => item.Kind == ComponentKind.Service).ToList();
+
+    public static IReadOnlyList<ComponentDefinition> Languages { get; } =
+        All.Where(item => item.Kind == ComponentKind.Language).ToList();
+
+    public static ComponentDefinition? Find(string? id) =>
+        string.IsNullOrWhiteSpace(id)
+            ? null
+            : All.FirstOrDefault(item => string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    public static SupportedVersion? FindVersion(ComponentDefinition definition, string version) =>
+        definition.Versions.FirstOrDefault(item =>
+            string.Equals(item.Version, version, StringComparison.OrdinalIgnoreCase));
+}

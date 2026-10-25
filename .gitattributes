@@ -1,0 +1,8 @@
+* text=auto
+
+# Windows 批处理必须使用 CRLF，避免双击运行时解析异常
+*.bat text eol=crlf
+
+# 图片与图标按二进制处理，禁止换行转换
+*.png binary
+*.ico binary

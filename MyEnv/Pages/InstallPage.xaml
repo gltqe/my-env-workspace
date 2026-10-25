@@ -1,0 +1,350 @@
+<Page
+    x:Class="MyEnv.Pages.InstallPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:MyEnv.Models"
+    xmlns:vm="using:MyEnv.ViewModels"
+    Background="Transparent">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="32,24,32,32" Spacing="16">
+            <!-- 页面标题 -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button
+                    Margin="0,0,14,0"
+                    VerticalAlignment="Top"
+                    Click="BackButton_Click"
+                    ToolTipService.ToolTip="返回"
+                    Style="{StaticResource CardButtonStyle}">
+                    <FontIcon FontSize="14" Glyph="&#xE72B;" />
+                </Button>
+                <StackPanel Grid.Column="1" Spacing="4">
+                    <TextBlock
+                        x:Name="PageTitleText"
+                        Style="{StaticResource PageTitleStyle}"
+                        Text="安装新版本" />
+                    <TextBlock
+                        x:Name="PageSubtitleText"
+                        Style="{StaticResource PageSubtitleStyle}"
+                        Text="选择需要安装的版本与安装来源" />
+                </StackPanel>
+            </Grid>
+
+            <InfoBar
+                x:Name="PageInfoBar"
+                IsClosable="True"
+                IsOpen="False" />
+
+            <!-- 安装来源 -->
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        Text="安装来源" />
+
+                    <RadioButtons
+                        x:Name="SourceRadioButtons"
+                        MaxColumns="2"
+                        SelectionChanged="SourceRadioButtons_SelectionChanged">
+                        <RadioButton
+                            x:Name="DownloadSourceRadioButton"
+                            Content="从下载源安装"
+                            IsChecked="True" />
+                        <RadioButton
+                            x:Name="LocalSourceRadioButton"
+                            Content="从本地导入" />
+                    </RadioButtons>
+
+                    <!--
+                        下载源列表：图标 + 名称 + 来源站点 + 类型标签。
+                        同一个组件可能有多个来源（官网、厂商、GitHub 仓库、镜像），
+                        不同来源提供的版本不同，切换来源后版本列表会同步更新可用状态。
+                    -->
+                    <StackPanel
+                        x:Name="DownloadSourcePanel"
+                        Spacing="10">
+                        <ListView
+                            x:Name="SourceList"
+                            IsItemClickEnabled="False"
+                            ItemContainerStyle="{StaticResource VersionListItemStyle}"
+                            ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                            ScrollViewer.VerticalScrollMode="Disabled"
+                            SelectionMode="Single"
+                            SelectionChanged="SourceList_SelectionChanged">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="models:DownloadSource">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <Border
+                                            Width="34"
+                                            Height="34"
+                                            VerticalAlignment="Center"
+                                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                            CornerRadius="8">
+                                            <!-- 官方图标随程序打包；没有图标的来源回退到字体图标。 -->
+                                            <Grid>
+                                                <Image
+                                                    Width="18"
+                                                    Height="18"
+                                                    Source="{x:Bind IconSource, Converter={StaticResource AssetPathToImage}}"
+                                                    Stretch="Uniform"
+                                                    Visibility="{x:Bind IconImageVisibility}" />
+                                                <FontIcon
+                                                    FontSize="16"
+                                                    Glyph="{x:Bind IconGlyph}"
+                                                    Visibility="{x:Bind IconGlyphVisibility}" />
+                                            </Grid>
+                                        </Border>
+
+                                        <StackPanel
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Spacing="1">
+                                            <TextBlock
+                                                FontSize="14"
+                                                FontWeight="SemiBold"
+                                                Text="{x:Bind DisplayName}" />
+                                            <TextBlock
+                                                FontSize="12"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Text="{x:Bind Provider}" />
+                                        </StackPanel>
+
+                                        <Border
+                                            Grid.Column="2"
+                                            Padding="7,2"
+                                            VerticalAlignment="Center"
+                                            Background="{ThemeResource SubtleFillColorTertiaryBrush}"
+                                            CornerRadius="8">
+                                            <TextBlock
+                                                FontSize="11"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Text="{x:Bind TypeLabel}" />
+                                        </Border>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+
+                        <StackPanel Spacing="2">
+                            <TextBlock
+                                x:Name="SelectedSourceDescriptionText"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextWrapping="Wrap" />
+                            <HyperlinkButton
+                                x:Name="SelectedSourceHomeLink"
+                                Padding="0"
+                                Click="SelectedSourceHomeLink_Click" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel
+                        x:Name="LocalSourcePanel"
+                        Spacing="12"
+                        Visibility="Collapsed">
+                        <StackPanel Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button
+                                    x:Name="ChooseLocalDirectoryButton"
+                                    Click="ChooseLocalDirectoryButton_Click"
+                                    Content="选择文件夹"
+                                    Style="{StaticResource CardButtonStyle}" />
+                                <ProgressRing
+                                    x:Name="LocalDetectProgressRing"
+                                    Width="20"
+                                    Height="20"
+                                    VerticalAlignment="Center"
+                                    IsActive="False"
+                                    Visibility="Collapsed" />
+                            </StackPanel>
+                            <TextBlock
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="选择后会先自动检测目录中的版本，再询问是否导入以及是否复制文件。"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="2">
+                            <TextBlock
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Text="目录规范" />
+                            <TextBlock
+                                x:Name="LocalDirectoryHintText"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 可安装版本 -->
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        Text="可用版本" />
+
+                    <TextBlock
+                        x:Name="LocalModeVersionHint"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="当前为本地导入模式：版本号由所选目录自动检测，无需在下方选择版本。"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+
+                    <ItemsControl x:Name="VersionItems">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:InstallVersionItem">
+                                <Border
+                                    Margin="0,0,0,8"
+                                    Padding="14"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                    CornerRadius="6">
+                                    <StackPanel Spacing="10">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel
+                                                VerticalAlignment="Center"
+                                                Orientation="Horizontal"
+                                                Spacing="8">
+                                                <TextBlock
+                                                    FontSize="16"
+                                                    FontWeight="SemiBold"
+                                                    Text="{x:Bind VersionNumber}" />
+                                                <Border
+                                                    Padding="7,2"
+                                                    VerticalAlignment="Center"
+                                                    Background="{ThemeResource AccentFillColorSecondaryBrush}"
+                                                    CornerRadius="8"
+                                                    Visibility="{x:Bind IsRecommended, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock
+                                                        FontSize="11"
+                                                        Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                                                        Text="推荐" />
+                                                </Border>
+                                                <Border
+                                                    Padding="7,2"
+                                                    VerticalAlignment="Center"
+                                                    Background="{ThemeResource SubtleFillColorTertiaryBrush}"
+                                                    CornerRadius="8"
+                                                    Visibility="{x:Bind IsInstalled, Converter={StaticResource BoolToVisibility}, Mode=OneWay}">
+                                                    <TextBlock
+                                                        FontSize="11"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        Text="已安装" />
+                                                </Border>
+                                            </StackPanel>
+
+                                            <Button
+                                                Grid.Column="1"
+                                                MinWidth="96"
+                                                VerticalAlignment="Center"
+                                                Click="InstallVersion_Click"
+                                                Content="{x:Bind ButtonText, Mode=OneWay}"
+                                                IsEnabled="{x:Bind CanInstall, Mode=OneWay}"
+                                                Style="{StaticResource AccentButtonStyle}"
+                                                Tag="{x:Bind VersionNumber}" />
+                                        </Grid>
+
+                                        <!-- 安装进度显示在对应版本行内，完成后不会残留“正在安装”文案 -->
+                                        <StackPanel
+                                            Spacing="8"
+                                            Visibility="{x:Bind ShowProgress, Converter={StaticResource BoolToVisibility}, Mode=OneWay}">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel
+                                                    VerticalAlignment="Center"
+                                                    Orientation="Horizontal"
+                                                    Spacing="6">
+                                                    <ProgressRing
+                                                        Width="16"
+                                                        Height="16"
+                                                        IsActive="{x:Bind IsProgressRingActive, Mode=OneWay}"
+                                                        Visibility="{x:Bind IsProgressRingActive, Converter={StaticResource BoolToVisibility}, Mode=OneWay}" />
+                                                    <TextBlock
+                                                        VerticalAlignment="Center"
+                                                        FontSize="14"
+                                                        FontWeight="SemiBold"
+                                                        Text="{x:Bind ProgressTitle, Mode=OneWay}"
+                                                        TextWrapping="Wrap" />
+                                                </StackPanel>
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    VerticalAlignment="Center"
+                                                    FontSize="12"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Text="{x:Bind ProgressPercent, Mode=OneWay}" />
+                                            </Grid>
+
+                                            <ProgressBar
+                                                Maximum="100"
+                                                IsIndeterminate="{x:Bind IsProgressIndeterminate, Mode=OneWay}"
+                                                Value="{x:Bind ProgressValue, Mode=OneWay}" />
+
+                                            <TextBlock
+                                                FontSize="13"
+                                                Text="{x:Bind ProgressMessage, Mode=OneWay}"
+                                                TextWrapping="Wrap" />
+                                            <TextBlock
+                                                FontSize="12"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Text="{x:Bind ProgressDetail, Mode=OneWay}"
+                                                TextWrapping="Wrap"
+                                                Visibility="{x:Bind HasProgressDetail, Converter={StaticResource BoolToVisibility}, Mode=OneWay}" />
+
+                                            <StackPanel
+                                                HorizontalAlignment="Right"
+                                                Orientation="Horizontal"
+                                                Spacing="8">
+                                                <Button
+                                                    Click="ItemPauseResumeButton_Click"
+                                                    Content="{x:Bind PauseResumeText, Mode=OneWay}"
+                                                    IsEnabled="{x:Bind CanPauseResume, Mode=OneWay}"
+                                                    Style="{StaticResource CardButtonStyle}"
+                                                    Tag="{x:Bind VersionNumber}"
+                                                    Visibility="{x:Bind ShowPauseResume, Converter={StaticResource BoolToVisibility}, Mode=OneWay}" />
+                                                <Button
+                                                    Click="ItemCancelButton_Click"
+                                                    Content="{x:Bind CancelButtonText, Mode=OneWay}"
+                                                    IsEnabled="{x:Bind CanCancel, Mode=OneWay}"
+                                                    Style="{StaticResource CardButtonStyle}"
+                                                    Tag="{x:Bind VersionNumber}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock
+                        x:Name="AllInstalledHintText"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="所有版本都已安装。"
+                        Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

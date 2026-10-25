@@ -1,0 +1,18 @@
+# 构建产物（MyEnv/bin、MyEnv/obj 以及根目录 build）
+bin/
+obj/
+build/
+.vs/
+*.user
+
+# 临时文件与回收站
+.tmp/
+.trash/
+
+# 本地私有补充规则
+AGENTS.local.md
+
+# 运行时数据（发布版 exe 同级的 MyEnvHome，含配置、缓存、日志、组件与语言环境）
+MyEnvHome/
+MyEnvHome.migrating/
+config-location.json

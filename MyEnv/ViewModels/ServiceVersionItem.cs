@@ -1,0 +1,40 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using MyEnv.Models;
+
+namespace MyEnv.ViewModels;
+
+/// <summary>服务页左侧版本列表中的一项，运行状态由页面定时刷新。</summary>
+public sealed partial class ServiceVersionItem : ObservableObject
+{
+    public ServiceVersionItem(InstalledService model)
+    {
+        Model = model;
+    }
+
+    public InstalledService Model { get; }
+
+    public string Version => Model.Version;
+
+    public string DisplayName => ComponentCatalog.Find(Model.ServiceId)?.DisplayName ?? Model.ServiceId;
+
+    public string Glyph => ComponentCatalog.Find(Model.ServiceId)?.Glyph ?? "\uE9F9";
+
+    public string InstallPath => Model.InstallPath;
+
+    public string PortText => $"端口 {Model.Port}";
+
+    public string StatusText => IsRunning ? "运行中" : "已停止";
+
+    public string PrimaryActionText => IsRunning ? "停止" : "启动";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText))]
+    [NotifyPropertyChangedFor(nameof(PrimaryActionText))]
+    private bool _isRunning;
+
+    [ObservableProperty]
+    private bool _isBusy;
+
+    /// <summary>端口被修改后调用，刷新列表上的端口文本。</summary>
+    public void NotifyPortChanged() => OnPropertyChanged(nameof(PortText));
+}

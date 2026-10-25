@@ -1,0 +1,114 @@
+using Microsoft.UI.Xaml;
+
+namespace MyEnv.Models;
+
+/// <summary>可供安装的一个版本。下载地址都是官方直链。</summary>
+public sealed class SupportedVersion
+{
+    public string Version { get; init; } = string.Empty;
+
+    public string DownloadUrl { get; init; } = string.Empty;
+
+    public string FileName { get; init; } = string.Empty;
+
+    public bool IsRecommended { get; init; }
+}
+
+/// <summary>
+/// 一个可供选择的下载源。
+/// 例如：Nginx 官网、Java 官方归档、Microsoft OpenJDK、Adoptium 的 GitHub 仓库。
+/// 每个来源可以提供的版本不同，因此版本列表挂在来源下面，而不是组件下面。
+/// </summary>
+public sealed class DownloadSource
+{
+    public string Id { get; init; } = string.Empty;
+
+    /// <summary>界面上显示的名称，例如“官方源”“Microsoft OpenJDK”。</summary>
+    public string DisplayName { get; init; } = string.Empty;
+
+    /// <summary>来源站点或仓库，例如“nginx.org”“GitHub · adoptium”。</summary>
+    public string Provider { get; init; } = string.Empty;
+
+    /// <summary>来源的简短说明，显示在来源卡片下方。</summary>
+    public string Description { get; init; } = string.Empty;
+
+    /// <summary>Segoe Fluent Icons 字形，用于没有官方图标时兜底。</summary>
+    public string IconGlyph { get; init; } = string.Empty;
+
+    /// <summary>
+    /// 来源图标在 Assets 目录中的相对路径，例如 “Assets/github.svg”。
+    /// 图标全部随程序打包，不在运行时访问网络。
+    /// </summary>
+    public string IconSource { get; init; } = string.Empty;
+
+    public DownloadSourceType Type { get; init; } = DownloadSourceType.Official;
+
+    /// <summary>来源主页，供用户手动查看或下载。为空时不显示链接。</summary>
+    public string HomePageUrl { get; init; } = string.Empty;
+
+    /// <summary>没有用户选择记录时的默认来源。</summary>
+    public bool IsDefault { get; init; }
+
+    public IReadOnlyList<SupportedVersion> Versions { get; init; } = [];
+
+    /// <summary>来源类型的中文标签，直接用于界面展示。</summary>
+    public string TypeLabel => Type switch
+    {
+        DownloadSourceType.Official => "官方",
+        DownloadSourceType.Vendor => "厂商",
+        DownloadSourceType.GitHub => "GitHub",
+        DownloadSourceType.Mirror => "镜像",
+        _ => "来源"
+    };
+
+    /// <summary>有官方图标时显示图片，没有时回退到字体图标。</summary>
+    public Visibility IconImageVisibility =>
+        string.IsNullOrWhiteSpace(IconSource) ? Visibility.Collapsed : Visibility.Visible;
+
+    public Visibility IconGlyphVisibility =>
+        string.IsNullOrWhiteSpace(IconSource) ? Visibility.Visible : Visibility.Collapsed;
+}
+
+/// <summary>
+/// 组件定义。服务组件和语言环境共用一套结构，通过 Kind 区分。
+/// 目前真正可安装的只有 Nginx 和 Java，其余条目作为后续扩展占位。
+/// </summary>
+public sealed class ComponentDefinition
+{
+    private IReadOnlyList<SupportedVersion>? _versions;
+
+    // XAML 类型信息需要无参构造，因此这里使用默认值而不是 required。
+    // 实际数据全部来自 ComponentCatalog，创建后不会再修改。
+    public string Id { get; init; } = string.Empty;
+
+    public ComponentKind Kind { get; init; } = ComponentKind.Service;
+
+    public string DisplayName { get; init; } = string.Empty;
+
+    public string Description { get; init; } = string.Empty;
+
+    public string Glyph { get; init; } = string.Empty;
+
+    public bool IsAvailable { get; init; } = true;
+
+    public int SuggestedPortStart { get; init; } = 8080;
+
+    public string? ExecutableRelativePath { get; init; }
+
+    public string? ConfigRelativePath { get; init; }
+
+    /// <summary>官方下载页面，用于服务页等只展示官网入口的位置。</summary>
+    public string DownloadPageUrl { get; init; } = string.Empty;
+
+    public IReadOnlyList<DownloadSource> DownloadSources { get; init; } = [];
+
+    /// <summary>
+    /// 所有来源提供的版本合集（按版本号去重，保留第一个来源的定义）。
+    /// 安装页用它展示完整版本列表，再按当前来源判断某个版本是否可选。
+    /// </summary>
+    public IReadOnlyList<SupportedVersion> Versions => _versions ??= DownloadSources
+        .SelectMany(source => source.Versions)
+        .GroupBy(version => version.Version, StringComparer.OrdinalIgnoreCase)
+        .Select(group => group.First())
+        .ToList();
+}
