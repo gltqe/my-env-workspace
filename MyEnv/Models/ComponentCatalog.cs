@@ -15,6 +15,7 @@ public static class ComponentCatalog
 
     // 下载源 Id：安装记录、缓存和界面恢复都靠它区分来源。
     public const string NginxOfficialSourceId = "nginx-official";
+    public const string MysqlOfficialSourceId = "mysql-official";
     public const string JavaOfficialSourceId = "java-official";
     public const string JavaMicrosoftSourceId = "java-microsoft";
     public const string JavaAdoptiumSourceId = "java-adoptium";
@@ -69,10 +70,53 @@ public static class ComponentCatalog
         Id = MysqlId,
         Kind = ComponentKind.Service,
         DisplayName = "MySQL",
-        Description = "关系型数据库服务（即将支持）",
+        Description = "关系型数据库（手动进程，不注册 Windows 服务）",
         Glyph = "\uE8F1",
-        IsAvailable = false,
-        DownloadPageUrl = "https://www.mysql.com/"
+        IsAvailable = true,
+        SuggestedPortStart = 3306,
+        ExecutableRelativePath = Path.Combine("bin", "mysqld.exe"),
+        ConfigRelativePath = "my.ini",
+        // MySQL 官方 ZIP 包不带 my.ini，安装时由我们按版本生成。
+        ConfigIsGenerated = true,
+        DownloadPageUrl = "https://dev.mysql.com/downloads/mysql/",
+        DownloadSources =
+        [
+            // MySQL 官方 CDN。GA 版本走 /Downloads，历史版本走 /archives。
+            // dev.mysql.com 的下载按钮最终也是跳到 cdn.mysql.com，直接使用 CDN 可以避免网页跳转。
+            new DownloadSource
+            {
+                Id = MysqlOfficialSourceId,
+                DisplayName = "MySQL 官方源",
+                Provider = "cdn.mysql.com",
+                Description = "MySQL 官方 CDN。8.4.13 与 9.7.4 为 LTS 版本，5.7.44 来自官方归档。",
+                IconGlyph = "\uE8F1",
+                Type = DownloadSourceType.Official,
+                HomePageUrl = "https://dev.mysql.com/downloads/mysql/",
+                IsDefault = true,
+                Versions =
+                [
+                    new SupportedVersion
+                    {
+                        Version = "8.4.13",
+                        DownloadUrl = "https://cdn.mysql.com//Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip",
+                        FileName = "mysql-8.4.13-winx64.zip",
+                        IsRecommended = true
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "9.7.4",
+                        DownloadUrl = "https://cdn.mysql.com//Downloads/MySQL-9.7/mysql-9.7.4-winx64.zip",
+                        FileName = "mysql-9.7.4-winx64.zip"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "5.7.44",
+                        DownloadUrl = "https://cdn.mysql.com/archives/mysql-5.7/mysql-5.7.44-winx64.zip",
+                        FileName = "mysql-5.7.44-winx64.zip"
+                    }
+                ]
+            }
+        ]
     };
 
     public static readonly ComponentDefinition Redis = new()

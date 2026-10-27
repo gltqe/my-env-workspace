@@ -33,6 +33,14 @@ public sealed class InstallJobManager
     public InstallJob? Find(string componentId, string version) =>
         _jobs.TryGetValue(BuildKey(componentId, version), out var job) ? job : null;
 
+    /// <summary>
+    /// 是否有正在运行或已暂停的安装任务。
+    /// 数据根目录迁移会移动安装目录，必须等这些任务结束后再执行。
+    /// </summary>
+    public bool HasActiveJobs =>
+        _jobs.Values.Any(job =>
+            job.State is InstallJobState.Running or InstallJobState.Paused);
+
     public IReadOnlyList<InstallJob> GetJobs(string componentId) =>
         _jobs.Values
             .Where(job => string.Equals(job.ComponentId, componentId, StringComparison.OrdinalIgnoreCase))
@@ -45,7 +53,8 @@ public sealed class InstallJobManager
     public InstallJob Start(
         ComponentDefinition definition,
         SupportedVersion version,
-        InstallSourceSelection source)
+        InstallSourceSelection source,
+        ComponentInstallOptions? installOptions = null)
     {
         var key = BuildKey(definition.Id, version.Version);
         if (_jobs.TryGetValue(key, out var existing))
@@ -69,7 +78,8 @@ public sealed class InstallJobManager
         {
             Definition = definition,
             Version = version,
-            Source = source
+            Source = source,
+            InstallOptions = installOptions
         };
 
         _jobs[key] = job;
@@ -160,7 +170,7 @@ public sealed class InstallJobManager
         {
             var result = job.Definition.Kind == ComponentKind.Service
                 ? await _serviceManager.InstallAsync(
-                    job.Definition, job.Version, job.Source, progress, token)
+                    job.Definition, job.Version, job.Source, job.InstallOptions, progress, token)
                 : await _languageManager.InstallAsync(
                     job.Definition, job.Version, job.Source, progress, token);
 

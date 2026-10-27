@@ -22,12 +22,15 @@ public static class ConfigFormatterRegistry
 {
     private static readonly IConfigFormatter Nginx = new NginxConfigFormatter();
 
+    private static readonly IConfigFormatter MySql = new MySqlConfigFormatter();
+
     private static readonly IConfigFormatter PlainText = new PlainTextConfigFormatter();
 
     public static IConfigFormatter Resolve(string? componentId) =>
         componentId?.ToLowerInvariant() switch
         {
             ComponentCatalog.NginxId => Nginx,
+            ComponentCatalog.MysqlId => MySql,
             _ => PlainText
         };
 }
@@ -220,6 +223,72 @@ public sealed class NginxConfigFormatter : IConfigFormatter
     }
 
     private readonly record struct BraceInfo(int Opens, int Closes, int LeadingCloses);
+}
+
+/// <summary>
+/// MySQL 配置（my.ini / my.cnf）格式化：
+/// 节名独占一行不缩进，键值统一为 key=value，注释保留原内容；
+/// 去掉行尾空白并压缩连续空行，不调整任何选项顺序。
+/// </summary>
+public sealed class MySqlConfigFormatter : IConfigFormatter
+{
+    public string DisplayName => "MySQL";
+
+    public string Format(string content)
+    {
+        if (string.IsNullOrEmpty(content))
+        {
+            return content;
+        }
+
+        var normalized = content.Replace("\r\n", "\n").Replace('\r', '\n');
+        var lines = normalized.Split('\n');
+        var formattedLines = new List<string>(lines.Length);
+        var previousBlank = false;
+
+        foreach (var rawLine in lines)
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0)
+            {
+                if (formattedLines.Count == 0 || previousBlank)
+                {
+                    continue;
+                }
+
+                formattedLines.Add(string.Empty);
+                previousBlank = true;
+                continue;
+            }
+
+            previousBlank = false;
+
+            // 注释和节名保持原样，只去掉首尾空白。
+            if (line.StartsWith('#') || line.StartsWith(';') || IsSectionHeader(line))
+            {
+                formattedLines.Add(line);
+                continue;
+            }
+
+            var separator = line.IndexOf('=');
+            if (separator > 0)
+            {
+                var key = line[..separator].Trim();
+                var value = line[(separator + 1)..].Trim();
+                formattedLines.Add($"{key}={value}");
+            }
+            else
+            {
+                // 少数多行值的续行保持缩进外的原始内容，避免误改语义。
+                formattedLines.Add(line);
+            }
+        }
+
+        return string.Join('\n', formattedLines);
+    }
+
+    private static bool IsSectionHeader(string line) =>
+        line.Length >= 2 && line[0] == '[' && line[^1] == ']';
 }
 
 /// <summary>没有专用规则时原样返回，避免改坏未知格式的配置。</summary>

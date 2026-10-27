@@ -257,7 +257,7 @@ public sealed partial class LanguagePage : Page, IComponentPage
         _isRefreshingEnvironment = true;
         try
         {
-            var info = await _host.LanguageManager.DetectJavaEnvironmentAsync();
+            var info = await _host.JavaEnvironmentService.DetectEnvironmentAsync();
 
             EnvUserJavaHomeText.Text = info.UserJavaHome ?? "未设置";
             EnvMachineJavaHomeText.Text = info.MachineJavaHome ?? "未设置";

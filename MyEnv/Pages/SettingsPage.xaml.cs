@@ -273,96 +273,45 @@ public sealed partial class SettingsPage : Page
 
     /// <summary>
     /// 切换数据根目录。config/cache/logs/services/languages 会作为一个整体移动，
-    /// 因此先确认没有服务在运行，避免 exe 或日志文件被占用导致搬迁失败。
+    /// 因此先确认没有服务或安装任务在运行，避免 exe、日志或下载文件被占用导致搬迁失败。
     /// </summary>
     private async Task ApplyDataRootAsync(string path)
     {
-        string normalized;
-        try
+        if (_isChangingDataRoot)
         {
-            normalized = AppPaths.NormalizeDirectory(path);
-            Directory.CreateDirectory(normalized);
-        }
-        catch (Exception ex)
-        {
-            ShowInfoBar($"数据根目录无效或无法创建：{ex.Message}", InfoBarSeverity.Error);
-            return;
-        }
-
-        if (AppPaths.PathsEqual(normalized, _host.Repository.DataRoot))
-        {
-            RefreshDirectoryTexts();
-            return;
-        }
-
-        // 运行中的 Nginx 会占用安装目录和日志文件，必须先停止。
-        var runningServices = new List<string>();
-        foreach (var service in _host.Repository.GetAllInstalledServices())
-        {
-            if (await _host.NginxService.IsRunningAsync(service))
-            {
-                var displayName = ComponentCatalog.Find(service.ServiceId)?.DisplayName
-                                  ?? service.ServiceId;
-                runningServices.Add($"{displayName} {service.Version}");
-            }
-        }
-
-        if (runningServices.Count > 0)
-        {
-            ShowInfoBar(
-                $"以下服务正在运行，请先停止后再修改数据根目录：{string.Join("、", runningServices)}",
-                InfoBarSeverity.Warning);
             return;
         }
 
         SetDataRootBusy(true);
         try
         {
-            var result = await _host.Repository.ChangeDataRootAsync(normalized);
-            if (!result.Success)
+            var outcome = await _host.DataRootManager.ChangeAsync(path);
+            if (!outcome.Success)
             {
-                ShowInfoBar(result.Message, InfoBarSeverity.Error);
+                ShowInfoBar(outcome.Message, InfoBarSeverity.Error);
                 RefreshDirectoryTexts();
                 return;
             }
 
-            await ReactivateJavaEnvironmentAsync();
             RefreshDirectoryTexts();
-            ShowInfoBar(result.Message, InfoBarSeverity.Success);
-            App.ShowToast("数据根目录已切换。");
+
+            // 迁移成功但 Java 环境需要手动重新激活时，用警告样式提醒，不吞掉这个信息。
+            ShowInfoBar(
+                string.IsNullOrWhiteSpace(outcome.Warning)
+                    ? outcome.Message
+                    : outcome.Message + Environment.NewLine + outcome.Warning,
+                string.IsNullOrWhiteSpace(outcome.Warning)
+                    ? InfoBarSeverity.Success
+                    : InfoBarSeverity.Warning);
+
+            if (string.IsNullOrWhiteSpace(outcome.Warning))
+            {
+                App.ShowToast("数据根目录已切换。");
+            }
         }
         finally
         {
             SetDataRootBusy(false);
-        }
-    }
-
-    /// <summary>
-    /// 数据整体搬走后，已激活 Java 的安装路径发生了变化，
-    /// 需要按新路径重新写入 JAVA_HOME 和用户 PATH，否则新开的终端仍指向旧目录。
-    /// </summary>
-    private async Task ReactivateJavaEnvironmentAsync()
-    {
-        var activePath = _host.Repository.RuntimeState.ActiveJavaPath;
-        if (string.IsNullOrWhiteSpace(activePath))
-        {
-            return;
-        }
-
-        var language = _host.Repository.GetAllInstalledLanguages().FirstOrDefault(item =>
-            string.Equals(item.LanguageId, ComponentCatalog.JavaId, StringComparison.OrdinalIgnoreCase)
-            && AppPaths.PathsEqual(item.InstallPath, activePath));
-        if (language is null)
-        {
-            return;
-        }
-
-        // 切换数据根目录后安装路径变了，重新激活可能需要同步系统 JAVA_HOME，
-        // 因此走与语言页相同的异步流程。
-        var result = await _host.JavaEnvironmentService.ActivateAsync(language);
-        if (!result.Success)
-        {
-            ShowInfoBar($"Java 环境需要手动重新激活：{result.Message}", InfoBarSeverity.Warning);
         }
     }
 

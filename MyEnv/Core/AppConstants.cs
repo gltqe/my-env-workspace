@@ -19,6 +19,7 @@ public static class AppConstants
     public const string InstalledServicesFileName = "installed-services.json";
     public const string InstalledLanguagesFileName = "installed-languages.json";
     public const string RuntimeStateFileName = "runtime-state.json";
+    public const string MySqlSetupDraftsFileName = "mysql-setup-drafts.json";
     public const string CacheFolderName = "cache";
     public const string LogsFolderName = "logs";
     public const string ServicesFolderName = "services";
@@ -59,12 +60,56 @@ public static class AppConstants
 
     // 服务
     public const int NginxDefaultPortStart = 8080;
+    public const int MinTcpPort = 1;
+    public const int MaxTcpPort = 65535;
     public const int PortCheckAttempts = 200;
     public const int ProcessStopWaitMilliseconds = 5000;
     public const int ConfigTestTimeoutMilliseconds = 20000;
 
     // Nginx 主程序的默认文件名。用户可以重命名，便于在任务管理器中区分多个实例。
     public const string NginxExecutableFileName = "nginx.exe";
+
+    // ---------------- MySQL ----------------
+    // MySQL 的目录结构与 Nginx 不同：主程序在 bin 下，配置、数据都放在安装根目录。
+    public const string MySqlExecutableFileName = "mysqld.exe";
+    public const string MySqlClientFileName = "mysql.exe";
+    public const string MySqlAdminFileName = "mysqladmin.exe";
+    public const string MySqlBinFolderName = "bin";
+    public const string MySqlConfigFileName = "my.ini";
+    public const string MySqlDataFolderName = "data";
+    public const string MySqlSystemDatabaseFolderName = "mysql";
+
+    // 安装时用 DPAPI 加密保存 root 密码，文件放在 data 目录中；
+    // 删除安装目录时会一起删掉，不会在系统其他位置留下凭据。
+    public const string MySqlCredentialFileName = ".myenv-root.dat";
+
+    // MySQL 错误日志扩展名。默认文件名是“计算机名 + 扩展名”，
+    // 启动参数 --log-error 和日志窗口都使用这个规则，避免两边对不上。
+    public const string MySqlErrorLogExtension = ".err";
+
+    // 首次初始化的密码规则。上限避免生成超长 SQL，下限保证基本强度。
+    public const int MySqlPasswordMinLength = 8;
+    public const int MySqlPasswordMaxLength = 128;
+
+    // 用户没有填写密码时自动生成的随机密码长度与字符集。
+    // 刻意去掉单引号、双引号、反斜杠等需要额外转义的字符，降低 SQL 转义出错的风险。
+    public const int MySqlGeneratedPasswordLength = 16;
+    public const string MySqlGeneratedPasswordAlphabet =
+        "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*";
+
+    // 初始化（建库）比普通启动慢，首次启动还要等待 InnoDB 初始化。
+    public const int MySqlInitializeTimeoutMilliseconds = 180_000;
+    public const int MySqlStartTimeoutMilliseconds = 60_000;
+    public const int MySqlStopTimeoutMilliseconds = 20_000;
+    public const int MySqlClientTimeoutMilliseconds = 30_000;
+
+    // 启动等待期间轮询错误日志的间隔；日志不长，250ms 足够及时发现问题和就绪行。
+    public const int MySqlStartupLogPollIntervalMilliseconds = 250;
+
+    // 启动后连续这么久既没有新的日志输出、也没有监听端口，就提前判定失败。
+    // 正常情况下 mysqld 会在几秒内开始输出 InnoDB 初始化日志；
+    // 真正的大库崩溃恢复会持续写日志，因此不会误伤耗时较长的启动。
+    public const int MySqlStartupNoProgressTimeoutMilliseconds = 20_000;
 
     // 可执行文件名统一使用这个扩展名；用户忘记输入时会自动补全。
     public const string ExecutableFileExtension = ".exe";

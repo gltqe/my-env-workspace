@@ -9,7 +9,8 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | 类别 | 组件 | 版本 | 状态 |
 | --- | --- | --- | --- |
 | 服务 | Nginx | 1.30.6 / 1.28.3 | 可用 |
-| 服务 | MySQL / Redis | - | 菜单预留，暂不可用 |
+| 服务 | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | 可用 |
+| 服务 | Redis | - | 菜单预留，暂不可用 |
 | 语言环境 | Java（OpenJDK） | 21.0.2 / 17.0.2 | 可用 |
 | 语言环境 | Python / Rust | - | 菜单预留，暂不可用 |
 
@@ -21,7 +22,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 仅列出正在运行的服务实例，可直接一键停止。
 - 可打开服务安装目录，或跳转到对应组件页面。
 
-### 服务管理（当前为 Nginx）
+### 服务管理（Nginx）
 
 - 左侧按版本列出已安装实例（版本、状态、端口），安装按钮固定在侧栏底部；Nginx 名称旁提供官网按钮，可直接打开官方下载页面。
 - 启动 / 停止服务；启动前会检查端口占用和配置合法性。
@@ -30,6 +31,30 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 日志查看器在独立窗口中打开，可拖动标题栏移动、调整窗口大小；支持选择行数（100 / 200 / 500 / 1000 / 2000）并定时刷新，可查看错误日志和访问日志。刷新时只在内容变化后更新文本：停留在底部会自动跟随最新日志，向上翻看历史时保持当前滚动位置，不会被拉回。日志和配置编辑器的滚动条都能到达内容最末端，不会在底部或右侧少一截。
 - 详情卡片显示当前实例使用的可执行文件名。服务停止后点击“修改进程名”可以重命名它（例如 `nginx-8080.exe`），任务管理器中就能区分多个 Nginx 实例；新名称会写入安装记录，启动、停止、配置校验和日志都按新名称执行。重命名只改主程序文件名，不影响配置、日志和 PID 文件。服务运行中按钮仍可点击，会明确提示“请先停止服务”，而不是直接置灰。
 - 卸载前先停止服务，再删除安装目录；如果它是当前运行实例，会一并清理进程。通过“直接使用原目录”导入的实例只删除安装记录，不删除原目录。
+
+### 服务管理（MySQL）
+
+- 支持 8.4.13、9.7.4、5.7.44 三个版本，官方下载源为 `cdn.mysql.com`（8.4.13 与 9.7.4 为 LTS 版本，5.7.44 来自官方 archives）。
+- MySQL 以**普通用户进程**运行：MyEnv 直接启动 `mysqld`，不执行 `mysqld --install`、不注册 Windows 服务，也不使用 `net start`。这里的“不依赖 Windows”是指不依赖 Windows 服务管理器（SCM），不是不用 Windows。
+- MySQL 的初始化设置按版本独立：每次点击某个版本的“安装”都会先弹出该版本自己的设置窗口，端口、root 密码和连接范围互不影响，也不会因为正在下载其他版本而被改动。每个版本上次填写的值保存在数据根目录的 `config/mysql-setup-drafts.json`，下次安装同一版本时自动回填；密码用 DPAPI 加密后保存，不会以明文写入配置。
+- 三项初始化设置都是可选的：
+  - **端口**留空时从 3306 起自动分配空闲端口；填写后如果被占用，安装会取消并显示占用进程。
+  - **root 密码**留空时生成 16 位随机强密码，弹窗显示并先复制到剪贴板，确认后才开始安装；取消则整次安装不启动。
+  - **连接范围**默认为“仅本机”。
+- 首次安装会初始化 `data` 目录并写入上述 root 密码；连接范围的含义：
+  - **仅本机**：只保留 `root@localhost`，并删除可能存在的 `root@'%'`；
+  - **任意主机**：额外创建并授权 `root@'%'`，允许远程连接，请只在明确需要时使用。
+- 安装包或本地目录会先核对程序文件版本，与选择的版本不一致时直接取消安装；首次初始化设置密码后，还会用 `SELECT VERSION()` 核对服务器实际版本，不一致时取消并清理本次生成的 `data`。服务页会显示“程序文件版本”和“初始化服务器版本”，并提供带 `-P <端口>` 的完整连接命令。
+- 多个 MySQL 实例同时运行时，请按服务页显示的端口连接：不指定 `-P` 时客户端默认连 3306，可能连到另一个实例，从而查到错误的版本。Navicat 等图形客户端要为每个连接单独检查端口，两个连接都填同一个端口就会都连到同一实例；连接后可执行 `SELECT @@version, @@port, @@datadir;` 核对服务器版本、端口和数据目录。
+- 安装凭据使用 Windows DPAPI（当前用户）加密后保存在安装目录的 `data` 内；安装页草稿另保存一份加密副本到 `config/mysql-setup-drafts.json`，只用于下次打开时回填表单。服务页可以随时“修改 root 密码”，同时调整连接范围；服务停止时会临时启动，修改完成后再恢复停止。
+- 5.7 使用 `mysql_native_password`，8.4 / 9.7 使用 `caching_sha2_password`；对应的 SQL 由程序按版本选择，用户不需要记忆差异。
+- 启动、停止、端口修改和错误日志查看与 Nginx 一致。启动时会边等边读错误日志：从 `ready for connections` 读取实际监听端口，端口与配置不一致、出现致命错误、进程提前退出或连续 20 秒既无日志也无监听时立即失败并说明原因，不必等满 60 秒；修改端口会替换配置中所有 `port=` 项，不会因为重复的 `[mysqld]` 造成界面端口与实际端口不一致。停止时优先用 `mysqladmin shutdown` 正常关闭 InnoDB，失败才强制结束进程树。
+- `my.ini` 由程序按版本生成（官方 ZIP 不带配置）。8.x 会写入 `mysqlx=0` 关闭默认的 33060 X Protocol 端口，避免多个实例冲突。配置编辑器对 MySQL 只显示一个 `my.ini`，按钮为“保存并重启”；8.x 保存后会先执行 `--validate-config`，失败时自动还原原配置。
+- 卸载先停止进程，再删除安装目录。`data`、`my.ini`、错误日志和加密密码都在目录内，删除后不残留 Windows 服务、注册表、环境变量或外部数据。通过“直接使用原目录”导入的实例只删除记录，不删除用户文件。
+- 本地导入的目录若已经包含初始化后的 `data`，会保留原数据与 root 密码，连接范围显示为“未知”，之后可以通过“修改 root 密码”重新设置。
+- 下载地址：8.4.13 使用 `https://cdn.mysql.com//Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip`；9.7.4 使用 `https://cdn.mysql.com//Downloads/MySQL-9.7/mysql-9.7.4-winx64.zip`；5.7.44 使用 `https://cdn.mysql.com/archives/mysql-5.7/mysql-5.7.44-winx64.zip`。没有找到可信、稳定的第三方 Windows 二进制源，因此当前只提供官方源。
+- 所有 MySQL 运行文件（`data`、`my.ini`、错误日志、运行凭据）都固定放在安装目录内（默认是 `MyEnvHome\services\mysql\<版本>`），不会写到系统目录或用户目录；安装页的加密草稿副本位于数据根目录的 `config/`。错误日志写入 `data\<计算机名>.err`，可直接在“查看日志”中打开。
+- MySQL 8.4 / 9.7 要求安装路径只包含 ASCII 字符。默认安装路径含中文时，点击安装会先弹出提示，提供三种处理方式：更换一个英文安装目录（只影响这一个版本）、把整个 `MyEnvHome` 迁移到英文路径，或仍然使用当前目录继续安装。不选择目录也能直接继续，程序不会强制阻断。5.7 不受该限制，不会弹出提示。详见下文“MySQL 与中文路径”。
 
 ### 配置编辑器（Nginx）
 
@@ -47,7 +72,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 粘贴统一按纯文本处理，不会把网页、图片等富文本格式带进配置编辑器；单次粘贴超长内容会被拒绝，超大配置文件会自动跳过着色，优先保证编辑流畅。文本同步改为低优先级延迟合并，选中文本时不再整篇读取内容，只记录选区；拖动选择期间也会暂缓语法着色，选择结束后再恢复，整体拖选更跟手。
 - 保存前先用 `nginx -t` 校验整份配置，失败时还原修改前的文件并显示 Nginx 的错误输出，不会留下半份配置；校验失败的新建文件会被删除。
 - “保存并重载”会在保存成功后执行 `nginx -s reload` 平滑重载；服务未运行时会提示保存成功、启动后自动生效。
-- 格式化与语法高亮一样按组件使用独立策略：Nginx 按花括号层级重新缩进，并把指令之间的连续空格 / 制表符统一成一个空格、压缩连续空行；引号内容和 `#` 注释保持原样，后续接入 MySQL、Redis 时可以为各自组件实现新的格式化策略。
+- 格式化与语法高亮一样按组件使用独立策略：Nginx 按花括号层级重新缩进，并把指令之间的连续空格 / 制表符统一成一个空格、压缩连续空行；MySQL 按 `[节名]` 与 `key=value` 整理，保留注释和选项顺序；Redis 暂用纯文本策略。
 
 ### 语言环境（当前为 Java）
 
@@ -63,10 +88,10 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 安装页列出该组件的全部可用版本（所有下载源提供的版本合集），已安装版本会显示标记；版本列表只保留“推荐”“已安装”标记，不再附带解释性文字。当前下载源没有提供的版本会显示“该源暂无”，切换来源后自动刷新可用状态。
 - 安装来源支持两种方式：
   - **从下载源安装**：以“图标 + 名称 + 来源站点 + 类型”的列表展示该组件的所有下载源，可点击来源主页查看原始发布页。同名版本在不同来源下可能都有提供；每个来源对应自己的下载直链，界面会标明“官方”“厂商”“GitHub”或“镜像”。官方源特指软件官网发布（例如 Nginx 的 `nginx.org`）；同一个组件可以配置多个来源，方便在某个源不可用时切换。安装包由 MyEnv 下载、解压后安装。
-  - **从本地导入**：切换到“从本地导入”后，点击“选择文件夹”选择已经解压好的组件根目录。MyEnv 会调用组件自身的命令（Nginx 为 `nginx -v`，Java 为 `java -version`）自动检测目录中的版本并弹出确认框，不会直接开始导入。版本号检测不到时可以在下拉框中手动选择；目录中的版本即使不在内置列表中也可以导入，但会提示可能存在兼容性问题。
+  - **从本地导入**：切换到“从本地导入”后，点击“选择文件夹”选择已经解压好的组件根目录。MyEnv 会自动检测目录中的版本并弹出确认框，不会直接开始导入：Nginx 执行 `nginx -v`，Java 执行 `java -version`，MySQL 则读取 `mysqld.exe` 的文件版本信息（不启动进程，避免中文路径下命令行被截断）。版本号检测不到时可以在下拉框中手动选择；目录中的版本即使不在内置列表中也可以导入，但会提示可能存在兼容性问题。
 - 本地导入的确认框提供两种文件处理方式：
-  - **复制到安装目录（推荐）**：把所选目录复制到数据根目录下的安装位置，原始目录保持不变。
-  - **直接使用原目录**：只登记路径，不复制文件；卸载时只移除安装记录，不删除原目录。服务组件会向原目录写入端口配置，因此需要该目录可写。
+  - **复制到安装目录（推荐）**：把所选目录复制到数据根目录下的安装位置，原始目录保持不变。如果这是 MySQL 8.4 / 9.7 且默认安装路径含中文，会在复制前先弹出路径提示，可以更换安装目录或迁移数据根目录。
+  - **直接使用原目录**：只登记路径，不复制文件；卸载时只移除安装记录，不删除原目录。服务组件会向原目录写入端口配置，因此需要该目录可写。MySQL 8.4 / 9.7 的原目录含中文时会先警告，但仍允许导入。
 - 安装进度直接显示在版本列表中对应版本行的下方，不再单独占用一张进度卡片；安装成功或失败后进度行消失，版本行显示“已安装”或错误信息。
 - 安装任务在后台独立运行：开始安装后可以离开安装页、返回主菜单或进入其他组件，下载和安装不会中断；重新回到安装页时，正在下载或已暂停的进度会原样恢复。下载完成后即使没有停留在安装页，也会自动解压、写入安装记录并弹出完成提示。
 - 同一个组件可以同时安装多个版本，每一行独立暂停、继续或取消；不同组件之间也可以并行安装。
@@ -94,7 +119,7 @@ Java 提供三个可切换的下载源，安装页以图标 + 名称展示。来
 - 支持浅色、深色、跟随系统三种颜色模式，选择后立即生效。
 - 窗口材质支持 Mica 和 Acrylic，直接使用 Windows App SDK 的原生 `SystemBackdrop` API（`MicaBackdrop` / `DesktopAcrylicBackdrop`），没有手写仿制样式。切换材质后窗口立即重绘；系统关闭透明效果、使用远程桌面或虚拟机时会自动回退为纯色背景。
 - 无边框窗口，使用自定义标题栏，只显示应用图标和应用名称。
-- 左侧导航按“服务 / 语言”分组，设置固定在底部；各组件的二级菜单可以启用或禁用并调整顺序。
+- 左侧导航按“服务 / 语言”分组，设置固定在底部；各组件的二级菜单可以启用或禁用并调整顺序，首次运行默认勾选所有已支持的组件（Nginx、MySQL、Java）。
 - 关闭按钮行为可选：退出程序或最小化到托盘。
 - 单实例运行：重复双击 exe 不会启动第二个进程，而是唤醒并前置已经运行的窗口。
 - 系统托盘：左键单击显示主窗口，右键菜单提供“打开主窗口”“设置”和“退出”，使用 WinUI 3 原生菜单样式；菜单不显示快捷键文字，并在高 DPI 下保持稳定尺寸。
@@ -110,7 +135,7 @@ Java 提供三个可切换的下载源，安装页以图标 + 名称展示。来
 - 只配置一个“数据根目录”：默认是 exe 旁的 `MyEnvHome`，其中的 `config`、`cache`、`logs`、`services`、`languages` 全部由它派生，不再分别设置。支持选择其他目录、恢复默认和一键打开；切换时会先要求停止正在运行的服务，再把整棵数据目录迁移到新位置，失败时保留原目录并继续使用。
 - 外观使用中文下拉框选择颜色模式与窗口材质，不显示常驻说明文字。
 - 全局快捷键录制、清除、恢复默认。
-- 服务 / 语言二级菜单的显示开关与顺序，修改后立即刷新左侧导航。
+- 服务 / 语言二级菜单的显示开关与顺序，修改后立即刷新左侧导航。首次运行时所有已支持组件默认勾选；已经保存过设置的用户保持自己的勾选与排序，不会被重置。
 - 必要的说明收进问号提示图标（使用 64px 帮助图标缩放显示），鼠标悬停或键盘聚焦时立即显示；重复或界面本身已能表达的提示已删除，减少视觉干扰。
 
 ## 系统要求
@@ -164,6 +189,16 @@ Nginx 可以直接在含中文的安装目录下运行。MyEnv 启动时会把�
 
 注意：手动执行 `nginx -p "E:\中文路径\..."` 这类绝对路径参数仍可能出现 `1113: No mapping for the Unicode character exists...`。这是 Nginx 命令行参数的编码限制，不是中文目录本身无法使用。旧版本创建在 `%LOCALAPPDATA%\MyEnv\links` 下的目录联接会在卸载时清理。
 
+### MySQL 与中文路径
+
+MySQL 8.4 / 9.7 的 Windows 版无法在包含中文（或其他非 ASCII 字符）的安装路径下启动，读取 `basedir` / `datadir` 时会失败；目录联接也会被解析成真实路径，同样无效。因此 MyEnv 不再做任何盘符映射，而是在安装前检查默认安装路径：
+
+- **更换安装目录**：为这一个版本选择一个新的英文父目录，实际安装到 `<父目录>\<版本>`，不会移动整个数据根目录，也不影响其他已安装版本。
+- **迁移 MyEnvHome**：把整个数据根目录迁移到英文路径，所有已安装组件一起移动，迁移完成后继续安装。迁移前会检查是否有运行中的服务或进行中的安装任务，失败时保留原目录并取消本次安装。
+- **仍然使用当前目录安装**：允许继续。MyEnv 只负责完成安装，8.4 / 9.7 在这种路径下启动会失败，需要用户自行了解风险。
+
+不选择任何目录、直接关闭提示会取消本次安装；选择“仍然使用当前目录”才会继续。5.7 不受此限制，始终直接安装。
+
 ### Java 环境变量
 
 切换版本会修改当前用户注册表中的 `JAVA_HOME` 和 `PATH`。正常情况下不需要管理员权限；如果检测到系统级设置会盖住用户变量（例如系统 `PATH` 中的另一个 JDK、或系统 `JAVA_HOME` 指向旧版本），会先请求管理员权限同步系统 `JAVA_HOME`，取消授权则整次切换不会生效。已经打开的终端、IDE 需要重新打开才能读取新环境。
@@ -181,7 +216,12 @@ Nginx 可以直接在含中文的安装目录下运行。MyEnv 启动时会把�
 
 ## 已知限制
 
-- 当前只实现了 Nginx 和 Java 的完整流程；MySQL、Redis、Python、Rust 仅在菜单中预留。
+- 已完成 Nginx、MySQL 和 Java 的完整流程；Redis、Python、Rust 仅在菜单中预留。
+- MySQL 官方 ZIP 不自带 Visual C++ 运行库：5.7 需要 Visual C++ 2013 Redistributable，8.x / 9.x 需要 Visual C++ 2015-2022 Redistributable。缺少对应 DLL 时 `mysqld` 会启动失败，需要先安装微软运行库。
+- MySQL 以普通进程运行，不注册 Windows 服务；关闭 MyEnv 时若未开启“退出应用时停止所有正在运行的服务”，MySQL 会继续在后台运行，下次打开 MyEnv 可以继续接管。开机不会自动启动。
+- MySQL 的“任意主机”范围会创建 `root@'%'` 并授予全部权限，请务必设置强密码，并在需要远程访问时自行配置防火墙和网络暴露面；MyEnv 不会修改防火墙规则。
+- MySQL 8.4 / 9.7 的安装路径必须只包含 ASCII 字符，否则 `mysqld` 无法启动；安装前会提示选择英文目录或迁移数据根目录，也可以坚持继续。5.7 不受此限制。
+- 自定义安装目录位于数据根目录之外，卸载时会删除该目录（仅限 MyEnv 创建并登记为自定义目录的实例）；“直接使用原目录”导入的实例仍只删除记录。
 - 从本地导入只校验关键可执行文件和主配置是否存在，不校验文件完整性或哈希；自动检测版本依赖组件自身的命令行输出，检测不到时需要手动选择。所选目录必须是解压后的组件根目录，压缩包不能直接导入。
 - 本地导入选择“直接使用原目录”时不会占用额外磁盘空间，但删除、移动或重命名原目录会导致该实例失效；卸载只删除记录，不删除文件。选择“复制到安装目录”会额外占用一份磁盘空间。
 - 数据根目录迁移会移动全部已安装组件，JDK 等大目录跨磁盘复制时可能耗时较长；迁移期间不要关闭程序。
@@ -203,9 +243,10 @@ my-env-workspace/        仓库根目录
 │  ├─ App.xaml(.cs)      应用入口、全局资源、未处理异常记录
 │  ├─ MainWindow.xaml(.cs) 主窗口、导航、标题栏、托盘、快捷键、主题
 │  ├─ Pages/             概览、服务、语言环境、安装、设置页面
-│  ├─ Dialogs/           配置编辑器、本地导入确认框、日志查看器
+│  ├─ Dialogs/           配置编辑器、本地导入确认框、日志查看器、MySQL 路径提示与安装设置、默认密码确认
 │  ├─ Controls/          快捷键录制控件、顶部浮动提示
-│  ├─ Services/          Nginx、Java、下载、端口、日志、快捷键、主题等服务
+│  ├─ Modules/           服务 / 语言模块注册表，MySQL 版本策略
+│  ├─ Services/          Nginx、MySQL、Java、下载、端口、日志、快捷键、主题等服务
 │  │  └─ ConfigEditing/  配置语法高亮、配置文件发现、配置格式化策略
 │  ├─ Core/              路径、常量、配置仓库、数据根目录迁移、文件与日志辅助
 │  ├─ Models/            组件清单、设置、安装记录、枚举
@@ -235,7 +276,8 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
 | Category | Component | Versions | Status |
 | --- | --- | --- | --- |
 | Service | Nginx | 1.30.6 / 1.28.3 | Available |
-| Service | MySQL / Redis | - | Menu placeholder |
+| Service | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | Available |
+| Service | Redis | - | Menu placeholder |
 | Language | Java (OpenJDK) | 21.0.2 / 17.0.2 | Available |
 | Language | Python / Rust | - | Menu placeholder |
 
@@ -257,6 +299,30 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
 - The detail card shows the executable file name used by the instance. After stopping the service, click Rename process to rename it (for example `nginx-8080.exe`) so multiple Nginx instances are distinguishable in Task Manager. The new name is saved in the installation record, and start, stop, configuration validation, and logs all use it. Renaming only changes the main executable's file name; configuration, logs, and PID files are unaffected. The button stays clickable while the service is running and explains that the service must be stopped first, rather than being disabled without context.
 - Uninstall stops the instance first, then removes the install directory. Instances imported with Use original directory only lose their installation record; the original folder is kept.
 
+### Services (MySQL)
+
+- Supports 8.4.13, 9.7.4, and 5.7.44 from the official `cdn.mysql.com` source (8.4.13 and 9.7.4 are LTS builds; 5.7.44 comes from the official archives).
+- MySQL runs as an **ordinary user process**. MyEnv starts `mysqld` directly and never runs `mysqld --install`, registers a Windows service, or uses `net start`. "Not depending on Windows" here means not depending on the Windows Service Control Manager (SCM), not that Windows is unsupported.
+- MySQL initialization settings are independent per version: clicking Install on a version opens that version's own settings dialog first, so port, root password, and connection scope never affect another version and are never changed by a download running elsewhere. The last values for each version are kept in `config/mysql-setup-drafts.json` under the data root and refilled the next time that version is installed; passwords are encrypted with DPAPI before being written, never in plain text.
+- All three initialization settings are optional:
+  - **Port**: leave it blank to allocate a free port starting from 3306; if a manually entered port is occupied, installation is canceled and the occupying process is shown.
+  - **Root password**: leave it blank to generate a 16-character random strong password. A dialog shows it and copies it to the clipboard first; installation starts only after you confirm, and canceling aborts the whole install.
+  - **Connection scope**: defaults to Local only.
+- The first install initializes the `data` directory with that root password; the connection scope means:
+  - **Local only**: keeps only `root@localhost` and drops any existing `root@'%'`;
+  - **Any host**: additionally creates and grants `root@'%'` for remote connections. Use it only when remote access is genuinely required.
+- The downloaded or locally imported files are checked against the requested version first; a mismatch cancels the install. After the first initialization sets the password, MyEnv also runs `SELECT VERSION()` and cancels (removing the newly generated `data`) if the server reports a different version. The service page shows both Program file version and Initialized server version, plus a full connection command with `-P <port>`.
+- When several MySQL instances run at the same time, connect with the port shown on the service page: a client without `-P` defaults to 3306 and may reach a different instance, which then reports the wrong version. In graphical clients such as Navicat, check the port of each connection separately; if both connections use the same port, both reach the same instance. After connecting, run `SELECT @@version, @@port, @@datadir;` to confirm the server version, port, and data directory.
+- The installation credential is encrypted with Windows DPAPI (current user) and stored under `data` inside the install directory; the install-page draft keeps a second encrypted copy in `config/mysql-setup-drafts.json` only for refilling the form. The service page offers Change root password, which also updates the connection scope; if the service is stopped, MyEnv starts it temporarily and stops it again afterwards.
+- MySQL 5.7 uses `mysql_native_password`, while 8.4 / 9.7 use `caching_sha2_password`; the SQL is selected by version automatically, so you do not need to remember the differences.
+- Start, stop, port editing, and error-log viewing work like Nginx. While starting, the error log is read as it grows: the actual listening port is taken from the `ready for connections` line, and startup fails immediately with the real reason when the port differs from the configured value, a fatal error appears, the process exits early, or 20 seconds pass with neither new log output nor a listener, instead of always waiting the full 60 seconds. Changing the port replaces every `port=` entry, so a duplicate `[mysqld]` section can no longer make the UI port and the real port disagree. Stop prefers a graceful `mysqladmin shutdown` so InnoDB can flush, and only force-kills the process tree if that fails.
+- `my.ini` is generated per version because the official ZIP has no configuration. On 8.x it writes `mysqlx=0` to disable the default 33060 X Protocol port, avoiding conflicts between instances. The configuration editor shows a single `my.ini` for MySQL with a Save and restart button; on 8.x the file is checked with `--validate-config` first and restored if validation fails.
+- Uninstall stops the process and then deletes the install directory. `data`, `my.ini`, error logs, and the encrypted password all live inside it, so removal leaves no Windows service, registry entry, environment variable, or external data behind. Instances imported with Use original directory only lose their record; user files are never deleted.
+- Importing a local folder that already contains an initialized `data` directory preserves the existing data and root password. The connection scope is shown as unknown and can be set later with Change root password.
+- Download URLs: 8.4.13 uses `https://cdn.mysql.com//Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip`, 9.7.4 uses `https://cdn.mysql.com//Downloads/MySQL-9.7/mysql-9.7.4-winx64.zip`, and 5.7.44 uses `https://cdn.mysql.com/archives/mysql-5.7/mysql-5.7.44-winx64.zip`. No trustworthy, stable third-party Windows binary source was found, so only the official source is offered.
+- Every MySQL runtime file (`data`, `my.ini`, error logs, and the installation credential) stays inside its install directory (by default `MyEnvHome\services\mysql\<version>`) and is never written to a system directory or the user profile; the encrypted install-page draft copy lives in `config/` under the data root. The error log is written to `data\<machine-name>.err` and can be opened directly from View logs.
+- MySQL 8.4 / 9.7 require an install path containing only ASCII characters. When the default install path contains Chinese characters, clicking Install first opens a prompt with three choices: use a different English install directory for this version only, migrate the whole `MyEnvHome` to an English path, or continue with the current directory. No directory selection is required to proceed; the app never blocks you. 5.7 is unaffected and never shows the prompt. See "MySQL and non-ASCII paths" below.
+
 ### Configuration editor (Nginx)
 
 - Opens in an independent window that can be moved by dragging its title bar and resized; multiple editor windows can be open at once, and they close together with the main window.
@@ -273,7 +339,7 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
 - Paste is handled as plain text only, so rich formats from web pages or images never enter the configuration editor. A single paste that exceeds the size limit is rejected, and very large configuration files skip syntax highlighting to keep editing responsive. Text synchronization is deferred and coalesced at low priority, and selecting text no longer reads the whole document (only the selection range is tracked), so dragging a selection feels noticeably smoother. Syntax highlighting also pauses while a selection is being dragged and resumes when it collapses.
 - Before writing, the whole configuration is validated with `nginx -t`. If validation fails, the previous file content is restored and the Nginx error output is shown, so a broken configuration is never left behind; a newly created file that fails validation is deleted.
 - Save and reload runs `nginx -s reload` after a successful save. When the service is not running, it reports that the configuration was saved and will take effect on the next start.
-- Formatting uses a per-component strategy just like syntax highlighting: Nginx re-indents by brace level, collapses runs of spaces / tabs between tokens into a single space, and compresses consecutive blank lines. Quoted text and `#` comments are left untouched. MySQL and Redis can add their own strategies using the same mechanism.
+- Formatting uses a per-component strategy just like syntax highlighting: Nginx re-indents by brace level, collapses runs of spaces / tabs between tokens into a single space, and compresses consecutive blank lines; MySQL normalizes `[section]` headers and `key=value` lines while preserving comments and option order; Redis currently uses the plain-text strategy.
 
 ### Language environments (Java)
 
@@ -289,10 +355,10 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
 - All available versions from every download source are listed, with installed versions marked; version rows only keep the Recommended / Installed badges and no longer carry explanatory text. A version not offered by the selected source shows "Not in this source", and availability refreshes when the source changes.
 - Two installation sources:
   - **Download source**: all download sources for the component are shown as an icon + name + provider + type list, and the provider home page can be opened. The same version may be available from more than one source, and each source has its own direct download URL. Sources are labeled Official, Vendor, GitHub, or Mirror. "Official" means the software's own website (for example `nginx.org` for Nginx); multiple sources let you switch when one is unreachable. MyEnv downloads and extracts the package.
-  - **Import from local**: switch to Import from local, then click Choose folder and pick an already-extracted component root directory. MyEnv runs the component's own command (`nginx -v` for Nginx, `java -version` for Java) to detect the version in that directory and opens a confirmation dialog instead of importing immediately. If detection fails, the version can be chosen manually; versions that are not in the built-in catalog can still be imported, with a compatibility warning.
+  - **Import from local**: switch to Import from local, then click Choose folder and pick an already-extracted component root directory. MyEnv detects the version and opens a confirmation dialog instead of importing immediately: Nginx runs `nginx -v`, Java runs `java -version`, and MySQL reads the file version resource of `mysqld.exe` without launching it, because a non-ASCII path can truncate the command line on Windows. If detection fails, the version can be chosen manually; versions that are not in the built-in catalog can still be imported, with a compatibility warning.
 - The local import dialog offers two ways to handle the files:
-  - **Copy to install directory (recommended)**: copies the selected folder into the install location under the data root; the original folder is never moved or modified.
-  - **Use original directory**: only registers the path and copies nothing. Uninstalling removes the record but keeps the folder. For services, MyEnv writes the port configuration into the original folder, so that folder must be writable.
+  - **Copy to install directory (recommended)**: copies the selected folder into the install location under the data root; the original folder is never moved or modified. For MySQL 8.4 / 9.7 whose default install path contains Chinese characters, the path prompt appears before copying so you can choose another directory or migrate the data root.
+  - **Use original directory**: only registers the path and copies nothing. Uninstalling removes the record but keeps the folder. For services, MyEnv writes the port configuration into the original folder, so that folder must be writable. For MySQL 8.4 / 9.7 with a non-ASCII original path, MyEnv warns first but still allows the import.
 - Installation progress is shown inline under the matching version row instead of in a separate progress card. The progress row disappears on success or failure, and the row then shows Installed or the error message.
 - Installs run independently in the background: after starting an install you can leave the install page, return to the main menu, or open another component, and the download / installation continues. Returning to the page restores running or paused progress. Even when the page is closed, MyEnv still extracts the package, writes the install record, and shows a completion toast after the download finishes.
 - Multiple versions of the same component can be installed at the same time, each with its own pause, resume, and cancel controls; different components can also install in parallel.
@@ -320,7 +386,7 @@ Flow: read the catalog → choose a download source or import from local → dow
 - Light, dark, and follow-system color modes, applied immediately after selection.
 - Mica and Acrylic window materials through the native Windows App SDK `SystemBackdrop` APIs (`MicaBackdrop` / `DesktopAcrylicBackdrop`), with no hand-written imitation styles. Switching the material repaints the window immediately; transparency being disabled, Remote Desktop, or a virtual machine causes an automatic solid-color fallback.
 - Frameless window with a custom title bar that shows only the app icon and app name.
-- Grouped navigation (Services / Languages), settings pinned at the bottom, per-component submenu visibility and ordering.
+- Grouped navigation (Services / Languages), settings pinned at the bottom, per-component submenu visibility and ordering; on first launch every supported component (Nginx, MySQL, Java) is enabled by default.
 - Close button behavior: exit, or minimize to the tray.
 - Single-instance behavior: launching the exe again does not start a second process; it restores and focuses the running window instead.
 - Tray icon: left-click restores the main window; the right-click menu offers Open Main Window, Settings, and Exit, rendered with native WinUI 3 styling. The menu shows no shortcut text and keeps a stable size at high DPI.
@@ -336,7 +402,7 @@ Flow: read the catalog → choose a download source or import from local → dow
 - A single configurable data root: `MyEnvHome` next to the exe by default, with `config`, `cache`, `logs`, `services`, and `languages` derived from it instead of configured separately. It supports pick, reset-to-default, and open actions. Changing it requires running services to be stopped first, then moves the whole data tree; on failure the original directory is kept and remains in use.
 - Color mode and window material are chosen from Chinese-labeled drop-downs, with no permanently visible explanation text.
 - Global hotkey recording, clearing, and reset to default.
-- Submenu visibility and ordering, with the left navigation refreshed immediately after a change.
+- Submenu visibility and ordering, with the left navigation refreshed immediately after a change. A fresh profile enables every supported component by default; existing users keep their saved choices and order.
 - Necessary explanations live in question-mark hint icons (the 64px help icon scaled down) that show a tooltip immediately on hover or keyboard focus; duplicate or self-evident hints have been removed to reduce visual noise.
 
 ## Requirements
@@ -390,6 +456,16 @@ Nginx can run directly from an install directory containing Chinese characters. 
 
 Passing an absolute Chinese prefix manually (`nginx -p "E:\中文路径\..."`) can still produce `1113: No mapping for the Unicode character exists...`. This is a command-line argument encoding limitation, not a limitation of the directory itself. Junctions created by older MyEnv versions under `%LOCALAPPDATA%\MyEnv\links` are removed on uninstall.
 
+### MySQL and non-ASCII paths
+
+The Windows builds of MySQL 8.4 / 9.7 cannot start from an install path containing Chinese characters or other non-ASCII characters (reading `basedir` / `datadir` fails), and directory junctions are resolved back to the real path, so they do not help either. MyEnv therefore no longer maps any drive letter. Instead, it checks the default install path before installing:
+
+- **Use a different install directory**: choose a new English parent directory for this version only. It installs to `<parent>\<version>` without moving the data root or affecting other installed versions.
+- **Migrate MyEnvHome**: move the whole data root to an English path, including every installed component, and continue the install afterwards. Running services and active install jobs are checked first; if migration fails, the original directory is kept and the install is canceled.
+- **Continue with the current directory**: proceed anyway. MyEnv completes the install, but 8.4 / 9.7 will fail to start from such a path, so you accept that risk knowingly.
+
+Closing the prompt without choosing cancels the install; only "continue with the current directory" lets it proceed. 5.7 is not affected and always installs directly.
+
 ### Java environment variables
 
 Switching versions writes `JAVA_HOME` and `PATH` in the current user's registry. This normally needs no administrator rights. If a system-level setting would shadow the user variables (another JDK in the system `PATH`, or a system `JAVA_HOME` pointing at an old version), MyEnv first requests administrator rights to synchronize the system `JAVA_HOME`; canceling the prompt aborts the switch. Already-open terminals and IDEs must be restarted to pick up the change.
@@ -407,7 +483,12 @@ Both scripts are UTF-8 with CRLF line endings and can be run by double-clicking.
 
 ## Known limitations
 
-- Only Nginx and Java are fully implemented; MySQL, Redis, Python, and Rust are menu placeholders.
+- Nginx, MySQL, and Java are fully implemented; Redis, Python, and Rust are menu placeholders.
+- The official MySQL ZIPs do not bundle the Visual C++ runtime: 5.7 needs the Visual C++ 2013 Redistributable, while 8.x / 9.x need the Visual C++ 2015-2022 Redistributable. Without the matching DLLs, `mysqld` fails to start until the Microsoft runtime is installed.
+- MySQL runs as an ordinary process and is never registered as a Windows service. If "stop all running services when exiting" is off, MySQL keeps running after MyEnv exits and is picked up again on the next launch. Nothing starts automatically at boot.
+- The AnyHost scope creates `root@'%'` with full privileges. Use a strong password and configure firewall / network exposure yourself when remote access is needed; MyEnv does not change firewall rules.
+- MySQL 8.4 / 9.7 require an ASCII-only install path; `mysqld` fails to start otherwise. The install prompt offers an English directory or a data-root migration, and also allows proceeding anyway. 5.7 is unaffected.
+- A custom install directory lives outside the data root. Uninstalling deletes it only when MyEnv created and recorded it as a custom directory; instances imported with Use original directory still only lose their record.
 - Local import only checks that the key executable and main configuration exist; file integrity and checksums are not verified. Version detection relies on the component's own command-line output and must be corrected manually when detection fails. The selected folder must be an extracted component root, not a compressed archive.
 - With Use original directory, no extra disk space is used, but deleting, moving, or renaming the original folder breaks the instance. Uninstalling only removes the record and leaves the files untouched. Copy to install directory uses an extra copy of disk space.
 - Moving the data root migrates every installed component and can take a while for large JDKs on a cross-drive move; do not close the app during the migration.

@@ -8,15 +8,15 @@ namespace MyEnv.Services;
 
 /// <summary>
 /// 本地导入时的版本识别策略。
-/// 每种组件识别版本的方式不同：Nginx 读取 nginx -v 的输出，Java 读取 java -version 的输出。
-/// 以后新增 MySQL / Redis 时，实现这个接口并注册到 LocalVersionDetectorRegistry 即可。
+/// 每种组件识别版本的方式不同：Nginx / Java 执行版本命令并解析输出，MySQL 读取可执行文件的版本资源。
+/// 新增组件时实现这个接口并注册到 LocalVersionDetectorRegistry 即可。
 /// </summary>
 public interface ILocalVersionDetector
 {
-    /// <summary>对应的组件 Id，例如 nginx、java。</summary>
+    /// <summary>对应的组件 Id，例如 nginx、mysql、java。</summary>
     string ComponentId { get; }
 
-    /// <summary>在指定目录中运行组件自带的命令，返回识别到的版本。</summary>
+    /// <summary>在指定目录中识别版本；具体方式由实现决定。</summary>
     Task<LocalVersionDetectionResult> DetectAsync(
         ComponentDefinition definition,
         string directory,
@@ -35,6 +35,7 @@ public static class LocalVersionDetectorRegistry
     private static readonly ILocalVersionDetector[] Detectors =
     [
         new NginxLocalVersionDetector(),
+        new MySqlLocalVersionDetector(),
         new JavaLocalVersionDetector()
     ];
 
@@ -182,6 +183,64 @@ internal sealed class NginxLocalVersionDetector : ProcessOutputVersionDetector
 
     protected override Regex VersionPattern { get; } =
         new(@"nginx/(?<version>[0-9][0-9A-Za-z.\-]*)", RegexOptions.Compiled);
+}
+
+/// <summary>
+/// MySQL：直接读取 mysqld.exe 的版本资源（例如 8.4.13.0），不运行程序。
+/// 不能像 Nginx 那样执行 mysqld --version：安装路径包含中文时，MySQL 在 Windows 上
+/// 会丢失命令行参数，可能按默认配置尝试启动服务器，而不是输出后立即退出。
+/// </summary>
+internal sealed class MySqlLocalVersionDetector : ILocalVersionDetector
+{
+    public string ComponentId => ComponentCatalog.MysqlId;
+
+    public Task<LocalVersionDetectionResult> DetectAsync(
+        ComponentDefinition definition,
+        string directory,
+        CancellationToken cancellationToken)
+    {
+        var executableRelativePath = definition.ExecutableRelativePath;
+        if (string.IsNullOrWhiteSpace(executableRelativePath))
+        {
+            return Task.FromResult(new LocalVersionDetectionResult(null, "该组件没有配置可执行文件路径。"));
+        }
+
+        var executablePath = Path.Combine(directory, executableRelativePath);
+        if (!File.Exists(executablePath))
+        {
+            return Task.FromResult(
+                new LocalVersionDetectionResult(null, $"目录中找不到 {executableRelativePath}。"));
+        }
+
+        try
+        {
+            var info = FileVersionInfo.GetVersionInfo(executablePath);
+            var normalized = VersionText.Normalize(info.FileVersion ?? info.ProductVersion);
+            if (normalized is null)
+            {
+                return Task.FromResult(new LocalVersionDetectionResult(
+                    null,
+                    "mysqld.exe 中没有版本资源，无法在不运行程序的情况下识别版本。"));
+            }
+
+            var displayVersion = FormatFileVersion(normalized);
+            return Task.FromResult(new LocalVersionDetectionResult(
+                displayVersion,
+                $"mysqld.exe 文件版本：{displayVersion}"));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"读取 MySQL 文件版本失败：{executablePath}，{ex.Message}");
+            return Task.FromResult(
+                new LocalVersionDetectionResult(null, $"读取文件版本失败：{ex.Message}"));
+        }
+    }
+
+    /// <summary>文件版本通常是四段（8.4.13.0），去掉末尾的 0 便于和安装记录对照。</summary>
+    private static string FormatFileVersion(string normalized) =>
+        Version.TryParse(normalized, out var version) && version.Revision == 0 && version.Build >= 0
+            ? $"{version.Major}.{version.Minor}.{version.Build}"
+            : normalized;
 }
 
 /// <summary>Java：java -version 会输出 openjdk version "21.0.2"。</summary>

@@ -193,6 +193,7 @@
                     </ListView>
 
                     <TextBlock
+                        x:Name="UnloadedHintText"
                         Grid.Row="3"
                         FontSize="11"
                         Foreground="{ThemeResource TextFillColorTertiaryBrush}"

@@ -1,40 +1,37 @@
 using MyEnv.Core;
 using MyEnv.Models;
+using MyEnv.Modules;
 
 namespace MyEnv.Services;
 
 /// <summary>
 /// 语言环境的统一入口：安装、切换环境、卸载。
-/// 目前实现 Java（OpenJDK）；Python / Rust 留待后续扩展。
+/// 通用文件流程在这里，具体语言的切换 / 环境变量操作由 ILanguageModule 实现。
 /// </summary>
 public sealed class LanguageManager
 {
     private readonly AppRepository _repository;
     private readonly DownloadService _downloadService;
-    private readonly JavaEnvironmentService _javaEnvironmentService;
+    private readonly LanguageModuleRegistry _modules;
 
     public LanguageManager(
         AppRepository repository,
         DownloadService downloadService,
-        JavaEnvironmentService javaEnvironmentService)
+        LanguageModuleRegistry modules)
     {
         _repository = repository;
         _downloadService = downloadService;
-        _javaEnvironmentService = javaEnvironmentService;
+        _modules = modules;
     }
 
     public bool IsActive(InstalledLanguage language) =>
-        IsJava(language) && _javaEnvironmentService.IsActive(language);
+        _modules.Find(language)?.IsActive(language) ?? false;
 
     public Task<OperationResult> ActivateAsync(
         InstalledLanguage language,
         CancellationToken cancellationToken = default) =>
-        IsJava(language)
-            ? _javaEnvironmentService.ActivateAsync(language, cancellationToken)
-            : Task.FromResult(OperationResult.Fail("该语言暂未支持切换环境。"));
-
-    public Task<JavaEnvironmentInfo> DetectJavaEnvironmentAsync(CancellationToken cancellationToken = default) =>
-        _javaEnvironmentService.DetectEnvironmentAsync(cancellationToken);
+        _modules.Find(language)?.ActivateAsync(language, cancellationToken)
+        ?? Task.FromResult(OperationResult.Fail("该语言暂未支持切换环境。"));
 
     /// <summary>
     /// 安装一个语言版本。流程：获取安装文件（官方下载或本地目录导入）→ 记录安装信息。
@@ -57,9 +54,11 @@ public sealed class LanguageManager
             return OperationResult.Fail($"{definition.DisplayName} 暂未支持安装。");
         }
 
-        if (!IsJavaId(definition.Id))
+        if (_modules.Find(definition.Id) is null)
         {
-            return OperationResult.Fail($"当前版本仅支持安装 Java，{definition.DisplayName} 将在后续版本提供。");
+            return OperationResult.Fail(
+                $"当前版本仅支持安装 {_modules.SupportedDisplayNames}，" +
+                $"{definition.DisplayName} 将在后续版本提供。");
         }
 
         if (ComponentCatalog.FindVersion(definition, version.Version) is null
@@ -154,6 +153,18 @@ public sealed class LanguageManager
                 targetCreated = true;
             }
 
+            // 核对目标目录中的实际版本，防止下载缓存串包或本地目录选择错误。
+            var (versionError, actualVersion) = await VerifyInstalledVersionAsync(
+                definition,
+                targetDirectory,
+                version.Version,
+                progress,
+                cancellationToken).ConfigureAwait(false);
+            if (versionError is not null)
+            {
+                throw new InvalidOperationException(versionError);
+            }
+
             var item = new InstalledLanguage
             {
                 LanguageId = definition.Id,
@@ -166,10 +177,13 @@ public sealed class LanguageManager
             _repository.AddInstalledLanguage(item);
 
             var modeText = source.IsInPlace ? "已登记原目录" : "安装完成";
+            var versionForMessage = string.IsNullOrWhiteSpace(actualVersion)
+                ? version.Version
+                : actualVersion;
             progress?.Report(new InstallProgressInfo(
                 InstallPhase.Completed,
-                $"{definition.DisplayName} {version.Version} {modeText}。"));
-            return OperationResult.Ok($"{definition.DisplayName} {version.Version} {modeText}。");
+                $"{definition.DisplayName} {versionForMessage} {modeText}。"));
+            return OperationResult.Ok($"{definition.DisplayName} {versionForMessage} {modeText}。");
         }
         catch (OperationCanceledException)
         {
@@ -198,13 +212,14 @@ public sealed class LanguageManager
     }
 
     /// <summary>
-    /// 卸载语言环境。如果它是当前生效版本，会先清理 JAVA_HOME / PATH 再删除文件。
+    /// 卸载语言环境。如果它是当前生效版本，会先清理环境变量再删除文件。
     /// </summary>
     public async Task<OperationResult> UninstallAsync(
         InstalledLanguage language,
         CancellationToken cancellationToken = default)
     {
-        if (!IsJava(language))
+        var module = _modules.Find(language);
+        if (module is null)
         {
             return OperationResult.Fail("该语言暂未支持卸载。");
         }
@@ -214,8 +229,11 @@ public sealed class LanguageManager
             return OperationResult.Fail("安装目录为空，为了安全已取消卸载。");
         }
 
+        var displayName = ComponentCatalog.Find(language.LanguageId)?.DisplayName
+                          ?? language.LanguageId;
+
         // 先清理环境变量，避免 PATH 指向一个即将被删除的目录。
-        var environmentWarning = await _javaEnvironmentService
+        var environmentWarning = await module
             .RemoveFromEnvironmentAsync(language, cancellationToken)
             .ConfigureAwait(false);
 
@@ -223,7 +241,8 @@ public sealed class LanguageManager
         if (language.IsInPlace)
         {
             _repository.RemoveInstalledLanguage(language);
-            var message = $"已移除 Java {language.Version} 的安装记录。该版本直接使用原目录，文件未删除：{language.InstallPath}";
+            var message = $"已移除 {displayName} {language.Version} 的安装记录。"
+                          + $"该版本直接使用原目录，文件未删除：{language.InstallPath}";
             return environmentWarning is null
                 ? OperationResult.Ok(message)
                 : OperationResult.Warning($"{message} {environmentWarning}");
@@ -243,14 +262,53 @@ public sealed class LanguageManager
         }
 
         _repository.RemoveInstalledLanguage(language);
-        var uninstallMessage = $"已卸载 Java {language.Version}。";
+        var uninstallMessage = $"已卸载 {displayName} {language.Version}。";
         return environmentWarning is null
             ? OperationResult.Ok(uninstallMessage)
             : OperationResult.Warning($"{uninstallMessage} {environmentWarning}");
     }
 
-    private static bool IsJava(InstalledLanguage language) => IsJavaId(language.LanguageId);
+    /// <summary>核对目标目录里的实际版本；检测失败不阻塞安装，检测到不一致则取消。</summary>
+    private static async Task<(string? Error, string? ActualVersion)> VerifyInstalledVersionAsync(
+        ComponentDefinition definition,
+        string directory,
+        string expectedVersion,
+        IProgress<InstallProgressInfo>? progress,
+        CancellationToken cancellationToken)
+    {
+        var detector = LocalVersionDetectorRegistry.Find(definition.Id);
+        if (detector is null)
+        {
+            return (null, null);
+        }
 
-    private static bool IsJavaId(string languageId) =>
-        string.Equals(languageId, ComponentCatalog.JavaId, StringComparison.OrdinalIgnoreCase);
+        progress?.Report(new InstallProgressInfo(
+            InstallPhase.Finalizing,
+            $"正在核对 {definition.DisplayName} 程序文件版本…"));
+
+        var result = await detector.DetectAsync(definition, directory, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!result.Success)
+        {
+            AppLog.Warn(
+                $"无法核对 {definition.DisplayName} 实际版本：{result.Detail}；目录：{directory}");
+            return (null, null);
+        }
+
+        if (!VersionText.Matches(result.Version, expectedVersion))
+        {
+            return (
+                $"{definition.DisplayName} 实际文件版本为 {result.Version}，"
+                + $"与要安装的 {expectedVersion} 不一致，已取消安装。"
+                + Environment.NewLine
+                + "请清理下载缓存后重试，或确认本地导入选择的目录是否正确。",
+                result.Version);
+        }
+
+        progress?.Report(new InstallProgressInfo(
+            InstallPhase.Finalizing,
+            $"已核对实际版本 {result.Version}。"));
+        return (null, result.Version);
+    }
 }

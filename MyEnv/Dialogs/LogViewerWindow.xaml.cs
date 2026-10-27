@@ -27,7 +27,10 @@ public sealed partial class LogViewerWindow : Window
     private DateTime _lastErrorToastAt = DateTime.MinValue;
     private string? _lastErrorToastMessage;
 
-    public LogViewerWindow(InstalledService service, IReadOnlyList<LogFileInfo> logFiles)
+    public LogViewerWindow(
+        string componentName,
+        InstalledService service,
+        IReadOnlyList<LogFileInfo> logFiles)
     {
         InitializeComponent();
 
@@ -35,7 +38,9 @@ public sealed partial class LogViewerWindow : Window
             ?? throw new InvalidOperationException("应用尚未完成初始化。");
         _logFiles = logFiles;
 
-        Title = $"查看日志 · Nginx {service.Version}";
+        // 日志窗口同时用于 Nginx、MySQL 等服务，标题必须使用当前组件的显示名，
+        // 不能写死为某一个组件，否则 MySQL 日志会被标成 Nginx。
+        Title = $"查看日志 · {componentName} {service.Version}";
         TitleBarText.Text = Title;
 
         ConfigureWindow();

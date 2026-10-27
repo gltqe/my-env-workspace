@@ -28,9 +28,19 @@ public sealed class AppSettings
 
     public HotkeySetting? ToggleWindowHotkey { get; set; } = HotkeySetting.CreateDefault();
 
-    public List<string> EnabledServiceIds { get; set; } = [ComponentCatalog.NginxId];
+    // 首次运行时默认勾选所有“已经支持”的组件；Redis / Python / Rust 仍标记为即将支持，
+    // 不进入默认菜单，等真正可用后再由清单自动带出来。
+    public List<string> EnabledServiceIds { get; set; } =
+        ComponentCatalog.Services
+            .Where(item => item.IsAvailable)
+            .Select(item => item.Id)
+            .ToList();
 
-    public List<string> EnabledLanguageIds { get; set; } = [ComponentCatalog.JavaId];
+    public List<string> EnabledLanguageIds { get; set; } =
+        ComponentCatalog.Languages
+            .Where(item => item.IsAvailable)
+            .Select(item => item.Id)
+            .ToList();
 
     public List<string> ServiceOrder { get; set; } =
         [ComponentCatalog.NginxId, ComponentCatalog.MysqlId, ComponentCatalog.RedisId];

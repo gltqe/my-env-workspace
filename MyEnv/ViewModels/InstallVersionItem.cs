@@ -36,7 +36,7 @@ public sealed partial class InstallVersionItem : ObservableObject
                     ? "该源暂无"
                     : "安装";
 
-    public bool CanInstall => !IsInstalled && !IsBusy && IsAvailableInSource;
+    public bool CanInstall => !IsInstalled && !IsBusy && !IsPaused && IsAvailableInSource;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ButtonText))]
@@ -50,6 +50,7 @@ public sealed partial class InstallVersionItem : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ButtonText))]
+    [NotifyPropertyChangedFor(nameof(CanInstall))]
     private bool _isPaused;
 
     /// <summary>切换下载源后更新这一行对应的下载信息。</summary>

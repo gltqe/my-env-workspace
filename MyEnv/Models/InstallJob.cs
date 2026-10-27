@@ -22,6 +22,9 @@ public sealed class InstallJob
 
     public required InstallSourceSelection Source { get; init; }
 
+    /// <summary>组件专用安装选项；没有专用选项的组件为 null。</summary>
+    public ComponentInstallOptions? InstallOptions { get; init; }
+
     public string ComponentId => Definition.Id;
 
     public string VersionNumber => Version.Version;

@@ -205,6 +205,14 @@
                         TextWrapping="Wrap"
                         Visibility="Collapsed" />
 
+                    <TextBlock
+                        x:Name="MySqlVersionHint"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="MySQL 点击安装后会先弹出该版本独立的初始化设置；端口、root 密码和连接范围按版本保存，不会影响其他版本。"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+
                     <ItemsControl x:Name="VersionItems">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:InstallVersionItem">

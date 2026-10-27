@@ -201,6 +201,10 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
                             <StackPanel>
@@ -248,6 +252,68 @@
                                     Text="-"
                                     TextTrimming="CharacterEllipsis" />
                             </StackPanel>
+                            <!-- 实际文件版本：直接运行安装目录中的主程序读取，用来核对安装记录 -->
+                            <StackPanel Grid.Row="4" Grid.ColumnSpan="2">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="程序文件版本" />
+                                <TextBlock
+                                    x:Name="DetailFileVersionValue"
+                                    Style="{StaticResource MetaValueStyle}"
+                                    Text="读取中…"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <!-- MySQL：初始化时通过 SELECT VERSION() 记录的真实服务器版本 -->
+                            <StackPanel
+                                x:Name="MySqlServerVersionPanel"
+                                Grid.Row="5"
+                                Grid.ColumnSpan="2"
+                                Visibility="Collapsed">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="初始化服务器版本" />
+                                <TextBlock
+                                    x:Name="DetailMySqlServerVersionValue"
+                                    Style="{StaticResource MetaValueStyle}"
+                                    Text="未记录"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <!-- MySQL：root 账号允许连接的来源范围 -->
+                            <StackPanel
+                                x:Name="MySqlRootInfoPanel"
+                                Grid.Row="6"
+                                Grid.ColumnSpan="2"
+                                Visibility="Collapsed">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="root 连接范围" />
+                                <TextBlock
+                                    x:Name="DetailMySqlRootValue"
+                                    Style="{StaticResource MetaValueStyle}"
+                                    Text="仅本机" />
+                            </StackPanel>
+
+                            <!--
+                                MySQL：给出带明确端口和完整路径的连接命令。
+                                不写 -P 时 mysql.exe 会按自己的默认端口或 my.ini 连接，
+                                同时安装多个版本时很容易连到另一个实例，看到错误的版本。
+                            -->
+                            <StackPanel
+                                x:Name="MySqlConnectionPanel"
+                                Grid.Row="7"
+                                Grid.ColumnSpan="2"
+                                Visibility="Collapsed">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="本机连接命令" />
+                                <TextBlock
+                                    x:Name="DetailMySqlConnectionValue"
+                                    FontFamily="Consolas"
+                                    IsTextSelectionEnabled="True"
+                                    Style="{StaticResource MetaValueStyle}"
+                                    Text="-"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    Margin="0,4,0,0"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="连接时请确认 -P 后面的端口与上方“监听端口”一致；不指定端口可能连到本机另一个 MySQL 实例，从而查到错误的版本。"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
                         </Grid>
                     </Border>
 
@@ -278,6 +344,13 @@
                                     Content="修改进程名"
                                     Style="{StaticResource CardButtonStyle}"
                                     ToolTipService.ToolTip="重命名 nginx.exe，便于在任务管理器中区分多个实例" />
+                                <Button
+                                    x:Name="ChangeRootPasswordButton"
+                                    Click="ChangeRootPasswordButton_Click"
+                                    Content="修改 root 密码"
+                                    Style="{StaticResource CardButtonStyle}"
+                                    ToolTipService.ToolTip="修改 MySQL root 密码，并调整允许连接的来源范围"
+                                    Visibility="Collapsed" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button

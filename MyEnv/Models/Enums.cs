@@ -80,3 +80,19 @@ public enum LocalImportMode
     CopyToInstallDirectory,
     UseSourceDirectory
 }
+
+/// <summary>
+/// MySQL root 账号允许连接的来源范围。
+/// LocalOnly 对应只保留 root@localhost（本机连接），AnyHost 会额外创建 root@'%'。
+/// </summary>
+public enum MySqlRootAccessScope
+{
+    /// <summary>仅允许本机连接（127.0.0.1 / localhost）。</summary>
+    LocalOnly,
+
+    /// <summary>允许任意主机连接（root@'%'）。</summary>
+    AnyHost,
+
+    /// <summary>本地导入的已有实例，未读取到原有的账号配置，只能沿用。</summary>
+    Unknown
+}

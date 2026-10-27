@@ -60,9 +60,20 @@ public sealed partial class ServicePage : Page, IComponentPage
             ServiceIcon.Glyph = _definition.Glyph;
         }
 
+        // MySQL 没有“修改进程名”的用法，改为提供 root 密码 / 连接范围设置。
+        var isMySql = IsMySql;
+        RenameExecutableButton.Visibility = isMySql ? Visibility.Collapsed : Visibility.Visible;
+        ChangeRootPasswordButton.Visibility = isMySql ? Visibility.Visible : Visibility.Collapsed;
+        MySqlRootInfoPanel.Visibility = isMySql ? Visibility.Visible : Visibility.Collapsed;
+        MySqlServerVersionPanel.Visibility = isMySql ? Visibility.Visible : Visibility.Collapsed;
+        MySqlConnectionPanel.Visibility = isMySql ? Visibility.Visible : Visibility.Collapsed;
+
         LoadVersions();
         _refreshTimer.Start();
     }
+
+    private bool IsMySql =>
+        string.Equals(ComponentId, ComponentCatalog.MysqlId, StringComparison.OrdinalIgnoreCase);
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
@@ -98,7 +109,9 @@ public sealed partial class ServicePage : Page, IComponentPage
 
     private async Task RefreshStatusesAsync()
     {
-        if (_isRefreshing || _versions.Count == 0)
+        // 启动 / 停止期间暂停轮询：mysqld 进程刚出现不代表端口已经可用，
+        // 继续刷新会让界面先显示“运行中”，随后又弹出启动失败。
+        if (_isBusy || _isRefreshing || _versions.Count == 0)
         {
             return;
         }
@@ -131,6 +144,11 @@ public sealed partial class ServicePage : Page, IComponentPage
 
     private async Task RefreshSingleStatusAsync(ServiceVersionItem item)
     {
+        if (_isBusy)
+        {
+            return;
+        }
+
         try
         {
             item.IsRunning = await _host.ServiceManager.IsRunningAsync(item.Model);
@@ -171,6 +189,11 @@ public sealed partial class ServicePage : Page, IComponentPage
         UpdateDetailTexts();
         UpdateStatusVisuals(item.IsRunning);
 
+        // 文件版本异步读取：Nginx / Java 运行版本命令，MySQL 读取 exe 版本资源，避免卡住页面切换。
+        DetailFileVersionValue.Text = "读取中…";
+        DetailFileVersionValue.Foreground = ResolveBrush("TextFillColorTertiaryBrush");
+        _ = LoadFileVersionAsync(item);
+
         _ = RefreshSingleStatusAsync(item);
     }
 
@@ -185,8 +208,126 @@ public sealed partial class ServicePage : Page, IComponentPage
         DetailPortValue.Text = model.Port.ToString();
         DetailSourceValue.Text = string.IsNullOrWhiteSpace(model.SourceName) ? "-" : model.SourceName;
         DetailInstalledAtValue.Text = model.InstalledAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
-        DetailExecutableValue.Text = _host.NginxService.GetExecutableFileName(model);
+        DetailExecutableValue.Text = IsMySql
+            ? _host.MySqlService.GetExecutableFileName(model)
+            : _host.NginxService.GetExecutableFileName(model);
         DetailPathValue.Text = model.InstallPath;
+
+        if (IsMySql)
+        {
+            var scopeText = model.MySqlRootAccessScope switch
+            {
+                MySqlRootAccessScope.LocalOnly => "仅本机（root@localhost）",
+                MySqlRootAccessScope.AnyHost => "任意主机（root@'%'）",
+                _ => "沿用导入前的配置（未知）"
+            };
+            var credentialText = model.HasStoredMySqlRootPassword
+                ? "密码已加密保存"
+                : "未保存密码";
+            DetailMySqlRootValue.Text = $"{scopeText} · {credentialText}";
+
+            UpdateMySqlVersionTexts(model);
+            DetailMySqlConnectionValue.Text = BuildMySqlConnectionCommand(model);
+        }
+    }
+
+    /// <summary>
+    /// 显示初始化时通过 SELECT VERSION() 读到的真实服务器版本。
+    /// 与安装记录不一致时标红，避免“记录是 8.4，实际连到 9.7”这类问题被忽略。
+    /// </summary>
+    private void UpdateMySqlVersionTexts(InstalledService model)
+    {
+        if (string.IsNullOrWhiteSpace(model.MySqlActualVersion))
+        {
+            DetailMySqlServerVersionValue.Text = "未记录（导入的已有实例不会自动查询）";
+            DetailMySqlServerVersionValue.Foreground = ResolveBrush("TextFillColorTertiaryBrush");
+            return;
+        }
+
+        if (VersionText.Matches(model.Version, model.MySqlActualVersion))
+        {
+            DetailMySqlServerVersionValue.Text = model.MySqlActualVersion;
+            DetailMySqlServerVersionValue.Foreground = ResolveBrush("TextFillColorPrimaryBrush");
+            return;
+        }
+
+        DetailMySqlServerVersionValue.Text =
+            $"{model.MySqlActualVersion}（与安装记录的 {model.Version} 不一致）";
+        DetailMySqlServerVersionValue.Foreground = ResolveBrush("SystemFillColorCriticalBrush");
+    }
+
+    /// <summary>
+    /// 生成带完整路径和明确端口的连接命令。
+    /// 同时安装多个 MySQL 版本时，最容易出错的就是省略 -P 后用客户端默认端口去连，
+    /// 结果查到了另一个实例的版本。
+    /// </summary>
+    private static string BuildMySqlConnectionCommand(InstalledService model)
+    {
+        var clientPath = Path.Combine(
+            model.InstallPath,
+            AppConstants.MySqlBinFolderName,
+            AppConstants.MySqlClientFileName);
+        return $"\"{clientPath}\" -h 127.0.0.1 -P {model.Port} -u root -p";
+    }
+
+    /// <summary>读取安装目录中的实际文件版本，用于和安装记录核对。</summary>
+    private async Task LoadFileVersionAsync(ServiceVersionItem item)
+    {
+        if (_definition is null)
+        {
+            return;
+        }
+
+        // MySQL 的识别器读取 exe 版本资源，不会启动程序；其他组件才会运行版本命令。
+        var detector = LocalVersionDetectorRegistry.Find(ComponentId);
+        if (detector is null)
+        {
+            ApplyFileVersionText(item, null, "当前组件没有配置版本识别器。");
+            return;
+        }
+
+        LocalVersionDetectionResult result;
+        try
+        {
+            result = await detector.DetectAsync(_definition, item.Model.InstallPath, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"读取 {item.DisplayName} 程序文件版本失败：{item.Model.InstallPath}，{ex.Message}");
+            result = new LocalVersionDetectionResult(null, ex.Message);
+        }
+
+        ApplyFileVersionText(item, result.Version, result.Detail);
+    }
+
+    private void ApplyFileVersionText(ServiceVersionItem item, string? detectedVersion, string detail)
+    {
+        // 检测期间用户可能已经切换到别的版本，旧结果不能再覆盖当前详情。
+        if (!ReferenceEquals(_selectedItem, item) || XamlRoot is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(detectedVersion))
+        {
+            DetailFileVersionValue.Text = "无法识别（可执行文件可能已被重命名）";
+            DetailFileVersionValue.Foreground = ResolveBrush("TextFillColorTertiaryBrush");
+            ToolTipService.SetToolTip(DetailFileVersionValue, detail);
+            return;
+        }
+
+        ToolTipService.SetToolTip(DetailFileVersionValue, null);
+
+        if (VersionText.Matches(item.Model.Version, detectedVersion))
+        {
+            DetailFileVersionValue.Text = detectedVersion;
+            DetailFileVersionValue.Foreground = ResolveBrush("TextFillColorPrimaryBrush");
+            return;
+        }
+
+        DetailFileVersionValue.Text =
+            $"{detectedVersion}（与安装记录的 {item.Model.Version} 不一致）";
+        DetailFileVersionValue.Foreground = ResolveBrush("SystemFillColorCriticalBrush");
     }
 
     private void ShowNoSelection()
@@ -220,6 +361,7 @@ public sealed partial class ServicePage : Page, IComponentPage
         // 按钮保持可点击：运行中点击时给出“请先停止服务”的明确提示，
         // 只把按钮置灰会让用户不知道原因。
         RenameExecutableButton.IsEnabled = !_isBusy;
+        ChangeRootPasswordButton.IsEnabled = !_isBusy;
 
         PortEditorHintText.Text = running
             ? "请先停止服务，再修改端口。"
@@ -257,14 +399,15 @@ public sealed partial class ServicePage : Page, IComponentPage
             {
                 await ShowMessageAsync(wasRunning ? "停止服务失败" : "启动服务失败", result.Message);
             }
-
-            await RefreshStatusesAsync();
         }
         finally
         {
             _isBusy = false;
             UpdateStatusVisuals(_selectedItem?.IsRunning ?? false);
         }
+
+        // 操作期间轮询被暂停，结束后补一次刷新，让状态点和按钮立即反映真实结果。
+        await RefreshStatusesAsync();
     }
 
     private async void ChangePortButton_Click(object sender, RoutedEventArgs e)
@@ -425,6 +568,11 @@ public sealed partial class ServicePage : Page, IComponentPage
 
             UpdateDetailTexts();
             App.ShowToast(result.Message);
+
+            // 可执行文件改名后，按默认文件名读取的版本会失效，这里重新检测一次并给出提示。
+            DetailFileVersionValue.Text = "读取中…";
+            DetailFileVersionValue.Foreground = ResolveBrush("TextFillColorTertiaryBrush");
+            _ = LoadFileVersionAsync(_selectedItem);
         }
         finally
         {
@@ -433,14 +581,159 @@ public sealed partial class ServicePage : Page, IComponentPage
         }
     }
 
-    private void EditConfigButton_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// 修改 MySQL root 密码和允许连接的来源范围。
+    /// 与“修改进程名”在 Nginx 中的位置一致：都属于对已安装实例的管理操作。
+    /// </summary>
+    private async void ChangeRootPasswordButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedItem is null || _isBusy)
+        {
+            return;
+        }
+
+        var service = _selectedItem.Model;
+        var currentPasswordBox = new PasswordBox
+        {
+            Header = "当前 root 密码（留空则使用安装时保存的密码）"
+        };
+        var newPasswordBox = new PasswordBox
+        {
+            Header = "新的 root 密码",
+            PlaceholderText = "至少 8 个字符"
+        };
+        var confirmPasswordBox = new PasswordBox
+        {
+            Header = "确认新密码"
+        };
+
+        // 导入的目录可能不知道原来的连接范围，默认按更安全的“仅本机”处理。
+        var scopeButtons = new RadioButtons
+        {
+            Header = "允许连接的来源范围",
+            MaxColumns = 2
+        };
+        scopeButtons.Items.Add("仅本机（localhost / 127.0.0.1）");
+        scopeButtons.Items.Add("任意主机（root@'%'，允许远程连接）");
+        scopeButtons.SelectedIndex = service.MySqlRootAccessScope == MySqlRootAccessScope.AnyHost ? 1 : 0;
+
+        var hintText = new TextBlock
+        {
+            Text = "MySQL 5.7 使用 mysql_native_password，8.4 / 9.7 使用 caching_sha2_password，"
+                   + "程序会按版本自动选择修改方式。修改期间如果服务未运行，会临时启动后再恢复停止状态。",
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+            Opacity = 0.7
+        };
+
+        var errorText = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+            Visibility = Visibility.Collapsed
+        };
+        if (Application.Current.Resources.TryGetValue(
+                "SystemFillColorCriticalBrush",
+                out var criticalBrush) &&
+            criticalBrush is Brush brush)
+        {
+            errorText.Foreground = brush;
+        }
+
+        var layout = new StackPanel { Spacing = 12 };
+        layout.Children.Add(currentPasswordBox);
+        layout.Children.Add(newPasswordBox);
+        layout.Children.Add(confirmPasswordBox);
+        layout.Children.Add(scopeButtons);
+        layout.Children.Add(hintText);
+        layout.Children.Add(errorText);
+
+        var dialog = new ContentDialog
+        {
+            Title = "修改 root 密码",
+            Content = layout,
+            PrimaryButtonText = "保存",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+
+        dialog.PrimaryButtonClick += (_, args) =>
+        {
+            var validationError = MySqlService.ValidatePassword(newPasswordBox.Password);
+            if (validationError is null &&
+                !string.Equals(
+                    newPasswordBox.Password,
+                    confirmPasswordBox.Password,
+                    StringComparison.Ordinal))
+            {
+                validationError = "两次输入的新密码不一致。";
+            }
+
+            if (validationError is not null)
+            {
+                errorText.Text = validationError;
+                errorText.Visibility = Visibility.Visible;
+                args.Cancel = true;
+            }
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var currentPassword = string.IsNullOrEmpty(currentPasswordBox.Password)
+            ? null
+            : currentPasswordBox.Password;
+        var accessScope = scopeButtons.SelectedIndex == 1
+            ? MySqlRootAccessScope.AnyHost
+            : MySqlRootAccessScope.LocalOnly;
+
+        _isBusy = true;
+        ChangeRootPasswordButton.IsEnabled = false;
+        try
+        {
+            var result = await _host.MySqlService.ChangeRootPasswordAsync(
+                service,
+                currentPassword,
+                newPasswordBox.Password,
+                accessScope);
+
+            if (!result.Success)
+            {
+                await ShowMessageAsync("修改 root 密码失败", result.Message);
+                return;
+            }
+
+            UpdateDetailTexts();
+            App.ShowToast(result.Message);
+        }
+        finally
+        {
+            _isBusy = false;
+            UpdateStatusVisuals(_selectedItem?.IsRunning ?? false);
+        }
+
+        // 修改密码可能临时启动 / 停止实例，结束后刷新一次真实状态。
+        await RefreshStatusesAsync();
+    }
+
+    private async void EditConfigButton_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedItem is null)
         {
             return;
         }
 
-        ConfigEditorWindow.Show(_selectedItem.Model, _host.NginxService);
+        var configService = _host.ServiceManager.GetConfigService(_selectedItem.Model);
+        if (configService is null)
+        {
+            await ShowMessageAsync("无法编辑配置", "当前组件没有可用的配置编辑服务。");
+            return;
+        }
+
+        ConfigEditorWindow.Show(_selectedItem.Model, configService);
     }
 
     private void ViewLogsButton_Click(object sender, RoutedEventArgs e)
@@ -451,8 +744,9 @@ public sealed partial class ServicePage : Page, IComponentPage
         }
 
         var window = new LogViewerWindow(
+            _definition?.DisplayName ?? _selectedItem.DisplayName,
             _selectedItem.Model,
-            _host.NginxService.GetLogFiles(_selectedItem.Model));
+            _host.ServiceManager.GetLogFiles(_selectedItem.Model));
         window.Activate();
     }
 
@@ -481,12 +775,16 @@ public sealed partial class ServicePage : Page, IComponentPage
 
         var item = _selectedItem;
         var name = _definition?.DisplayName ?? item.DisplayName;
+        var uninstallContent = item.Model.IsInPlace
+            ? "该版本直接使用原目录。卸载会先停止服务，然后只移除安装记录，不会删除原目录中的文件。"
+            : IsMySql
+                ? "卸载会先停止 MySQL（普通进程，不注册 Windows 服务），然后删除整个安装目录，"
+                  + "包括 data 数据、my.ini 配置和加密保存的 root 密码。此操作无法撤销。"
+                : "卸载会先停止服务，然后删除安装目录和其中的配置。此操作无法撤销。";
         var confirm = new ContentDialog
         {
             Title = $"卸载 {name} {item.Version}？",
-            Content = item.Model.IsInPlace
-                ? "该版本直接使用原目录。卸载会先停止服务，然后只移除安装记录，不会删除原目录中的文件。"
-                : "卸载会先停止服务，然后删除安装目录和其中的配置。此操作无法撤销。",
+            Content = uninstallContent,
             PrimaryButtonText = "卸载",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close,

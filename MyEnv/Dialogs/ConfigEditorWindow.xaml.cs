@@ -41,7 +41,7 @@ public sealed partial class ConfigEditorWindow : Window
     private readonly AppHost _host;
     private readonly InstalledService _service;
     private readonly ComponentDefinition _definition;
-    private readonly NginxService _nginxService;
+    private readonly IConfigService _configService;
     private readonly IConfigFileDiscovery _fileDiscovery;
     private readonly IConfigFormatter _formatter;
     private readonly IConfigSyntaxHighlighter _highlighter;
@@ -72,14 +72,14 @@ public sealed partial class ConfigEditorWindow : Window
     private bool _isHighlightPending = true;
     private bool _isEditorSyncScheduled;
 
-    public ConfigEditorWindow(InstalledService service, NginxService nginxService)
+    public ConfigEditorWindow(InstalledService service, IConfigService configService)
     {
         InitializeComponent();
 
         _host = AppHost.Current
             ?? throw new InvalidOperationException("应用尚未完成初始化。");
         _service = service;
-        _nginxService = nginxService;
+        _configService = configService;
         _definition = ComponentCatalog.Find(service.ServiceId)
             ?? throw new InvalidOperationException($"未知的组件：{service.ServiceId}。");
 
@@ -90,6 +90,7 @@ public sealed partial class ConfigEditorWindow : Window
         Title = $"编辑 {_definition.DisplayName} 配置 · {service.Version}";
         TitleBarText.Text = Title;
 
+        ConfigureServiceSpecificUi();
         ConfigureWindow();
         _themeService.Initialize(this);
         _themeService.Apply(_host.Repository.Settings);
@@ -119,7 +120,7 @@ public sealed partial class ConfigEditorWindow : Window
     }
 
     /// <summary>打开配置窗口；同一安装目录已经打开时直接激活原窗口。</summary>
-    public static void Show(InstalledService service, NginxService nginxService)
+    public static void Show(InstalledService service, IConfigService configService)
     {
         var existing = OpenWindows.FirstOrDefault(window =>
             AppPaths.PathsEqual(window._service.InstallPath, service.InstallPath));
@@ -129,8 +130,37 @@ public sealed partial class ConfigEditorWindow : Window
             return;
         }
 
-        var window = new ConfigEditorWindow(service, nginxService);
+        var window = new ConfigEditorWindow(service, configService);
         window.Activate();
+    }
+
+    /// <summary>
+    /// 按组件调整界面文案与可用操作。
+    /// MySQL 只有一份主配置（my.ini），没有 include 机制，
+    /// 因此隐藏新建 / 删除多文件的操作，并把“保存并重载”改成“保存并重启”。
+    /// </summary>
+    private void ConfigureServiceSpecificUi()
+    {
+        SaveReloadButton.Content = _configService.SaveAndReloadButtonText;
+        ToolTipService.SetToolTip(
+            SaveReloadButton,
+            _configService.SupportsMultipleConfigFiles
+                ? "保存、校验并让运行中的服务重新加载配置"
+                : "保存、校验并重启服务，让新配置生效");
+
+        ToolTipService.SetToolTip(
+            FormatButton,
+            $"按 {_definition.DisplayName} 配置结构重新缩进");
+
+        if (_configService.SupportsMultipleConfigFiles)
+        {
+            return;
+        }
+
+        NewFileButton.Visibility = Visibility.Collapsed;
+        DeleteFileButton.Visibility = Visibility.Collapsed;
+        UnloadedHintText.Visibility = Visibility.Collapsed;
+        CurrentFileHintText.Text = $"主配置 · 修改后建议点击“{_configService.SaveAndReloadButtonText}”";
     }
 
     /// <summary>
@@ -479,10 +509,10 @@ public sealed partial class ConfigEditorWindow : Window
         ConfigEditor.IsEnabled = !_isSaving;
         CurrentFileText.Text = item.FileName;
         CurrentFileHintText.Text = item.IsMain
-            ? "主配置 · 修改后建议点击“保存并重载”"
+            ? $"主配置 · 修改后建议点击“{_configService.SaveAndReloadButtonText}”"
             : item.IsLoaded
                 ? item.DisplayPath
-                : $"{item.DisplayPath} · 当前未被 Nginx 加载";
+                : $"{item.DisplayPath} · 当前未被 {_definition.DisplayName} 加载";
         FilePathText.Text = item.FilePath;
     }
 
@@ -1468,7 +1498,7 @@ public sealed partial class ConfigEditorWindow : Window
         SetSaving(true);
         try
         {
-            var saveResult = await _nginxService.SaveConfigFileAsync(
+            var saveResult = await _configService.SaveConfigFileAsync(
                 _service,
                 savedItem.FilePath,
                 content);
@@ -1491,13 +1521,13 @@ public sealed partial class ConfigEditorWindow : Window
             if (!reload)
             {
                 ShowStatus(
-                    "配置已保存并通过校验。若服务正在运行，可点击“保存并重载”立即生效。",
+                    $"配置已保存并通过校验。若服务正在运行，可点击“{_configService.SaveAndReloadButtonText}”立即生效。",
                     InfoBarSeverity.Success);
                 return true;
             }
 
-            var wasRunning = await _nginxService.IsRunningAsync(_service);
-            var reloadResult = await _nginxService.ReloadAsync(_service);
+            var wasRunning = await _configService.IsRunningAsync(_service);
+            var reloadResult = await _configService.ReloadAsync(_service);
             ShowStatus(
                 reloadResult.Message,
                 reloadResult.Success
@@ -1534,7 +1564,7 @@ public sealed partial class ConfigEditorWindow : Window
         {
             foreach (var (path, state) in dirtyFiles)
             {
-                var result = await _nginxService.SaveConfigFileAsync(_service, path, state.Text);
+                var result = await _configService.SaveConfigFileAsync(_service, path, state.Text);
                 if (!result.Success)
                 {
                     ShowStatus(result.Message, InfoBarSeverity.Error);

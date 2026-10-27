@@ -97,6 +97,12 @@ public sealed class ComponentDefinition
 
     public string? ConfigRelativePath { get; init; }
 
+    /// <summary>
+    /// 配置文件由安装程序生成（例如 MySQL 的 my.ini）。
+    /// 本地导入时不要求目录里已经存在该文件，安装流程会补写一份默认配置。
+    /// </summary>
+    public bool ConfigIsGenerated { get; init; }
+
     /// <summary>官方下载页面，用于服务页等只展示官网入口的位置。</summary>
     public string DownloadPageUrl { get; init; } = string.Empty;
 

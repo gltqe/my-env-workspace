@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using MyEnv.Core;
 using MyEnv.Models;
+using MyEnv.Services.ConfigEditing;
 
 namespace MyEnv.Services;
 
@@ -11,7 +12,7 @@ namespace MyEnv.Services;
 /// Nginx 的安装、运行与配置管理。
 /// 所有进程匹配都限定在当前版本的安装目录内，保证多版本可以同时运行、互不影响。
 /// </summary>
-public sealed class NginxService
+public sealed class NginxService : IConfigService
 {
     private static readonly Regex ListenDirectiveRegex = new(
         @"(?m)^(?<prefix>\s*listen\s+)(?<address>\[[^\]]+\]:|\d{1,3}(?:\.\d{1,3}){3}:)?(?<port>\d+)(?<suffix>[^;]*);",
@@ -29,6 +30,10 @@ public sealed class NginxService
         _repository = repository;
         _portService = portService;
     }
+
+    public bool SupportsMultipleConfigFiles => true;
+
+    public string SaveAndReloadButtonText => "保存并重载";
 
     /// <summary>
     /// 当前实例使用的主程序文件名。旧数据没有这个字段（或手动改成空值）时回退到 nginx.exe。

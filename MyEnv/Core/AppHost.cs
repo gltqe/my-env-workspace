@@ -1,3 +1,4 @@
+using MyEnv.Modules;
 using MyEnv.Services;
 
 namespace MyEnv.Core;
@@ -18,33 +19,47 @@ public sealed class AppHost
 
     public NginxService NginxService { get; }
 
+    public MySqlService MySqlService { get; }
+
     public ServiceManager ServiceManager { get; }
 
     public JavaEnvironmentService JavaEnvironmentService { get; }
 
     public LanguageManager LanguageManager { get; }
 
+    /// <summary>MySQL 按版本保存的初始化设置草稿。</summary>
+    public MySqlSetupDraftStore MySqlSetupDrafts { get; }
+
     /// <summary>后台安装任务调度器。任务生命周期独立于安装页，切换页面不会中断。</summary>
     public InstallJobManager InstallJobManager { get; }
+
+    /// <summary>数据根目录迁移的统一入口。</summary>
+    public DataRootManager DataRootManager { get; }
 
     private AppHost(
         AppRepository repository,
         PortService portService,
         DownloadService downloadService,
         NginxService nginxService,
+        MySqlService mySqlService,
         ServiceManager serviceManager,
         JavaEnvironmentService javaEnvironmentService,
         LanguageManager languageManager,
-        InstallJobManager installJobManager)
+        MySqlSetupDraftStore mySqlSetupDrafts,
+        InstallJobManager installJobManager,
+        DataRootManager dataRootManager)
     {
         Repository = repository;
         PortService = portService;
         DownloadService = downloadService;
         NginxService = nginxService;
+        MySqlService = mySqlService;
         ServiceManager = serviceManager;
         JavaEnvironmentService = javaEnvironmentService;
         LanguageManager = languageManager;
+        MySqlSetupDrafts = mySqlSetupDrafts;
         InstallJobManager = installJobManager;
+        DataRootManager = dataRootManager;
     }
 
     public static AppHost Create()
@@ -60,20 +75,47 @@ public sealed class AppHost
         var portService = new PortService();
         var downloadService = new DownloadService();
         var nginxService = new NginxService(repository, portService);
-        var serviceManager = new ServiceManager(repository, downloadService, nginxService, portService);
+        var mySqlService = new MySqlService(repository, portService);
+
+        // 每个软件一个模块：ServiceManager 只依赖统一接口，新增软件时只需注册新模块。
+        var serviceModules = new ServiceModuleRegistry(
+        [
+            new NginxServiceModule(nginxService),
+            new MySqlServiceModule(mySqlService)
+        ]);
+        var serviceManager = new ServiceManager(
+            repository,
+            downloadService,
+            portService,
+            serviceModules);
+
         var javaEnvironmentService = new JavaEnvironmentService(repository);
-        var languageManager = new LanguageManager(repository, downloadService, javaEnvironmentService);
+        var languageModules = new LanguageModuleRegistry(
+        [
+            new JavaLanguageModule(javaEnvironmentService)
+        ]);
+        var languageManager = new LanguageManager(repository, downloadService, languageModules);
+
+        var mySqlSetupDrafts = new MySqlSetupDraftStore(repository);
         var installJobManager = new InstallJobManager(serviceManager, languageManager);
+        var dataRootManager = new DataRootManager(
+            repository,
+            serviceManager,
+            javaEnvironmentService,
+            installJobManager);
 
         Current = new AppHost(
             repository,
             portService,
             downloadService,
             nginxService,
+            mySqlService,
             serviceManager,
             javaEnvironmentService,
             languageManager,
-            installJobManager);
+            mySqlSetupDrafts,
+            installJobManager,
+            dataRootManager);
         return Current;
     }
 }
