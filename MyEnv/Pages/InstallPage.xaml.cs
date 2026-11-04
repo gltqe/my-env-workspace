@@ -69,12 +69,11 @@ public sealed partial class InstallPage : Page, IComponentPage
         PageTitleText.Text = $"安装 {_definition.DisplayName}";
         PageSubtitleText.Text = "选择需要安装的版本与安装来源";
         LocalDirectoryHintText.Text = BuildLocalImportHint(_definition);
-        MySqlVersionHint.Visibility = IsMySql ? Visibility.Visible : Visibility.Collapsed;
 
         DownloadSourceRadioButton.IsChecked = true;
         UpdateVersionListState();
 
-        SourceList.ItemsSource = _definition.DownloadSources;
+        SourceComboBox.ItemsSource = _definition.DownloadSources;
         SelectInitialSource();
         LoadVersions();
         SubscribeJobEvents();
@@ -114,15 +113,15 @@ public sealed partial class InstallPage : Page, IComponentPage
                      ?? _definition.DownloadSources.FirstOrDefault();
 
         _selectedSource = source;
-        SourceList.SelectedItem = source;
+        SourceComboBox.SelectedItem = source;
 
         // SelectedItem 在一些情况下不会触发 SelectionChanged（例如同一对象重复赋值），这里兜底刷新一次。
         UpdateSelectedSourceInfo();
     }
 
-    private void SourceList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void SourceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        _selectedSource = SourceList.SelectedItem as DownloadSource;
+        _selectedSource = SourceComboBox.SelectedItem as DownloadSource;
         UpdateSelectedSourceInfo();
         RefreshVersionAvailability();
     }
@@ -135,13 +134,20 @@ public sealed partial class InstallPage : Page, IComponentPage
         }
 
         var source = _selectedSource;
-        SelectedSourceDescriptionText.Text = source?.Description ?? string.Empty;
+        // 下拉框只放图标、名称和站点，来源类型（官方 / 厂商 / GitHub / 镜像）在说明行里点明，
+        // 这样单行选择器不会因为多一个徽标而显得拥挤。
+        SelectedSourceDescriptionText.Text = source is null
+            ? string.Empty
+            : $"{source.TypeLabel} · {source.Description}";
 
         var homePage = source?.HomePageUrl;
-        SelectedSourceHomeLink.Content = homePage ?? string.Empty;
+        SelectedSourceHomeLink.Content = "打开官方下载页";
         SelectedSourceHomeLink.Visibility = string.IsNullOrWhiteSpace(homePage)
             ? Visibility.Collapsed
             : Visibility.Visible;
+
+        // 下拉框里已经显示了来源站点，这里把完整地址放进悬停提示即可，避免卡片里出现长链接。
+        ToolTipService.SetToolTip(SelectedSourceHomeLink, homePage);
     }
 
     private void SelectedSourceHomeLink_Click(object sender, RoutedEventArgs e)
@@ -183,6 +189,7 @@ public sealed partial class InstallPage : Page, IComponentPage
                 IsInstalled = _host.Repository.IsVersionInstalled(_definition.Id, version.Version)
             };
             item.SetDownload(FindDownload(_selectedSource, version.Version));
+            UpdateMySqlItemSettings(item);
             _items.Add(item);
         }
 
@@ -199,6 +206,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         // 只切换面板，不主动弹出目录选择器；由用户点击“选择文件夹”后再打开。
         var isLocal = LocalSourceRadioButton.IsChecked == true;
         DownloadSourcePanel.Visibility = isLocal ? Visibility.Collapsed : Visibility.Visible;
+        SourceComboBox.Visibility = isLocal ? Visibility.Collapsed : Visibility.Visible;
         LocalSourcePanel.Visibility = isLocal ? Visibility.Visible : Visibility.Collapsed;
         UpdateVersionListState();
     }
@@ -319,57 +327,114 @@ public sealed partial class InstallPage : Page, IComponentPage
     }
 
     /// <summary>
-    /// 为指定版本弹出初始化设置对话框，并处理自动生成密码。
-    /// 设置会立刻写回该版本的草稿；返回的选项会被安装任务捕获，之后修改其他版本不会影响本次安装。
+    /// 得到本次安装使用的 MySQL 选项。
+    /// 该版本已经保存过设置、且端口仍然可用时直接复用，不再弹出对话框；
+    /// 只有首次安装、或保存的端口已被占用时才需要用户确认。
     /// </summary>
-    private async Task<(bool Success, MySqlInstallOptions? Options)> ConfigureMySqlAsync(
+    private async Task<(bool Success, MySqlInstallOptions? Options)> ResolveMySqlInstallOptionsAsync(
         SupportedVersion version,
         bool requiresInitialization,
         string? customInstallDirectory)
     {
-        if (!IsMySql || _definition is null)
+        if (!IsMySql)
         {
             return (true, null);
         }
 
-        var suggestedPort = await SuggestMySqlPortAsync(version.Version);
         var draft = _host.MySqlSetupDrafts.Load(version.Version);
+        var suggestedPort = await SuggestMySqlPortAsync(version.Version);
 
-        var settingsDialog = new MySqlInstallSettingsDialog(
-            _definition.DisplayName,
-            version.Version,
-            requiresInitialization,
-            draft,
-            suggestedPort)
+        // SuggestMySqlPortAsync 在保存的端口仍然可用时会原样返回；
+        // 返回值不同说明端口被其他程序或版本占用，必须让用户确认新的端口。
+        var savedPortUnavailable = draft.Exists &&
+                                   draft.Port is int savedPort &&
+                                   suggestedPort != savedPort;
+
+        if (draft.Exists && !savedPortUnavailable)
         {
-            XamlRoot = XamlRoot
-        };
+            var (passwordReady, password) = await EnsureMySqlPasswordAsync(
+                version.Version,
+                requiresInitialization,
+                draft);
+            if (!passwordReady)
+            {
+                return (false, null);
+            }
 
-        if (await settingsDialog.ShowAsync() != ContentDialogResult.Primary)
+            return (true, new MySqlInstallOptions
+            {
+                Port = draft.Port,
+                RootPassword = password,
+                RootAccessScope = requiresInitialization
+                    ? draft.RootAccessScope
+                    : MySqlRootAccessScope.Unknown,
+                InstallDirectory = customInstallDirectory
+            });
+        }
+
+        var warning = savedPortUnavailable
+            ? $"该版本保存的端口 {draft.Port} 已被其他程序或版本占用，" +
+              (suggestedPort is int freePort
+                  ? $"已为你预选空闲端口 {freePort}。"
+                  : "暂时没有找到空闲端口，请手动填写。")
+            : null;
+
+        return await PromptMySqlInstallOptionsAsync(
+            version,
+            requiresInitialization,
+            customInstallDirectory,
+            warning);
+    }
+
+    /// <summary>
+    /// 弹出该版本的初始化设置对话框；确认后保存草稿，并返回本次安装捕获的选项。
+    /// 密码留空时在这里生成并展示，避免安装完成后用户拿不到实际密码。
+    /// </summary>
+    private async Task<(bool Success, MySqlInstallOptions? Options)> PromptMySqlInstallOptionsAsync(
+        SupportedVersion version,
+        bool requiresInitialization,
+        string? customInstallDirectory,
+        string? portWarning)
+    {
+        if (_definition is null)
         {
             return (false, null);
         }
 
-        var port = settingsDialog.Port;
-        var password = settingsDialog.Password;
-        var scope = settingsDialog.RootAccessScope;
+        var dialog = new MySqlInstallSettingsDialog(
+            _definition.DisplayName,
+            version.Version,
+            requiresInitialization,
+            _host.MySqlSetupDrafts.Load(version.Version),
+            await SuggestMySqlPortAsync(version.Version),
+            portWarning: portWarning)
+        {
+            XamlRoot = XamlRoot
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return (false, null);
+        }
+
+        var port = dialog.Port;
+        var password = dialog.Password;
+        var scope = dialog.RootAccessScope;
+        _host.MySqlSetupDrafts.Save(version.Version, port, scope, password);
 
         if (requiresInitialization && string.IsNullOrEmpty(password))
         {
-            password = MySqlService.GenerateDefaultPassword();
-
-            var passwordDialog = new GeneratedPasswordDialog(version.Version, password)
-            {
-                XamlRoot = XamlRoot
-            };
-
-            if (await passwordDialog.ShowAsync() != ContentDialogResult.Primary)
+            var (passwordReady, generatedPassword) = await EnsureMySqlPasswordAsync(
+                version.Version,
+                requiresInitialization: true,
+                _host.MySqlSetupDrafts.Load(version.Version));
+            if (!passwordReady)
             {
                 return (false, null);
             }
-        }
 
-        _host.MySqlSetupDrafts.Save(version.Version, port, scope, password);
+            password = generatedPassword;
+        }
 
         return (true, new MySqlInstallOptions
         {
@@ -383,8 +448,97 @@ public sealed partial class InstallPage : Page, IComponentPage
     }
 
     /// <summary>
+    /// 版本行内“设置”按钮：只保存设置，不开始安装。
+    /// 返回 true 表示设置已保存，调用方需要刷新该行的摘要。
+    /// </summary>
+    private async Task<bool> EditMySqlSettingsAsync(SupportedVersion version)
+    {
+        if (_definition is null)
+        {
+            return false;
+        }
+
+        var draft = _host.MySqlSetupDrafts.Load(version.Version);
+        var suggestedPort = await SuggestMySqlPortAsync(version.Version);
+
+        // 这里只是保存设置，不会立即安装，所以端口原样显示用户上次保存的值。
+        // 如果它刚好被占用，只给出提示，不能悄悄换成别的端口，否则用户会以为设置丢了。
+        var portWarning = draft.Exists &&
+                          draft.Port is int savedPort &&
+                          suggestedPort != savedPort
+            ? $"该版本保存的端口 {savedPort} 当前被占用（可能是另一个 MySQL 实例）。"
+              + "这里仍按保存值显示；点击安装时会重新检查，并让你确认可用端口。"
+            : null;
+
+        var dialog = new MySqlInstallSettingsDialog(
+            _definition.DisplayName,
+            version.Version,
+            requiresInitialization: true,
+            draft,
+            draft.Port,
+            settingsOnly: true,
+            portWarning: portWarning)
+        {
+            XamlRoot = XamlRoot
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return false;
+        }
+
+        _host.MySqlSetupDrafts.Save(
+            version.Version,
+            dialog.Port,
+            dialog.RootAccessScope,
+            dialog.Password);
+        return true;
+    }
+
+    /// <summary>
+    /// 确保首次初始化有 root 密码：草稿里有密码就直接用；
+    /// 没有时生成强密码并弹窗让用户复制，确认后写回该版本的草稿。
+    /// </summary>
+    private async Task<(bool Success, string Password)> EnsureMySqlPasswordAsync(
+        string version,
+        bool requiresInitialization,
+        MySqlSetupDraftSnapshot draft)
+    {
+        if (!requiresInitialization)
+        {
+            return (true, string.Empty);
+        }
+
+        if (draft.HasPassword)
+        {
+            return (true, draft.RootPassword);
+        }
+
+        var password = MySqlService.GenerateDefaultPassword();
+        var passwordDialog = new GeneratedPasswordDialog(version, password)
+        {
+            XamlRoot = XamlRoot
+        };
+
+        if (await passwordDialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return (false, string.Empty);
+        }
+
+        _host.MySqlSetupDrafts.Save(version, draft.Port, draft.RootAccessScope, password);
+        return (true, password);
+    }
+
+    /// <summary>把某个 MySQL 版本保存的设置同步到版本行的摘要。</summary>
+    private void UpdateMySqlItemSettings(InstallVersionItem item)
+    {
+        item.UpdateMySqlSettings(
+            IsMySql ? _host.MySqlSetupDrafts.Load(item.VersionNumber) : null);
+    }
+
+    /// <summary>
     /// 计算设置对话框里预填的端口。
-    /// 草稿端口仍然可用时直接沿用；被其他版本或系统占用时换一个空闲端口，避免用户确认后才失败。
+    /// 保存的端口仍然可用时直接沿用；被其他版本、正在进行的安装或系统占用时换一个空闲端口。
     /// </summary>
     private async Task<int?> SuggestMySqlPortAsync(string version)
     {
@@ -398,7 +552,12 @@ public sealed partial class InstallPage : Page, IComponentPage
             .Select(service => service.Port)
             .ToHashSet();
 
-        // 已暂停 / 运行中的任务还没有写入安装记录，但它们已经预留了端口。
+        // 正在下载 / 解压的任务已经在 ServiceManager 里预留了端口，
+        // 这些端口还没写进安装记录，必须一起排除。
+        usedPorts.UnionWith(_host.ServiceManager.GetReservedPorts());
+
+        // 已暂停的任务不占用系统端口、也没有预留记录，但继续时会使用任务创建时
+        // 捕获的端口，所以仍然要排除。
         foreach (var job in _host.InstallJobManager.GetJobs(ComponentId))
         {
             if (job.State is InstallJobState.Running or InstallJobState.Paused &&
@@ -425,7 +584,6 @@ public sealed partial class InstallPage : Page, IComponentPage
     {
         var isLocal = LocalSourceRadioButton.IsChecked == true;
         LocalModeVersionHint.Visibility = isLocal ? Visibility.Visible : Visibility.Collapsed;
-        VersionItems.Opacity = isLocal ? 0.85 : 1;
     }
 
     // ------------------------------------------------------------ 本地导入
@@ -522,6 +680,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         {
             item = new InstallVersionItem(version);
             item.SetDownload(FindDownload(_selectedSource, version.Version));
+            UpdateMySqlItemSettings(item);
             _items.Insert(0, item);
         }
 
@@ -562,7 +721,7 @@ public sealed partial class InstallPage : Page, IComponentPage
                     return;
                 }
 
-                var (configured, options) = await ConfigureMySqlAsync(
+                var (configured, options) = await ResolveMySqlInstallOptionsAsync(
                     version,
                     requiresInitialization,
                     customInstallDirectory);
@@ -572,6 +731,9 @@ public sealed partial class InstallPage : Page, IComponentPage
                 }
 
                 mySqlOptions = options;
+
+                // 首次导入时可能刚在对话框里保存了设置，同步刷新版本行摘要。
+                UpdateMySqlItemSettings(item);
             }
             finally
             {
@@ -703,7 +865,7 @@ public sealed partial class InstallPage : Page, IComponentPage
                     return;
                 }
 
-                var (configured, options) = await ConfigureMySqlAsync(
+                var (configured, options) = await ResolveMySqlInstallOptionsAsync(
                     item.Version,
                     requiresInitialization: true,
                     installDirectory);
@@ -713,12 +875,47 @@ public sealed partial class InstallPage : Page, IComponentPage
                 }
 
                 mySqlOptions = options;
+
+                // 首次安装时可能刚在对话框里保存了设置，同步刷新版本行摘要。
+                UpdateMySqlItemSettings(item);
             }
 
             PageInfoBar.IsOpen = false;
 
             // 同版本已暂停时，Start 会沿用任务原来的来源继续下载，不会切换到当前列表选中的来源。
             _host.InstallJobManager.Start(_definition, download, selection, mySqlOptions);
+        }
+        finally
+        {
+            _isStartingInstall = false;
+        }
+    }
+
+    /// <summary>
+    /// 版本行内的“设置”按钮：只编辑并保存该版本的初始化设置，不开始安装。
+    /// 安装中 / 暂停 / 已安装时按钮会被禁用，避免影响已经捕获选项的任务。
+    /// </summary>
+    private async void MySqlSettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isStartingInstall ||
+            sender is not Button { Tag: string version })
+        {
+            return;
+        }
+
+        var item = FindItem(version);
+        if (item is null || item.IsInstalled || item.IsBusy || item.IsPaused)
+        {
+            return;
+        }
+
+        _isStartingInstall = true;
+        try
+        {
+            if (await EditMySqlSettingsAsync(item.Version))
+            {
+                UpdateMySqlItemSettings(item);
+            }
         }
         finally
         {
@@ -856,6 +1053,7 @@ public sealed partial class InstallPage : Page, IComponentPage
             IsInstalled = _host.Repository.IsVersionInstalled(job.ComponentId, job.VersionNumber)
         };
         item.SetDownload(FindDownload(_selectedSource, job.VersionNumber));
+        UpdateMySqlItemSettings(item);
         _items.Insert(0, item);
         return item;
     }

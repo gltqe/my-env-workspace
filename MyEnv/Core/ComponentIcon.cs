@@ -1,0 +1,61 @@
+using System.IO;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using MyEnv.Models;
+
+namespace MyEnv.Core;
+
+/// <summary>
+/// 组件图标的统一入口。
+/// 每个组件在 Assets 下有一份官网 favicon（随程序打包），优先显示图片；
+/// 图片缺失时退回 Segoe Fluent Icons 字形，保证任何情况下都不会出现空白图标。
+/// </summary>
+public static class ComponentIcon
+{
+    /// <summary>判断 Assets 下的图标文件是否真的存在（兼容调试输出目录和单文件解压目录）。</summary>
+    public static bool HasAsset(string? assetPath)
+    {
+        if (string.IsNullOrWhiteSpace(assetPath))
+        {
+            return false;
+        }
+
+        var relative = assetPath.Replace('/', Path.DirectorySeparatorChar);
+        var baseDirectory = AppContext.BaseDirectory;
+        if (File.Exists(Path.Combine(baseDirectory, relative)))
+        {
+            return true;
+        }
+
+        // 单文件发布时资源可能被解压到单独目录，这里再用 exe 所在目录兜底检查一次。
+        var executableDirectory = Path.GetDirectoryName(Environment.ProcessPath);
+        return !string.IsNullOrWhiteSpace(executableDirectory) &&
+               File.Exists(Path.Combine(executableDirectory, relative));
+    }
+
+    /// <summary>把 Assets 相对路径转成 ImageSource；文件不存在时返回 null。</summary>
+    public static ImageSource? CreateImageSource(string? assetPath)
+    {
+        if (!HasAsset(assetPath))
+        {
+            return null;
+        }
+
+        var uri = new Uri($"ms-appx:///{assetPath!.TrimStart('/')}");
+        return string.Equals(Path.GetExtension(assetPath), ".svg", StringComparison.OrdinalIgnoreCase)
+            ? new SvgImageSource(uri)
+            : new BitmapImage(uri);
+    }
+
+    /// <summary>
+    /// 生成 NavigationView 的菜单图标：有图片用图片，否则用组件字形。
+    /// </summary>
+    public static IconElement CreateNavigationIcon(ComponentDefinition definition)
+    {
+        var image = CreateImageSource(definition.IconSource);
+        return image is null
+            ? new FontIcon { Glyph = definition.Glyph }
+            : new ImageIcon { Source = image };
+    }
+}

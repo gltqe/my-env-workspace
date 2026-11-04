@@ -25,10 +25,18 @@
                         Height="36"
                         Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                         CornerRadius="8">
-                        <FontIcon
-                            FontSize="17"
-                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                            Glyph="&#xE943;" />
+                        <Grid>
+                            <Image
+                                x:Name="LanguageIconImage"
+                                Width="24"
+                                Height="24"
+                                Visibility="Collapsed" />
+                            <FontIcon
+                                x:Name="LanguageIcon"
+                                FontSize="17"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                Glyph="&#xE943;" />
+                        </Grid>
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock

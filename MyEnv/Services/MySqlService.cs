@@ -243,9 +243,10 @@ public sealed class MySqlService : IConfigService
         }
 
         // 配置文件的 [mysqld] 端口才是真正监听的端口；外部修改配置后在这里同步界面端口。
+        // ReadConfigContentAsync 会顺便纠正 BOM / UTF-16 等会导致 mysqld 直接退出的编码问题。
         try
         {
-            var content = await File.ReadAllTextAsync(configPath);
+            var content = await ReadConfigContentAsync(configPath);
             if (TryGetServerPort(content, out var configPort) && configPort != service.Port)
             {
                 service.Port = configPort;
@@ -291,7 +292,7 @@ public sealed class MySqlService : IConfigService
                 if (validation.ExitCode != 0)
                 {
                     return OperationResult.Fail(
-                        "MySQL 配置校验失败，请先检查配置文件。" +
+                        "MySQL 配置校验失败，请先检查配置文件（建议另存为 UTF-8 无 BOM）。" +
                         Environment.NewLine + Environment.NewLine + TrimOutput(validation.Output));
                 }
             }
@@ -415,7 +416,7 @@ public sealed class MySqlService : IConfigService
         string originalContent;
         try
         {
-            originalContent = await File.ReadAllTextAsync(configPath);
+            originalContent = await ReadConfigContentAsync(configPath);
         }
         catch (Exception ex)
         {
@@ -477,14 +478,15 @@ public sealed class MySqlService : IConfigService
             return OperationResult.Fail("只允许编辑 MySQL 安装目录内的配置文件。");
         }
 
-        content = NormalizeLineEndings(content);
+        // 编辑器里粘贴的内容可能带 BOM 字符，写盘前统一清掉；换行统一为 CRLF。
+        content = NormalizeLineEndings(content.TrimStart('\uFEFF'));
         string? originalContent = null;
 
         try
         {
             if (File.Exists(normalizedPath))
             {
-                originalContent = await File.ReadAllTextAsync(normalizedPath);
+                originalContent = await ReadConfigContentAsync(normalizedPath);
             }
 
             await WriteConfigAsync(normalizedPath, content);
@@ -620,6 +622,19 @@ public sealed class MySqlService : IConfigService
                 return OperationResult.Fail(pathError);
             }
 
+            // 8.x / 9.x 支持 --validate-config，在初始化数据目录之前先让 mysqld 检查一遍 my.ini。
+            // 这样配置语法或编码有问题时会得到明确提示，而不是在建库阶段只看到
+            // “Fatal error in defaults handling” 后留下一个半成品目录。
+            var configValidation = await ValidateConfigIfSupportedAsync(service);
+            if (!configValidation.Success)
+            {
+                CleanupFailedInstall(service, configExistedBefore, dataHadEntries);
+                return OperationResult.Fail(
+                    "MySQL 配置校验失败，安装已取消。请检查 my.ini 的语法；" +
+                    "如果文件来自其他编辑器，请另存为 UTF-8（无 BOM）。" +
+                    Environment.NewLine + Environment.NewLine + configValidation.Message);
+            }
+
             progress?.Report(new InstallProgressInfo(
                 InstallPhase.Finalizing,
                 "正在初始化 MySQL 数据目录…"));
@@ -645,6 +660,8 @@ public sealed class MySqlService : IConfigService
                 CleanupFailedInstall(service, configExistedBefore, dataHadEntries);
                 return OperationResult.Fail(
                     "初始化 MySQL 数据目录失败。" +
+                    Environment.NewLine +
+                    "如果上方输出包含“Found option without preceding group”，通常表示 my.ini 带有 BOM 或编码不正确。" +
                     Environment.NewLine + Environment.NewLine + TrimOutput(initResult.Output));
             }
 
@@ -851,7 +868,7 @@ public sealed class MySqlService : IConfigService
         // 日志窗口和启动失败提示都读不到内容。显式写到安装目录的 data 下，既能让日志窗口查看，
         // 也能在启动失败时由 GetErrorLogHintAsync 读取最后几行。
         startInfo.ArgumentList.Add(
-            $"--log-error={ToMySqlPath(runtimeRoot)}{AppConstants.MySqlDataFolderName}/{GetDefaultErrorLogFileName()}");
+            $"--log-error={ToMySqlDirectory(runtimeRoot)}{AppConstants.MySqlDataFolderName}/{GetDefaultErrorLogFileName()}");
 
         var process = new Process { StartInfo = startInfo };
         process.OutputDataReceived += (_, args) => output.Append(args.Data);
@@ -870,7 +887,11 @@ public sealed class MySqlService : IConfigService
         InstalledService service,
         string runtimeRoot)
     {
-        var root = ToMySqlPath(runtimeRoot);
+        // 注意结尾斜杠：下面的参数都是“目录 + 文件名”直接拼接的，
+        // EnsureRuntimeRoot 返回的路径去掉了结尾分隔符，若这里不补回，
+        // mysqld 会去找 .../9.7.4my.ini 这种不存在的文件并提示
+        // “Fatal error in defaults handling. Program aborted!”。
+        var root = ToMySqlDirectory(runtimeRoot);
         return
         [
             $"--defaults-file={root}{AppConstants.MySqlConfigFileName}",
@@ -1476,7 +1497,7 @@ public sealed class MySqlService : IConfigService
     private async Task EnsurePortInConfigAsync(InstalledService service)
     {
         var configPath = GetConfigPath(service);
-        var content = await File.ReadAllTextAsync(configPath);
+        var content = await ReadConfigContentAsync(configPath);
         var updated = ReplacePortInConfig(content, service.Port);
         if (!string.Equals(content, updated, StringComparison.Ordinal))
         {
@@ -1723,6 +1744,50 @@ public sealed class MySqlService : IConfigService
         }
     }
 
+    /// <summary>
+    /// 读取 my.ini，并在发现 BOM / UTF-16 编码时立即重写为 MySQL 能接受的 UTF-8（无 BOM）。
+    /// MySQL 不会跳过文件开头的 BOM，会报
+    /// “Found option without preceding group in config file ... Fatal error in defaults handling”，
+    /// 所以不能只在写入时保证无 BOM，用户手动编辑过的旧文件也要在读取时纠正。
+    /// </summary>
+    private async Task<string> ReadConfigContentAsync(string configPath)
+    {
+        var bytes = await File.ReadAllBytesAsync(configPath);
+        string content;
+        var needsRewrite = false;
+
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+        {
+            content = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+            needsRewrite = true;
+        }
+        else if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+        {
+            content = Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
+            needsRewrite = true;
+        }
+        else if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+        {
+            content = Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
+            needsRewrite = true;
+        }
+        else
+        {
+            // 没有 BOM 时按 UTF-8 解析。即使文件使用本地编码，非 ASCII 内容也只会出现在注释里，
+            // 不影响 MySQL 解析选项，这里不做额外转码，避免改动用户文件。
+            content = Encoding.UTF8.GetString(bytes);
+        }
+
+        // 个别编辑器会保留重复的 BOM 字符，解码后再清一次首部的 U+FEFF。
+        content = content.TrimStart('\uFEFF');
+        if (needsRewrite)
+        {
+            await WriteConfigAsync(configPath, content);
+        }
+
+        return content;
+    }
+
     private async Task WriteConfigAsync(string configPath, string content)
     {
         var directory = Path.GetDirectoryName(configPath);
@@ -1764,6 +1829,13 @@ public sealed class MySqlService : IConfigService
     private static string ToMySqlPath(string path) =>
         path.Replace('\\', '/');
 
+    /// <summary>
+    /// 把目录转成 mysqld 参数里使用的形式：正斜杠，并且保证以 “/” 结尾。
+    /// mysqld 的参数是 "目录 + 文件名" 直接拼接的，缺少结尾斜杠会产生错误路径。
+    /// </summary>
+    private static string ToMySqlDirectory(string path) =>
+        ToMySqlPath(path).TrimEnd('/') + '/';
+
     private string GetCredentialPath(InstalledService service) =>
         Path.Combine(
             GetDataDirectory(service),
@@ -1771,6 +1843,14 @@ public sealed class MySqlService : IConfigService
 
     private string? ReadStoredCredential(InstalledService service) =>
         ProtectedSecretStore.TryRead(GetCredentialPath(service));
+
+    /// <summary>
+    /// 读取安装时加密保存的 root 密码，供服务页“查看 root 密码”使用。
+    /// 没有保存过、凭据文件被删除或当前 Windows 用户无法解密时返回 null；
+    /// 这是一个只读操作，不会启动服务，也不会修改任何文件。
+    /// </summary>
+    public string? TryGetStoredRootPassword(InstalledService service) =>
+        ReadStoredCredential(service);
 
     private void StoreCredential(InstalledService service, string password)
     {

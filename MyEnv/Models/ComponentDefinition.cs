@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using MyEnv.Core;
 
 namespace MyEnv.Models;
 
@@ -62,11 +63,12 @@ public sealed class DownloadSource
     };
 
     /// <summary>有官方图标时显示图片，没有时回退到字体图标。</summary>
+    // 图标文件可能暂时缺失（例如从仓库直接调试运行），此时自动退回字体图标。
     public Visibility IconImageVisibility =>
-        string.IsNullOrWhiteSpace(IconSource) ? Visibility.Collapsed : Visibility.Visible;
+        ComponentIcon.HasAsset(IconSource) ? Visibility.Visible : Visibility.Collapsed;
 
     public Visibility IconGlyphVisibility =>
-        string.IsNullOrWhiteSpace(IconSource) ? Visibility.Visible : Visibility.Collapsed;
+        ComponentIcon.HasAsset(IconSource) ? Visibility.Collapsed : Visibility.Visible;
 }
 
 /// <summary>
@@ -87,7 +89,14 @@ public sealed class ComponentDefinition
 
     public string Description { get; init; } = string.Empty;
 
+    /// <summary>Segoe Fluent Icons 字形，作为图标文件缺失时的兜底。</summary>
     public string Glyph { get; init; } = string.Empty;
+
+    /// <summary>
+    /// 组件图标在 Assets 目录中的相对路径，例如 “Assets/nginx.ico”。
+    /// 图标来自各软件官网的 favicon，随程序打包，不在运行时访问网络。
+    /// </summary>
+    public string IconSource { get; init; } = string.Empty;
 
     public bool IsAvailable { get; init; } = true;
 

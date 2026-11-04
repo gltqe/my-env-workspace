@@ -26,10 +26,16 @@ public sealed class MySqlSetupDraftFile
 }
 
 /// <summary>草稿读取结果；密码已经解密，只在内存中使用。</summary>
+/// <param name="Exists">
+/// 该版本是否已经有保存的设置。用来区分“从未设置过”和“保存了默认值”，
+/// 安装时只有前者才需要弹出设置对话框。
+/// </param>
 public sealed record MySqlSetupDraftSnapshot(
+    bool Exists,
     int? Port,
     MySqlRootAccessScope RootAccessScope,
-    string RootPassword)
+    string RootPassword,
+    DateTimeOffset? UpdatedAt = null)
 {
     public bool HasPassword => !string.IsNullOrEmpty(RootPassword);
 }

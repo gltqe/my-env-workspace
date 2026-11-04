@@ -25,11 +25,18 @@
                         Height="36"
                         Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                         CornerRadius="8">
-                        <FontIcon
-                            x:Name="ServiceIcon"
-                            FontSize="17"
-                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                            Glyph="&#xE774;" />
+                        <Grid>
+                            <Image
+                                x:Name="ServiceIconImage"
+                                Width="24"
+                                Height="24"
+                                Visibility="Collapsed" />
+                            <FontIcon
+                                x:Name="ServiceIcon"
+                                FontSize="17"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                Glyph="&#xE774;" />
+                        </Grid>
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="2">
@@ -344,6 +351,13 @@
                                     Content="修改进程名"
                                     Style="{StaticResource CardButtonStyle}"
                                     ToolTipService.ToolTip="重命名 nginx.exe，便于在任务管理器中区分多个实例" />
+                                <Button
+                                    x:Name="ViewRootPasswordButton"
+                                    Click="ViewRootPasswordButton_Click"
+                                    Content="查看 root 密码"
+                                    Style="{StaticResource CardButtonStyle}"
+                                    ToolTipService.ToolTip="显示安装时加密保存的 MySQL root 密码，可一键复制"
+                                    Visibility="Collapsed" />
                                 <Button
                                     x:Name="ChangeRootPasswordButton"
                                     Click="ChangeRootPasswordButton_Click"

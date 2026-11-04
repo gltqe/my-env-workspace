@@ -47,6 +47,13 @@ public sealed partial class LanguagePage : Page, IComponentPage
         {
             LanguageNameText.Text = _definition.DisplayName;
             LanguageDescriptionText.Text = _definition.Description;
+            LanguageIcon.Glyph = _definition.Glyph;
+
+            // 优先显示组件官网 favicon；没有图标文件时保留字体图标。
+            var iconImage = ComponentIcon.CreateImageSource(_definition.IconSource);
+            LanguageIconImage.Source = iconImage;
+            LanguageIconImage.Visibility = iconImage is null ? Visibility.Collapsed : Visibility.Visible;
+            LanguageIcon.Visibility = iconImage is null ? Visibility.Visible : Visibility.Collapsed;
         }
 
         LoadVersions();

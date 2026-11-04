@@ -1,4 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.UI.Xaml;
+using MyEnv.Core;
 using MyEnv.Models;
 
 namespace MyEnv.ViewModels;
@@ -18,6 +20,15 @@ public sealed partial class ServiceVersionItem : ObservableObject
     public string DisplayName => ComponentCatalog.Find(Model.ServiceId)?.DisplayName ?? Model.ServiceId;
 
     public string Glyph => ComponentCatalog.Find(Model.ServiceId)?.Glyph ?? "\uE9F9";
+
+    public string IconSource => ComponentCatalog.Find(Model.ServiceId)?.IconSource ?? string.Empty;
+
+    /// <summary>有官方图标时显示图片，否则退回字体图标。</summary>
+    public Visibility IconImageVisibility =>
+        ComponentIcon.HasAsset(IconSource) ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility IconGlyphVisibility =>
+        ComponentIcon.HasAsset(IconSource) ? Visibility.Collapsed : Visibility.Visible;
 
     public string InstallPath => Model.InstallPath;
 

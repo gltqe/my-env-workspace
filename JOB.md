@@ -50,7 +50,8 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Modules/ILanguageModule`、`LanguageModuleRegistry` | 语言模块抽象与注册表：Java 安装、卸载、环境激活 |
 | `Modules/MySql/IMySqlVersionPolicy` | MySQL 版本策略：5.7 / 8.x / 9.x 的配置、认证插件与校验命令差异 |
 | `Services/MySqlService` | MySQL 安装初始化、普通进程启停、端口/配置、root 密码与连接范围、DPAPI 凭据、日志 |
-| `Services/MySqlSetupDraftStore`、`Models/MySqlSetupDraft` | MySQL 初始化设置按版本持久化（端口、连接范围、DPAPI 密码） |
+| `Services/MySqlSetupDraftStore`、`Models/MySqlSetupDraft` | MySQL 初始化设置按版本持久化（端口、连接范围、DPAPI 密码、保存时间） |
+| `Core/ComponentIcon` | 组件图标统一入口：优先使用 Assets 下的官网 favicon，文件缺失时回退到字体图标 |
 | `Services/ConfigEditing/IConfigService` | 配置编辑窗口的服务抽象：Nginx 多文件重载、MySQL 单文件重启 |
 | `Services/PortService` | 端口可用性检查（Bind + 系统监听表双重判断） |
 | `Core/SystemEnvironment` | HKCU / HKLM 环境变量读写、`WM_SETTINGCHANGE` 广播、提权子进程命令（设置 / 清除系统 `JAVA_HOME`） |
@@ -62,6 +63,31 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Dialogs/*` | 独立配置编辑窗口（多文件、格式化、保存并重载）、本地导入确认、日志查看器、MySQL 默认密码确认 |
 | `ViewModels/*` | 版本列表项、安装进度、配置文件列表项、菜单设置项 |
 | `MainWindow` | 导航、标题栏、托盘、快捷键、关闭行为、主题协调 |
+
+## 最新变更（2026-10-28 第十九轮：MySQL 路径拼接修复、设置可见性与 root 密码查看、组件图标接入）
+
+- MySQL 迁移到 ASCII 目录后仍报 `Fatal error in defaults handling. Program aborted!` 的根因：`EnsureRuntimeRoot` 返回的是 `NormalizeDirectory` 处理过的路径（**没有结尾分隔符**），`BuildRuntimeArguments` 直接拼 `my.ini` / `data`，实际得到 `.../services/mysql/9.7.4my.ini`、`.../9.7.4data` 这种不存在的路径；`--log-error` 同样受影响。新增 `ToMySqlDirectory`（统一正斜杠并保证结尾 `/`），`--defaults-file`、`--basedir`、`--datadir`、`--log-error` 全部改走它。中文路径本身仍由前置检查拦截，与本错误无关。
+- MySQL 设置“再次打开看不到内容”：
+  - 版本行“设置”按钮打开对话框时，端口原样显示草稿里保存的值，不再因为端口暂时被占用就静默替换成“建议端口”；被占用时只在对话框内用警示色说明，真正安装时再确认。
+  - 对话框顶部新增“已载入设置：端口 · 连接范围 · 密码状态（保存时间）”，版本行摘要改为“已保存：…”，一眼可确认设置还在。
+  - `MySqlSetupDraftSnapshot` 增加 `UpdatedAt`，用于显示保存时间。
+- 服务页新增“查看 root 密码”（仅 MySQL）：从安装目录的 DPAPI 凭据读取并以只读文本框展示，支持一键复制；未保存时说明常见原因并引导使用“修改 root 密码”。安装设置对话框的密码提示同步改为“安装后可在服务页查看”。
+- 组件图标接入：`ComponentDefinition.IconSource` 指定 Assets 下的官网 favicon；`Core/ComponentIcon` 负责存在性检查与图片 / 字形回退。二级菜单使用 `ImageIcon`，设置页菜单、概览运行服务卡、服务页与语言页标题都会优先显示组件图标；下载源图标也使用同一套 favicon。已通过本机代理下载 Nginx / MySQL / Redis / Python 的官方 ICO 与 Rust 官方触控图标 PNG（Rust 官网 `/favicon.ico` 已 404，改用 `/static/images/apple-touch-icon.png`），原始素材同步保存到 `素材/`。Java 沿用已有 OpenJDK 图标；文件缺失时自动回退到字体图标，不影响使用。
+- 验证：`dotnet build MyEnv/MyEnv.csproj -c Debug -p:Platform=x64` 与 `build.bat` 单文件发布均 0 错误，`build\MyEnv.exe` 约 97.5 MB，图标已打进 Assets。MySQL 迁移后安装成功与否、设置对话框恢复效果、查看密码流程仍需人工确认。
+
+## 最新变更（2026-10-28 第十八轮：安装页单卡片重构、MySQL 版本行内设置与 my.ini 编码修复）
+
+- 安装页改为单卡片紧凑布局：卡片第一行是“下载安装 / 本地导入”单选，右侧同行放下载源下拉框（`SourceComboBox`，条目 = 图标 + 名称 + 来源站点）；下面依次是来源说明与官网链接、本地导入面板、`可用版本` 列表。删除了原来的 `SourceList` 双列来源卡片和 `MySqlVersionHint` 长提示，来源与版本的因果关系一眼可见。
+- MySQL 初始化设置从“每次点击安装必弹窗”改为“版本行内预配置”：
+  - 每个 MySQL 版本行显示该版本自己的设置摘要（端口 / 连接范围 / 密码状态），右侧新增“设置”按钮，打开 `MySqlInstallSettingsDialog` 的“保存设置”模式，只保存草稿、不开始安装。
+  - 点击“安装”时先读该版本草稿：已保存且端口可用 → 直接使用，不再弹窗；从未保存过、或保存的端口已被其他程序 / 版本占用时才弹出设置对话框，并在对话框中用警示色说明端口被占用、已预选新端口。
+  - `InstallVersionItem.CanEditMySqlSettings` 保证已安装、安装中、暂停中的版本不能改设置，避免与任务创建时捕获的选项不一致。
+  - 密码留空仍会生成 16 位随机密码并弹窗确认复制；生成的密码写回该版本草稿。
+- 端口预选修正：`ServiceManager` 新增 `GetReservedPorts()`，`SuggestMySqlPortAsync` 把“已预留但未写入安装记录”的端口一并排除，两个版本同时安装不会拿到同一个端口。
+- MySQL 安装报 `Fatal error in defaults handling. Program aborted!` 的根因是 `my.ini` 带 UTF-8 BOM（MySQL 报 `Found option without preceding group in config file ... at line 1`）。新增 `MySqlService.ReadConfigContentAsync`：识别 UTF-8 BOM / UTF-16 LE / UTF-16 BE，去掉 BOM 后按 UTF-8 无 BOM 重写；启动、改端口、保存配置、补齐端口四条读取路径全部走它，用户手动改坏的文件在下次启动时会被自动修正。
+- 8.x / 9.x 在 `--initialize-insecure` 之前先执行 `--validate-config`，配置不合法直接取消安装并清理本次生成的目录，不再留下半初始化的 `data`；配置校验失败与初始化失败的错误文案都补充了“另存为 UTF-8 无 BOM”的排查提示。
+- 设置对话框保持 WinUI `ContentDialog` 居中弹窗：ContentDialog 由窗口内 Popup 承载，没有独立 HWND，本身不支持拖动；需要可拖动应改用独立 `Window`（与配置编辑器一致），本轮按用户确认保持居中弹窗。
+- 验证：`dotnet build MyEnv/MyEnv.csproj -c Debug -p:Platform=x64` 0 错误（仅既有 MSB3774 / MVVMTK0045 警告）。单卡片布局、行内设置保存 / 跳过弹窗 / 端口冲突弹窗、BOM 文件自动修复仍需在正常桌面人工确认。
 
 ## 最新变更（2026-10-26 第十七轮：移除虚拟盘符、路径选择与每版本安装设置）
 
@@ -298,6 +324,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - MySQL 端口与启动诊断（第十五轮）：端口替换 / 读取改为逐行解析并按 MySQL“后者生效”语义取值，修复 CRLF 配置下改端口不生效；启动时增量监控错误日志，按实际端口、致命错误、进程退出、20 秒无进展快速失败，并从日志带回真实原因。
 - MySQL 按版本初始化设置（第十六轮）：端口、连接范围、root 密码按版本保存到 `config/mysql-setup-drafts.json`，切换页面 / 重启应用后恢复；端口与密码均可留空，留空时自动分配端口或生成 16 位随机密码并要求确认复制。
 - MySQL 路径与每版本设置（第十七轮）：移除虚拟盘符；默认安装目录包含中文时提供“更换目录 / 迁移 MyEnvHome / 仍然继续”三种选择；支持数据根目录外的自定义安装目录（带卸载安全标记）；初始化设置改为每次安装按版本弹窗，任务捕获设置后修改其他版本不会影响本次安装。
+- 安装页与 MySQL 设置体验（第十八轮）：安装来源与可用版本合并为一张卡片，来源收进单行下拉框；MySQL 版本行显示按版本保存的端口 / 范围 / 密码摘要，行内“设置”可预配置，安装时直接复用已保存设置、只在首次或端口冲突时弹窗；`my.ini` 读取自动去 BOM / 转 UTF-8 无 BOM，8.x / 9.x 初始化前先 `--validate-config`。
 - 版本校验与展示（第十六轮）：下载 / 解压 / 本地导入后核对程序文件版本；MySQL 初始化后用 `SELECT VERSION()` 复核服务器版本并写入 `MySqlActualVersion`；服务页显示程序文件版本、初始化服务器版本和带 `-P` 的完整连接命令。
 - 模块化（第十六轮）：服务 / 语言改为 `IServiceModule` / `ILanguageModule` 注册表分发；MySQL 5.7 / 8.x / 9.x 差异收敛到 `IMySqlVersionPolicy` 策略。
 - 默认菜单（第十五轮）：首次运行的设置默认勾选所有 `IsAvailable` 组件（Nginx、MySQL、Java），已保存的菜单选择保持不变。
@@ -378,6 +405,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 第十五轮需人工确认：删除 / 重命名 `settings.json` 后首次启动，服务菜单与设置页是否正确默认勾选 Nginx、MySQL、Java；已有配置文件升级后应保持原菜单不变。MySQL 端口不一致、`skip-networking`、致命错误等失败分支中，最终构建只复测了 `skip-networking` 对应提示的中间版本，其他分支建议在真实故障时观察。
 - 第十六轮需人工确认：MySQL 设置切换版本 / 离开页面 / 关闭应用后能否原样恢复；留空密码时的生成密码弹窗、复制与取消流程；端口留空自动分配、端口冲突取消安装；下载或本地导入版本不符时是否正确取消；服务页“程序文件版本”“初始化服务器版本”和连接命令；模块化重构后 Nginx / MySQL / Java 的安装、启停、卸载回归。
 - 第十七轮需人工确认：中文数据根目录下点击 MySQL 安装是否出现路径对话框，三种选择是否都按预期执行（尤其“迁移整个 MyEnvHome”成功 / 因服务运行被拒绝、迁移后继续安装）；自定义安装目录安装后的启动 / 卸载删除；每次安装弹出的按版本设置对话框、切换版本后草稿恢复；暂停中的版本安装按钮不可点击。
+- 第十八轮需人工确认：单卡片安装页在窄窗口 / 高 DPI 下来源下拉框与版本行是否对齐；MySQL 行内“设置”保存后摘要是否立即更新、已安装 / 下载中 / 暂停中是否正确禁用；已保存设置时点击安装是否不再弹窗、端口被占用时是否弹出带警示的对话框；带 BOM 的 `my.ini` 能否在启动时被自动修正并成功启动。
 
 ## 待办事项
 
@@ -448,6 +476,11 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - MySQL 初始化设置采用“单文件 + 按版本记录”的草稿，而不是每个版本一个文件：目前只有端口、连接范围、密码三项，单文件便于一次原子写入；密码只存 DPAPI 加密后的 Base64，解密失败按无密码处理，绝不退回明文。第十七轮起不再记录全局“上次选择的版本”，每次安装直接读取被点击版本的草稿。
 - MySQL 初始化设置改为“每次安装弹窗 + 每版本草稿”，而不是安装页常驻共享表单：共享表单在同时下载多个版本时容易把 A 版本的输入带到 B 版本。现在点击安装按钮即按版本读取草稿并弹窗，确认后的选项被安装任务捕获，之后再改其他版本不会影响已开始的任务。已有 data 的导入只确认端口，密码 / 范围原样保留在草稿中。
 - MySQL 初始化设置全部可选：端口留空交给端口分配器；密码留空时生成 16 位加密随机密码并强制弹窗确认（先复制到剪贴板），而不是使用空密码或固定默认密码。空密码会让数据库毫无保护，固定默认密码则等于公开凭据；确认密码不一致时拒绝安装，避免用户以为设置成功却记错密码。
+- 安装页采用“单卡片 + 行内来源下拉框”，而不是“来源列表卡片 + 版本卡片”两张：来源只是版本的筛选条件，拆成两张卡会出现两个标题、同一信息重复出现，用户还要在视觉上自己建立“当前来源决定哪些版本可装”的联系。下拉框平时只占一行，图标与来源站点仍保留在条目里。
+- MySQL 设置入口放在版本行内、安装时优先复用已保存设置：这样“哪些版本装过、用什么端口、密码有没有保存”直接可见，不需要每次安装都重填一遍。只有从未配置或保存的端口被占用时才弹窗，避免把确认变成机械点击；任务创建时捕获选项，之后修改其他版本不会影响已开始的任务。
+- MySQL 初始化设置弹窗保持 `ContentDialog` 居中显示，不改成可拖动窗口：ContentDialog 没有独立 HWND，居中与模态是 WinUI 的设计；设置项只有端口、密码、范围三项，不需要边看主界面边填。需要可拖动的长文本编辑才使用独立 `Window`（配置编辑器、日志查看器）。
+- 配置文件的编码在读取时统一归一化，而不是只在生成时保证：菜单配置由程序生成（UTF-8 无 BOM），但用户可能用记事本 / VS Code 另存成带 BOM 或 UTF-16，MySQL 会直接拒绝启动。读取入口统一去 BOM 并重写为 UTF-8 无 BOM，既修复历史文件，也保证后续写入始终合法。
+- 配置校验提前到初始化之前：`--validate-config` 对不存在的 data 也能执行，先校验可以避免初始化到一半失败、留下需要清理的 `data`；不支持该命令的 5.7 跳过，交给初始化自身报错。
 - 版本正确性采用“文件版本 + 服务器版本”双校验：下载 / 解压 / 本地导入后读取程序文件版本，与请求版本不一致立即取消；MySQL 初始化设置密码后执行 `SELECT VERSION()`，与安装记录不一致时清理本次生成的 `data`。只信安装记录或只信压缩包名都不足以避免“记录 9.7.4、实际 8.4.13”。
 - 模块与策略的边界：`ServiceManager` / `LanguageManager` 只负责跨组件通用流程（下载、端口、版本核对、任务进度），组件差异放进 `IServiceModule` / `ILanguageModule`；MySQL 各主版本的配置、认证插件与校验差异放进 `IMySqlVersionPolicy`。按组件 Id 注册，避免在通用编排里堆 `if (component == ...)`。
 - MySQL 本地版本检测读取 PE 版本资源，而不是执行 `mysqld --version`：中文路径下 MySQL 会截断非 ASCII 的 argv[0]，`--version` 可能丢失并退化成启动服务器；读文件资源既无进程副作用，也不依赖任何路径改写。Nginx `exe` 没有版本资源，仍执行 `nginx -v`。
@@ -515,11 +548,14 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - `x:Bind` 把 `string` 直接绑到 `Image.Source` 时，空字符串不会得到 null，而是走 `XamlBindingHelper.ConvertValue` 并抛 `ArgumentException: The value cannot be converted to type ImageSource`；绑定发生在 `MeasureOverride` 中，会直接终止应用。即使 `Image` 的 `Visibility` 是 `Collapsed`，绑定仍会执行。必须用转换器返回 `null` / `ImageSource`，且 SVG 要用 `SvgImageSource`，不能交给 `BitmapImage`。
 - 系统 `JAVA_HOME` 的备份也会“过期”：如果备份值指向的 JDK 先被卸载，之后卸载当前版本再恢复这个备份，就会把系统变量指向已删除的目录。卸载任意版本时先清掉指向该版本的备份和 `MachineJavaHomeManagedPath`，再决定是否恢复。
 - MySQL 下载地址不能凭规律猜：`https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.13-winx64.zip` 实测 404，8.4.13 的 GA 包在 `https://cdn.mysql.com//Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip`。新增版本时必须实际请求确认，尤其 archives 与 Downloads 的路径规则不同。
-- MySQL 8.4 / 9.7 读取非 ASCII 的 basedir / datadir 会启动失败，目录联接（junction）也会因为 MySQL 解析 reparse point 而失败。可行方案是临时 DOS 盘符映射，让 mysqld 看到纯 ASCII 的 `X:\`。客户端工具不受此限制，实测从中文路径运行 `mysql.exe` / `mysqladmin.exe` 正常。
-- 只把 `--basedir` / `--datadir` 换成虚拟盘还不够：如果 `ProcessStartInfo.FileName` 仍是中文安装目录下的 `mysqld.exe`，MySQL 解析命令行时会在非 ASCII 的 argv[0] 处截断，后面的参数全部丢失。现象是 `basedir` 退回 `E:\`、`datadir` 变成 `E:\data`，安装失败并在盘符根目录创建 `data`。必须让 exe 本身也从虚拟盘启动（`X:\bin\mysqld.exe`），初始化、`--validate-config`、正式启动三条路径都要统一。
+- MySQL 8.4 / 9.7 读取非 ASCII 的 basedir / datadir 会启动失败，目录联接（junction）也会因为 MySQL 解析 reparse point 而失败。曾经的临时 DOS 盘符映射方案已在第十七轮彻底移除（用户不接受盘符出现在资源管理器 / 任务管理器），现在改为安装前提示更换目录或迁移 MyEnvHome；不要再实现任何盘符映射。
+- 历史上曾只把 `--basedir` / `--datadir` 换成虚拟盘，这还不够：如果 `ProcessStartInfo.FileName` 仍是中文安装目录下的 `mysqld.exe`，MySQL 解析命令行时会在非 ASCII 的 argv[0] 处截断，后面的参数全部丢失。现象是 `basedir` 退回 `E:\`、`datadir` 变成 `E:\data`，安装失败并在盘符根目录创建 `data`。（盘符方案已移除；现在直接使用真实安装目录，并在路径不受支持时提前提示。）
 - 排查 MySQL 启动日志时，`[MY-010116] ... (mysqld x.y.z) starting` 前面打印的是 argv[0]；如果它在中文字符处被截断（例如 `E:\space_project\`），基本可以判定是从中文 exe 路径启动导致命令行丢失，而不是配置文件或路径编码问题。
 - `QueryDosDevice` 返回的是 `\??\E:\...`（不是普通 Win32 路径），必须去掉 `\??\` / `\\?\` 前缀再比较；用 `DefineDosDevice` 删除映射时目标参数必须传 NULL（C# 传 `null`），传空字符串会返回失败并留下映射。
 - 生成的 `my.ini` 不能带 BOM，也不要写中文注释：5.7 按 ANSI 读取配置，8.x 对 BOM 兼容性也不一致。统一 ASCII + UTF-8 无 BOM + CRLF，路径由命令行参数传入，不写死在配置里。
+- `Fatal error in defaults handling. Program aborted!` 不是路径或权限问题，而是配置首行有 BOM 时 MySQL 把 BOM 当成“不属于任何组的选项”，先报 `Found option without preceding group in config file ... at line 1` 再退出。只保证“生成时无 BOM”不够，用户用记事本另存、或用其他工具把配置改成 UTF-16，同样会触发；必须在每次读取配置时检测并归一化编码。
+- 同一个 `Fatal error in defaults handling` 还有第二种成因：路径工具函数 `AppPaths.NormalizeDirectory` 会去掉结尾分隔符，而 mysqld 的参数是“目录字符串 + 文件名”手工拼接的。直接拼会得到 `.../9.7.4my.ini`、`.../9.7.4data`，MySQL 报 `Failed to open required defaults file` 后同样以这句退出。凡是传给外部程序的目录参数，都必须先保证结尾分隔符（本轮 `ToMySqlDirectory`），不要依赖调用方路径“碰巧”带斜杠。
+- 端口建议只看“已写入安装记录的端口”会漏掉正在下载 / 已暂停的版本：它们的端口还没进安装记录（或暂停后没有系统监听），看起来是空闲的。必须同时排除 `ServiceManager` 的预留端口和任务创建时捕获的端口，否则两个 MySQL 版本并发安装会抢同一个端口。
 - 多版本 MySQL 同时运行时，X Plugin 默认监听 33060，会互相冲突；8.x 生成的配置写 `mysqlx=0` 关闭，只有主端口由端口分配器管理。
 - 初始化前不能只判断 `data` 目录是否存在：安装流程会先创建空 data，再执行 `--initialize-insecure`；必须判断 `data\mysql` 系统库是否生成，否则会把“空目录”误认为已有实例。
 - MySQL 客户端参数顺序有硬性要求：`--no-defaults` 必须是第一个参数，否则会读取系统级配置；`mysqladmin` 的 `shutdown` 必须是最后一个参数。密码不要放命令行，使用 `MYSQL_PWD`；空密码则显式 `--password=`，避免客户端弹出交互提示。

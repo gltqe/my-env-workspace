@@ -24,6 +24,13 @@
                 FontSize="12"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 TextWrapping="Wrap" />
+            <!-- 该版本已经保存过设置时，明确告诉用户“已载入什么”，避免以为设置丢了。 -->
+            <TextBlock
+                x:Name="SavedHintText"
+                FontSize="12"
+                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
         </StackPanel>
 
         <StackPanel Spacing="6">
@@ -40,6 +47,13 @@
                 FontSize="12"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 TextWrapping="Wrap" />
+            <!-- 已有保存设置但端口被占用时，明确告诉用户为什么又弹出了这个对话框。 -->
+            <TextBlock
+                x:Name="PortWarningText"
+                FontSize="12"
+                Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
         </StackPanel>
 
         <StackPanel
@@ -56,7 +70,7 @@
             <TextBlock
                 FontSize="12"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="留空时会在安装前生成 16 位随机密码并弹窗显示；密码会加密保存在 data 目录内，忘记后只能重新初始化数据目录。"
+                Text="留空时会在安装前生成 16 位随机密码并弹窗显示；密码使用 Windows DPAPI 加密保存在安装目录内，安装后可在服务页点击“查看 root 密码”。密码从未保存过时，忘记后只能重新初始化数据目录。"
                 TextWrapping="Wrap" />
         </StackPanel>
 

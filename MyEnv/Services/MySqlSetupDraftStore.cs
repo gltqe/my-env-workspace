@@ -22,7 +22,7 @@ public sealed class MySqlSetupDraftStore
     private string FilePath =>
         Path.Combine(_repository.ConfigDirectory, AppConstants.MySqlSetupDraftsFileName);
 
-    /// <summary>读取指定版本的草稿；没有草稿时返回默认值（无端口、仅本机、无密码）。</summary>
+    /// <summary>读取指定版本的草稿；没有草稿时返回默认值（无端口、仅本机、无密码、Exists=false）。</summary>
     public MySqlSetupDraftSnapshot Load(string version)
     {
         lock (_gate)
@@ -32,6 +32,7 @@ public sealed class MySqlSetupDraftStore
             if (draft is null)
             {
                 return new MySqlSetupDraftSnapshot(
+                    false,
                     null,
                     MySqlRootAccessScope.LocalOnly,
                     string.Empty);
@@ -44,7 +45,12 @@ public sealed class MySqlSetupDraftStore
                 ? MySqlRootAccessScope.AnyHost
                 : MySqlRootAccessScope.LocalOnly;
 
-            return new MySqlSetupDraftSnapshot(draft.Port, scope, password);
+            return new MySqlSetupDraftSnapshot(
+                true,
+                draft.Port,
+                scope,
+                password,
+                draft.UpdatedAt);
         }
     }
 

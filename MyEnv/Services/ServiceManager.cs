@@ -100,6 +100,19 @@ public sealed class ServiceManager
         _modules.Find(service)?.ChangePortAsync(service, newPort)
         ?? Task.FromResult(OperationResult.Fail("该服务暂未支持修改端口。"));
 
+    /// <summary>
+    /// 当前已被安装任务预留、但还没写进安装记录的端口。
+    /// 安装页计算“建议端口”时要把这些端口一并排除，否则正在下载的版本会与
+    /// 已预留的端口冲突。
+    /// </summary>
+    public IReadOnlyCollection<int> GetReservedPorts()
+    {
+        lock (_reservedPorts)
+        {
+            return _reservedPorts.ToList();
+        }
+    }
+
     // ------------------------------------------------------------ 安装
 
     /// <summary>

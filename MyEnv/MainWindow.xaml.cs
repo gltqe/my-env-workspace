@@ -230,7 +230,8 @@ public sealed partial class MainWindow : Window
             group.MenuItems.Add(new NavigationViewItem
             {
                 Content = definition.DisplayName,
-                Icon = new FontIcon { Glyph = definition.Glyph },
+                // 优先使用组件官网的 favicon；图标文件缺失时自动退回字体图标。
+                Icon = ComponentIcon.CreateNavigationIcon(definition),
                 Tag = new ComponentPageParameter(definition.Id)
             });
         }

@@ -346,9 +346,17 @@
                                                 VerticalAlignment="Center"
                                                 Spacing="2">
                                                 <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <!-- 组件官网 favicon；文件缺失时退回字体图标。 -->
+                                                    <Image
+                                                        Width="16"
+                                                        Height="16"
+                                                        VerticalAlignment="Center"
+                                                        Source="{x:Bind IconSource, Converter={StaticResource AssetPathToImage}}"
+                                                        Visibility="{x:Bind IconImageVisibility}" />
                                                     <FontIcon
                                                         FontSize="14"
-                                                        Glyph="{x:Bind Glyph}" />
+                                                        Glyph="{x:Bind Glyph}"
+                                                        Visibility="{x:Bind IconGlyphVisibility}" />
                                                     <TextBlock
                                                         FontWeight="SemiBold"
                                                         Text="{x:Bind DisplayName}" />
@@ -426,9 +434,17 @@
                                                 VerticalAlignment="Center"
                                                 Spacing="2">
                                                 <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <!-- 组件官网 favicon；文件缺失时退回字体图标。 -->
+                                                    <Image
+                                                        Width="16"
+                                                        Height="16"
+                                                        VerticalAlignment="Center"
+                                                        Source="{x:Bind IconSource, Converter={StaticResource AssetPathToImage}}"
+                                                        Visibility="{x:Bind IconImageVisibility}" />
                                                     <FontIcon
                                                         FontSize="14"
-                                                        Glyph="{x:Bind Glyph}" />
+                                                        Glyph="{x:Bind Glyph}"
+                                                        Visibility="{x:Bind IconGlyphVisibility}" />
                                                     <TextBlock
                                                         FontWeight="SemiBold"
                                                         Text="{x:Bind DisplayName}" />

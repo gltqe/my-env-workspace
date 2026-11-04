@@ -217,10 +217,18 @@
                                         VerticalAlignment="Center"
                                         Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                         CornerRadius="8">
-                                        <FontIcon
-                                            FontSize="18"
-                                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                            Glyph="{x:Bind Glyph}" />
+                                        <Grid>
+                                            <Image
+                                                Width="24"
+                                                Height="24"
+                                                Source="{x:Bind IconSource, Converter={StaticResource AssetPathToImage}}"
+                                                Visibility="{x:Bind IconImageVisibility}" />
+                                            <FontIcon
+                                                FontSize="18"
+                                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                                Glyph="{x:Bind Glyph}"
+                                                Visibility="{x:Bind IconGlyphVisibility}" />
+                                        </Grid>
                                     </Border>
 
                                     <StackPanel

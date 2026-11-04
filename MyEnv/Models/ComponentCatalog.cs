@@ -27,6 +27,7 @@ public static class ComponentCatalog
         DisplayName = "Nginx",
         Description = "高性能 HTTP 服务器与反向代理",
         Glyph = "\uE774",
+        IconSource = "Assets/nginx.ico",
         IsAvailable = true,
         SuggestedPortStart = 8080,
         ExecutableRelativePath = "nginx.exe",
@@ -42,6 +43,7 @@ public static class ComponentCatalog
                 Provider = "nginx.org",
                 Description = "Nginx 官网发布，稳定可靠，推荐优先使用。",
                 IconGlyph = "\uE774",
+                IconSource = "Assets/nginx.ico",
                 Type = DownloadSourceType.Official,
                 HomePageUrl = "https://nginx.org/en/download.html",
                 IsDefault = true,
@@ -72,6 +74,7 @@ public static class ComponentCatalog
         DisplayName = "MySQL",
         Description = "关系型数据库（手动进程，不注册 Windows 服务）",
         Glyph = "\uE8F1",
+        IconSource = "Assets/mysql.ico",
         IsAvailable = true,
         SuggestedPortStart = 3306,
         ExecutableRelativePath = Path.Combine("bin", "mysqld.exe"),
@@ -90,6 +93,7 @@ public static class ComponentCatalog
                 Provider = "cdn.mysql.com",
                 Description = "MySQL 官方 CDN。8.4.13 与 9.7.4 为 LTS 版本，5.7.44 来自官方归档。",
                 IconGlyph = "\uE8F1",
+                IconSource = "Assets/mysql.ico",
                 Type = DownloadSourceType.Official,
                 HomePageUrl = "https://dev.mysql.com/downloads/mysql/",
                 IsDefault = true,
@@ -126,6 +130,7 @@ public static class ComponentCatalog
         DisplayName = "Redis",
         Description = "高性能内存键值缓存（即将支持）",
         Glyph = "\uE945",
+        IconSource = "Assets/redis.ico",
         IsAvailable = false,
         DownloadPageUrl = "https://redis.io/"
     };
@@ -137,6 +142,7 @@ public static class ComponentCatalog
         DisplayName = "Java",
         Description = "OpenJDK 多版本环境管理",
         Glyph = "\uE943",
+        IconSource = "Assets/openjdk.ico",
         IsAvailable = true,
         ExecutableRelativePath = Path.Combine("bin", "java.exe"),
         DownloadPageUrl = "https://jdk.java.net/archive/",
@@ -229,6 +235,7 @@ public static class ComponentCatalog
         DisplayName = "Python",
         Description = "Python 解释器环境（即将支持）",
         Glyph = "\uE943",
+        IconSource = "Assets/python.ico",
         IsAvailable = false,
         DownloadPageUrl = "https://www.python.org/"
     };
@@ -240,6 +247,9 @@ public static class ComponentCatalog
         DisplayName = "Rust",
         Description = "Rust 工具链环境（即将支持）",
         Glyph = "\uE943",
+        // Rust 官网的 /favicon.ico 已返回 404，官方页面实际引用的是
+        // /static/images/apple-touch-icon.png，因此这里使用 PNG 图标。
+        IconSource = "Assets/rust.png",
         IsAvailable = false,
         DownloadPageUrl = "https://www.rust-lang.org/"
     };

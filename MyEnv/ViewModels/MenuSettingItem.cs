@@ -1,4 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.UI.Xaml;
+using MyEnv.Core;
 using MyEnv.Models;
 
 namespace MyEnv.ViewModels;
@@ -21,6 +23,14 @@ public sealed partial class MenuSettingItem : ObservableObject
     public string Description => Definition.Description;
 
     public string Glyph => Definition.Glyph;
+
+    public string IconSource => Definition.IconSource;
+
+    public Visibility IconImageVisibility =>
+        ComponentIcon.HasAsset(IconSource) ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility IconGlyphVisibility =>
+        ComponentIcon.HasAsset(IconSource) ? Visibility.Collapsed : Visibility.Visible;
 
     public bool IsAvailable => Definition.IsAvailable;
 

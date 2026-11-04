@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
+using Windows.ApplicationModel.DataTransfer;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -58,11 +59,18 @@ public sealed partial class ServicePage : Page, IComponentPage
         {
             ServiceNameText.Text = _definition.DisplayName;
             ServiceIcon.Glyph = _definition.Glyph;
+
+            // 优先显示组件官网 favicon；没有图标文件时保留字体图标。
+            var iconImage = ComponentIcon.CreateImageSource(_definition.IconSource);
+            ServiceIconImage.Source = iconImage;
+            ServiceIconImage.Visibility = iconImage is null ? Visibility.Collapsed : Visibility.Visible;
+            ServiceIcon.Visibility = iconImage is null ? Visibility.Visible : Visibility.Collapsed;
         }
 
         // MySQL 没有“修改进程名”的用法，改为提供 root 密码 / 连接范围设置。
         var isMySql = IsMySql;
         RenameExecutableButton.Visibility = isMySql ? Visibility.Collapsed : Visibility.Visible;
+        ViewRootPasswordButton.Visibility = isMySql ? Visibility.Visible : Visibility.Collapsed;
         ChangeRootPasswordButton.Visibility = isMySql ? Visibility.Visible : Visibility.Collapsed;
         MySqlRootInfoPanel.Visibility = isMySql ? Visibility.Visible : Visibility.Collapsed;
         MySqlServerVersionPanel.Visibility = isMySql ? Visibility.Visible : Visibility.Collapsed;
@@ -361,6 +369,7 @@ public sealed partial class ServicePage : Page, IComponentPage
         // 按钮保持可点击：运行中点击时给出“请先停止服务”的明确提示，
         // 只把按钮置灰会让用户不知道原因。
         RenameExecutableButton.IsEnabled = !_isBusy;
+        ViewRootPasswordButton.IsEnabled = !_isBusy;
         ChangeRootPasswordButton.IsEnabled = !_isBusy;
 
         PortEditorHintText.Text = running
@@ -579,6 +588,102 @@ public sealed partial class ServicePage : Page, IComponentPage
             _isBusy = false;
             UpdateStatusVisuals(_selectedItem?.IsRunning ?? false);
         }
+    }
+
+    /// <summary>
+    /// 查看安装时保存的 MySQL root 密码。
+    /// 密码以 DPAPI 密文保存在安装目录，只有当前 Windows 用户能解密；
+    /// 这里只在内存中显示并允许复制，不会写回明文文件。
+    /// </summary>
+    private async void ViewRootPasswordButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedItem is null)
+        {
+            return;
+        }
+
+        var service = _selectedItem.Model;
+        var password = _host.MySqlService.TryGetStoredRootPassword(service);
+        if (string.IsNullOrEmpty(password))
+        {
+            await ShowMessageAsync(
+                "没有保存 root 密码",
+                $"MySQL {service.Version} 没有可读取的 root 密码。{Environment.NewLine}{Environment.NewLine}"
+                + "常见原因是本地导入时沿用了原实例的密码，或者凭据文件被删除、无法由当前 Windows 用户解密。"
+                + "可以点击“修改 root 密码”设置一个新密码，之后就能在这里查看。");
+            return;
+        }
+
+        // 密码框只读但内容清晰可见，用户也可以手动选中复制。
+        var passwordBox = new TextBox
+        {
+            Text = password,
+            IsReadOnly = true,
+            FontFamily = new FontFamily("Consolas"),
+            TextWrapping = TextWrapping.Wrap
+        };
+
+        var copyButton = new Button
+        {
+            Content = "复制密码",
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+
+        var statusText = new TextBlock
+        {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed
+        };
+
+        copyButton.Click += (_, _) =>
+        {
+            try
+            {
+                var package = new DataPackage();
+                package.SetText(password);
+                Clipboard.SetContent(package);
+                Clipboard.Flush();
+                statusText.Text = "已复制到剪贴板。";
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"复制 MySQL root 密码失败：{ex.Message}");
+                statusText.Text = "复制失败，请手动选中密码后按 Ctrl+C。";
+            }
+
+            statusText.Visibility = Visibility.Visible;
+        };
+
+        var layout = new StackPanel { Spacing = 12 };
+        layout.Children.Add(new TextBlock
+        {
+            Text = $"MySQL {service.Version} · 端口 {service.Port}",
+            FontSize = 12,
+            Opacity = 0.7
+        });
+        layout.Children.Add(passwordBox);
+        layout.Children.Add(copyButton);
+        layout.Children.Add(new TextBlock
+        {
+            Text = "密码使用 Windows DPAPI 加密保存在安装目录内，只有当前 Windows 用户能解密；"
+                   + "这里只在内存中显示，不会在磁盘上新增明文密码。",
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+            Opacity = 0.7
+        });
+        layout.Children.Add(statusText);
+
+        var dialog = new ContentDialog
+        {
+            Title = "root 密码",
+            Content = layout,
+            CloseButtonText = "关闭",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot
+        };
+
+        await dialog.ShowAsync();
     }
 
     /// <summary>
