@@ -144,11 +144,6 @@
                     </Button>
                 </Grid>
 
-                <InfoBar
-                    x:Name="PageInfoBar"
-                    IsClosable="True"
-                    IsOpen="False" />
-
                 <!-- 选中版本的详情 -->
                 <StackPanel x:Name="VersionDetailContent" Spacing="16">
                     <Border Style="{StaticResource CardStyle}">

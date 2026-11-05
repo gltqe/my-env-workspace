@@ -1,0 +1,167 @@
+<Page
+    x:Class="MyEnv.Pages.DownloadPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:MyEnv.ViewModels"
+    Background="Transparent">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="32,24,32,32" Spacing="20">
+            <!-- 页面标题 -->
+            <Grid>
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PageTitleStyle}" Text="下载" />
+                    <TextBlock
+                        Margin="0,4,0,0"
+                        Style="{StaticResource PageSubtitleStyle}"
+                        Text="集中查看所有正在下载、已暂停和失败的任务" />
+                </StackPanel>
+            </Grid>
+
+            <!-- 没有任何任务时的说明 -->
+            <Border
+                x:Name="EmptyStatePanel"
+                Padding="32"
+                Style="{StaticResource CardStyle}"
+                Visibility="Collapsed">
+                <StackPanel
+                    HorizontalAlignment="Center"
+                    Spacing="8">
+                    <FontIcon
+                        FontSize="28"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        Glyph="&#xE896;" />
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        FontWeight="SemiBold"
+                        Text="当前没有下载任务" />
+                    <TextBlock
+                        MaxWidth="460"
+                        HorizontalAlignment="Center"
+                        Style="{StaticResource PageSubtitleStyle}"
+                        Text="在任意组件的安装页开始下载后，任务会显示在这里；切换页面或返回主菜单都不会中断下载。"
+                        TextAlignment="Center" />
+                </StackPanel>
+            </Border>
+
+            <!-- 任务列表：运行中、已暂停和失败的任务都会保留在这里 -->
+            <ItemsControl x:Name="TaskList" ItemsSource="{x:Bind Tasks}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:DownloadTaskItem">
+                        <Border Margin="0,0,0,8" Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border
+                                        Width="40"
+                                        Height="40"
+                                        VerticalAlignment="Center"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                        CornerRadius="8">
+                                        <Grid>
+                                            <Image
+                                                Width="24"
+                                                Height="24"
+                                                Source="{x:Bind IconSource}"
+                                                Visibility="{x:Bind IconImageVisibility}" />
+                                            <FontIcon
+                                                FontSize="18"
+                                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                                Glyph="{x:Bind Glyph}"
+                                                Visibility="{x:Bind IconGlyphVisibility}" />
+                                        </Grid>
+                                    </Border>
+
+                                    <StackPanel
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Spacing="3">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBlock
+                                                FontSize="14"
+                                                FontWeight="SemiBold"
+                                                Text="{x:Bind ComponentName}" />
+                                            <TextBlock
+                                                FontSize="13"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Text="{x:Bind Version}" />
+                                        </StackPanel>
+                                        <TextBlock
+                                            FontSize="12"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{x:Bind SourceText}"
+                                            TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+
+                                    <TextBlock
+                                        Grid.Column="2"
+                                        VerticalAlignment="Center"
+                                        FontSize="12"
+                                        FontWeight="SemiBold"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="{x:Bind StatusText, Mode=OneWay}" />
+                                </Grid>
+
+                                <ProgressBar
+                                    IsIndeterminate="{x:Bind IsProgressIndeterminate, Mode=OneWay}"
+                                    Maximum="100"
+                                    Value="{x:Bind ProgressValue, Mode=OneWay}" />
+
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        FontSize="12"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="{x:Bind StatusMessage, Mode=OneWay}"
+                                        TextTrimming="CharacterEllipsis" />
+                                    <TextBlock
+                                        Grid.Column="1"
+                                        FontSize="12"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="{x:Bind ProgressPercent, Mode=OneWay}" />
+                                </Grid>
+
+                                <TextBlock
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                    Text="{x:Bind DetailText, Mode=OneWay}"
+                                    Visibility="{x:Bind HasDetail, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+
+                                <StackPanel
+                                    HorizontalAlignment="Right"
+                                    Orientation="Horizontal"
+                                    Spacing="8">
+                                    <Button
+                                        Click="PauseResumeButton_Click"
+                                        Content="{x:Bind PauseResumeText, Mode=OneWay}"
+                                        Style="{StaticResource CardButtonStyle}"
+                                        Tag="{x:Bind}"
+                                        Visibility="{x:Bind CanPauseResume, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button
+                                        Click="CancelButton_Click"
+                                        Content="{x:Bind CancelText, Mode=OneWay}"
+                                        Style="{StaticResource CardButtonStyle}"
+                                        Tag="{x:Bind}"
+                                        Visibility="{x:Bind CanCancel, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button
+                                        Click="RetryButton_Click"
+                                        Content="重新下载"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Tag="{x:Bind}"
+                                        Visibility="{x:Bind CanRetry, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

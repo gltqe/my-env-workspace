@@ -23,6 +23,7 @@ namespace MyEnv;
 public sealed partial class MainWindow : Window
 {
     private const string OverviewTag = "overview";
+    private const string DownloadsTag = "downloads";
     private const string SettingsTag = "settings";
 
     private readonly AppHost _host;
@@ -33,6 +34,7 @@ public sealed partial class MainWindow : Window
     private System.Drawing.Icon? _trayDrawingIcon;
     private Stream? _trayIconStream;
     private HotkeySetting? _appliedHotkey;
+    private NavigationViewItem? _downloadsNavItem;
     private uint _showWindowMessage;
     private bool _suppressSelectionChange;
     private bool _isExiting;
@@ -56,6 +58,9 @@ public sealed partial class MainWindow : Window
         ConfigureHotkey();
 
         _host.Repository.SettingsChanged += OnSettingsChanged;
+        _host.Repository.InstalledServicesChanged += OnInstalledComponentsChanged;
+        _host.Repository.InstalledLanguagesChanged += OnInstalledComponentsChanged;
+        _host.InstallJobManager.JobStateChanged += OnInstallJobStateChanged;
         Navigation.SelectionChanged += OnNavigationSelectionChanged;
         ContentFrame.Navigated += OnContentFrameNavigated;
         AppWindow.Closing += OnAppWindowClosing;
@@ -85,6 +90,9 @@ public sealed partial class MainWindow : Window
             NavigateToItem(item);
         }
     }
+
+    /// <summary>切换到下载任务页面。</summary>
+    public void NavigateToDownloads() => SelectTag(DownloadsTag);
 
     /// <summary>切换到设置页。</summary>
     public void NavigateToSettings() => SelectTag(SettingsTag);
@@ -174,6 +182,8 @@ public sealed partial class MainWindow : Window
         Navigation.FooterMenuItems.Clear();
 
         Navigation.MenuItems.Add(CreateNavItem("概览", "\uE80F", OverviewTag));
+        _downloadsNavItem = CreateNavItem("下载", "\uE896", DownloadsTag);
+        Navigation.MenuItems.Add(_downloadsNavItem);
         Navigation.MenuItems.Add(CreateGroupItem(
             "服务",
             "\uE9F9",
@@ -187,6 +197,7 @@ public sealed partial class MainWindow : Window
         Navigation.FooterMenuItems.Add(CreateNavItem("设置", "\uE713", SettingsTag));
 
         _suppressSelectionChange = false;
+        UpdateDownloadBadge();
 
         // 重建菜单会丢失选中项，这里尽量恢复原来的页面；组件被禁用时回到概览。
         if (currentTag is not null && TrySelectTag(currentTag))
@@ -260,6 +271,9 @@ public sealed partial class MainWindow : Window
             case string tag when tag == OverviewTag:
                 NavigateIfNeeded(typeof(OverviewPage), null);
                 break;
+            case string tag when tag == DownloadsTag:
+                NavigateIfNeeded(typeof(DownloadPage), null);
+                break;
             case string tag when tag == SettingsTag:
                 NavigateIfNeeded(typeof(SettingsPage), null);
                 break;
@@ -293,6 +307,7 @@ public sealed partial class MainWindow : Window
         (currentPage, parameter) switch
         {
             (OverviewPage, null) => true,
+            (DownloadPage, null) => true,
             (SettingsPage, null) => true,
             (IComponentPage page, ComponentPageParameter value) =>
                 string.Equals(page.ComponentId, value.ComponentId, StringComparison.OrdinalIgnoreCase),
@@ -305,6 +320,9 @@ public sealed partial class MainWindow : Window
         {
             case var type when type == typeof(OverviewPage):
                 SyncSelection(OverviewTag);
+                break;
+            case var type when type == typeof(DownloadPage):
+                SyncSelection(DownloadsTag);
                 break;
             case var type when type == typeof(SettingsPage):
                 SyncSelection(SettingsTag);
@@ -417,6 +435,7 @@ public sealed partial class MainWindow : Window
     private object? GetCurrentPageTag() => ContentFrame.Content switch
     {
         IComponentPage componentPage => new ComponentPageParameter(componentPage.ComponentId),
+        DownloadPage => DownloadsTag,
         SettingsPage => SettingsTag,
         OverviewPage => OverviewTag,
         _ => null
@@ -430,6 +449,51 @@ public sealed partial class MainWindow : Window
         _themeService.Apply(settings);
         ApplyHotkeyIfChanged(settings.ToggleWindowHotkey);
         BuildMenu();
+    }
+
+    /// <summary>
+    /// 安装、卸载或迁移数据后触发。事件可能来自后台线程，
+    /// 这里切换到 UI 线程，只刷新当前正在显示的页面（概览 / 服务 / 语言）。
+    /// </summary>
+    private void OnInstalledComponentsChanged(object? sender, EventArgs e) =>
+        DispatcherQueue.TryEnqueue(RefreshCurrentPage);
+
+    private async void RefreshCurrentPage()
+    {
+        if (ContentFrame.Content is not IRefreshablePage page)
+        {
+            return;
+        }
+
+        try
+        {
+            await page.RefreshFromExternalChangeAsync();
+        }
+        catch (Exception ex)
+        {
+            // 自动刷新失败不应打断用户操作，记录日志即可，页面下一次轮询会再试。
+            AppLog.Warn($"自动刷新当前页面失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>任务开始、暂停、继续、完成或失败时更新左侧“下载”菜单上的数量徽标。</summary>
+    private void OnInstallJobStateChanged(object? sender, InstallJob job) =>
+        DispatcherQueue.TryEnqueue(UpdateDownloadBadge);
+
+    /// <summary>徽标只统计仍在进行或暂停的任务；失败任务在下载页里单独显示。</summary>
+    private void UpdateDownloadBadge()
+    {
+        if (_downloadsNavItem is null)
+        {
+            return;
+        }
+
+        var activeCount = _host.InstallJobManager.GetAllJobs()
+            .Count(job => job.State is InstallJobState.Running or InstallJobState.Paused);
+
+        _downloadsNavItem.InfoBadge = activeCount > 0
+            ? new InfoBadge { Value = activeCount }
+            : null;
     }
 
     private void UpdateAppName()
@@ -652,6 +716,9 @@ public sealed partial class MainWindow : Window
         ConfigEditorWindow.CloseAll();
 
         _host.Repository.SettingsChanged -= OnSettingsChanged;
+        _host.Repository.InstalledServicesChanged -= OnInstalledComponentsChanged;
+        _host.Repository.InstalledLanguagesChanged -= OnInstalledComponentsChanged;
+        _host.InstallJobManager.JobStateChanged -= OnInstallJobStateChanged;
         Navigation.SelectionChanged -= OnNavigationSelectionChanged;
         ContentFrame.Navigated -= OnContentFrameNavigated;
         AppWindow.Closing -= OnAppWindowClosing;

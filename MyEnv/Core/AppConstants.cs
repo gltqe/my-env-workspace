@@ -193,6 +193,9 @@ public static class AppConstants
 
     // 浮动提示
     public const int ToastDurationMilliseconds = 3200;
+    // 警告和错误需要更长的阅读时间，但都必须在阅读后自动消失，不留下常驻横幅。
+    public const int ToastWarningDurationMilliseconds = 5000;
+    public const int ToastErrorDurationMilliseconds = 6500;
     public const int ToastFadeMilliseconds = 200;
     public const int ToastMaxVisible = 3;
 
@@ -206,6 +209,9 @@ public static class AppConstants
     // 数据刷新
     public const int OverviewRefreshIntervalMilliseconds = 5000;
     public const int ServicePageRefreshIntervalMilliseconds = 5000;
+
+    // 概览页“正在下载”卡片最多展示的任务数量；更多任务引导用户去“下载”页面查看。
+    public const int OverviewDownloadItemLimit = 3;
 
     // 图标资源（嵌入到 exe 中，单文件发布时依然可用）
     public const string EmbeddedTrayIconName = "MyEnv.Assets.app.ico";

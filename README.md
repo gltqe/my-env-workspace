@@ -20,7 +20,15 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 
 - 汇总正在运行的服务数、已安装服务版本数、已安装语言版本数、当前生效的 Java 版本。
 - 仅列出正在运行的服务实例，可直接一键停止。
+- 有安装任务在运行或暂停时显示“正在下载”区块：组件、版本、状态与进度（最多 3 条），点“查看全部”进入下载页。
+- 安装任务在后台完成或版本列表发生变化时，概览会自动刷新，不需要切换页面。
 - 可打开服务安装目录，或跳转到对应组件页面。
+
+### 下载中心
+
+- 左侧导航新增一级“下载”菜单（位于概览之后），菜单项上的徽标显示正在运行和已暂停的任务数量，切到其他页面也能看到还有下载在进行。
+- 集中列出所有运行中、已暂停和失败的任务：组件、版本、来源、状态、进度与速度；可直接暂停 / 继续、取消（失败任务显示为“移除”）、失败后重新下载。
+- 完成或取消的任务不会留在下载页；完成的安装在服务 / 语言页显示为“已安装”。
 
 ### 服务管理（Nginx）
 
@@ -44,14 +52,14 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 首次安装会初始化 `data` 目录并写入上述 root 密码；连接范围的含义：
   - **仅本机**：只保留 `root@localhost`，并删除可能存在的 `root@'%'`；
   - **任意主机**：额外创建并授权 `root@'%'`，允许远程连接，请只在明确需要时使用。
-- 安装包或本地目录会先核对程序文件版本，与选择的版本不一致时直接取消安装；首次初始化设置密码后，还会用 `SELECT VERSION()` 核对服务器实际版本，不一致时取消并清理本次生成的 `data`。服务页会显示“程序文件版本”和“初始化服务器版本”，并提供带 `-P <端口>` 的完整连接命令。
+- 安装包或本地目录会先核对程序文件版本，与选择的版本不一致时直接取消安装；首次初始化设置密码后，还会用 `SELECT VERSION()` 核对服务器实际版本，不一致时取消并清理本次生成的 `data`。MySQL 的版本详情只保留运行状态、监听端口、安装来源、安装时间和安装目录，不再显示可执行文件、程序文件版本、初始化服务器版本、连接范围或连接命令。
 - 多个 MySQL 实例同时运行时，请按服务页显示的端口连接：不指定 `-P` 时客户端默认连 3306，可能连到另一个实例，从而查到错误的版本。Navicat 等图形客户端要为每个连接单独检查端口，两个连接都填同一个端口就会都连到同一实例；连接后可执行 `SELECT @@version, @@port, @@datadir;` 核对服务器版本、端口和数据目录。
-- 安装凭据使用 Windows DPAPI（当前用户）加密后保存在安装目录的 `data` 内；安装页草稿另保存一份加密副本到 `config/mysql-setup-drafts.json`，只用于下次打开时回填表单。服务页可以随时“修改 root 密码”，同时调整连接范围；服务停止时会临时启动，修改完成后再恢复停止。服务页还提供“查看 root 密码”：从安装目录内的 DPAPI 凭据读取安装时保存的密码，以只读文本框显示并支持一键复制，不需要启动服务；如果从未保存过（例如直接导入的已有实例），会说明原因并引导使用“修改 root 密码”。
+- 安装凭据使用 Windows DPAPI（当前用户）加密后保存在安装目录的 `data` 内；安装页草稿另保存一份加密副本到 `config/mysql-setup-drafts.json`，只用于下次打开时回填表单。服务页的“root 密码”按钮集中处理密码：已保存的密码以只读方式显示，并可一键复制；“仅保存记录”只更新本机加密记录，不连接数据库，适用于你已经在其他工具里改过数据库密码、只想让 MyEnv 记住新密码的情况；“同步修改数据库密码”会真正修改数据库，服务未启动时会先自动启动，修改完成后再恢复为停止状态。
 - 5.7 使用 `mysql_native_password`，8.4 / 9.7 使用 `caching_sha2_password`；对应的 SQL 由程序按版本选择，用户不需要记忆差异。
 - 启动、停止、端口修改和错误日志查看与 Nginx 一致。启动时会边等边读错误日志：从 `ready for connections` 读取实际监听端口，端口与配置不一致、出现致命错误、进程提前退出或连续 20 秒既无日志也无监听时立即失败并说明原因，不必等满 60 秒；修改端口会替换配置中所有 `port=` 项，不会因为重复的 `[mysqld]` 造成界面端口与实际端口不一致。停止时优先用 `mysqladmin shutdown` 正常关闭 InnoDB，失败才强制结束进程树。
 - `my.ini` 由程序按版本生成（官方 ZIP 不带配置）。8.x 会写入 `mysqlx=0` 关闭默认的 33060 X Protocol 端口，避免多个实例冲突。读取配置时会自动识别并去掉 UTF-8 BOM、把 UTF-16 转成 UTF-8 无 BOM 再写回，避免 MySQL 因首行 BOM 报 `Found option without preceding group` / `Fatal error in defaults handling`。配置编辑器对 MySQL 只显示一个 `my.ini`，按钮为“保存并重启”；8.x / 9.x 保存后会先执行 `--validate-config`，失败时自动还原原配置；首次安装也会在初始化数据目录之前先校验配置，不合法时直接取消安装，不会留下半初始化的 `data`。
 - 卸载先停止进程，再删除安装目录。`data`、`my.ini`、错误日志和加密密码都在目录内，删除后不残留 Windows 服务、注册表、环境变量或外部数据。通过“直接使用原目录”导入的实例只删除记录，不删除用户文件。
-- 本地导入的目录若已经包含初始化后的 `data`，会保留原数据与 root 密码，连接范围显示为“未知”，之后可以通过“修改 root 密码”重新设置。
+- 本地导入的目录若已经包含初始化后的 `data`，会保留原数据与 root 密码；连接范围按“未知”处理（详情中不再显示），之后可以通过“root 密码 → 同步修改数据库密码”重新设置。
 - 下载地址：8.4.13 使用 `https://cdn.mysql.com//Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip`；9.7.4 使用 `https://cdn.mysql.com//Downloads/MySQL-9.7/mysql-9.7.4-winx64.zip`；5.7.44 使用 `https://cdn.mysql.com/archives/mysql-5.7/mysql-5.7.44-winx64.zip`。没有找到可信、稳定的第三方 Windows 二进制源，因此当前只提供官方源。
 - 所有 MySQL 运行文件（`data`、`my.ini`、错误日志、运行凭据）都固定放在安装目录内（默认是 `MyEnvHome\services\mysql\<版本>`），不会写到系统目录或用户目录；安装页的加密草稿副本位于数据根目录的 `config/`。错误日志写入 `data\<计算机名>.err`，可直接在“查看日志”中打开。
 - MySQL 8.4 / 9.7 要求安装路径只包含 ASCII 字符。默认安装路径含中文时，点击安装会先弹出提示，提供三种处理方式：更换一个英文安装目录（只影响这一个版本）、把整个 `MyEnvHome` 迁移到英文路径，或仍然使用当前目录继续安装。不选择目录也能直接继续，程序不会强制阻断。5.7 不受该限制，不会弹出提示。详见下文“MySQL 与中文路径”。
@@ -94,12 +102,13 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
   - **直接使用原目录**：只登记路径，不复制文件；卸载时只移除安装记录，不删除原目录。服务组件会向原目录写入端口配置，因此需要该目录可写。MySQL 8.4 / 9.7 的原目录含中文时会先警告，但仍允许导入。
 - 安装进度直接显示在版本列表中对应版本行的下方，不再单独占用一张进度卡片；安装成功或失败后进度行消失，版本行显示“已安装”或错误信息。
 - 安装任务在后台独立运行：开始安装后可以离开安装页、返回主菜单或进入其他组件，下载和安装不会中断；重新回到安装页时，正在下载或已暂停的进度会原样恢复。下载完成后即使没有停留在安装页，也会自动解压、写入安装记录并弹出完成提示。
+- 安装任务完成或版本列表发生变化时，当前停留的页面会自动刷新（概览、服务、语言环境、安装页都支持），不需要切换到别的页面才能看到新安装的版本。
 - 同一个组件可以同时安装多个版本，每一行独立暂停、继续或取消；不同组件之间也可以并行安装。
 - 下载支持暂停、继续和断点续传，未完成的文件保存在数据根目录的 `cache/` 中，重新开始安装时会继续下载。断点进度记录在 `.part.json` 文件中，应用退出后再次安装同一来源的同一版本也能接着下。
 - 大文件会自动使用分段并发下载：文件达到 2 MB 且服务器支持 Range 时，最多 8 条连接同时下载不同区间，结束后直接改名为安装包，不需要额外合并、也不会占用双份磁盘空间。服务器不支持 Range 时自动退回单连接，不影响安装。
 - 网络停滞检测：连续 15 秒收不到数据会自动重新连接并从断点继续；可重试的网络错误最多重试 5 次（间隔逐次加倍），避免下载因偶发断流而直接失败。
 - 不同下载地址使用不同的缓存文件名，避免切换来源后错误续传。
-- 安装成功、服务启动成功、切换环境成功、卸载完成等成功提示使用窗口顶部的浮动提示，几秒后自动消失，不需要手动关闭，也不会占用页面布局。
+- 安装成功、失败、警告、操作结果等所有提示都使用窗口顶部的浮动提示，几秒后自动消失，不需要手动关闭，也不会占用页面布局或把滚动位置拉回顶部；只有卸载、重命名、root 密码、本地导入、MySQL 设置等需要确认或填写的操作仍使用对话框。
 
 ### Java 下载来源
 
@@ -119,7 +128,7 @@ Java 提供三个可切换的下载源，安装页以图标 + 名称展示。来
 - 支持浅色、深色、跟随系统三种颜色模式，选择后立即生效。
 - 窗口材质支持 Mica 和 Acrylic，直接使用 Windows App SDK 的原生 `SystemBackdrop` API（`MicaBackdrop` / `DesktopAcrylicBackdrop`），没有手写仿制样式。切换材质后窗口立即重绘；系统关闭透明效果、使用远程桌面或虚拟机时会自动回退为纯色背景。
 - 无边框窗口，使用自定义标题栏，只显示应用图标和应用名称。
-- 左侧导航按“服务 / 语言”分组，设置固定在底部；各组件的二级菜单可以启用或禁用并调整顺序，首次运行默认勾选所有已支持的组件（Nginx、MySQL、Java）。
+- 左侧导航包含“概览”“下载”以及按“服务 / 语言”分组的组件菜单，设置固定在底部；下载菜单带活动任务数量徽标。各组件的二级菜单可以启用或禁用并调整顺序，首次运行默认勾选所有已支持的组件（Nginx、MySQL、Java）。
 - 组件图标使用各软件官网的 favicon（Nginx、MySQL、Redis、Python、Rust 与已有 OpenJDK），随程序打包，运行时不联网加载；二级菜单、设置页菜单、概览运行服务卡、服务页与语言页标题、下载源下拉框都会优先显示对应图标。图标缺失时自动回退到字体图标，不影响使用。
 - 关闭按钮行为可选：退出程序或最小化到托盘。
 - 单实例运行：重复双击 exe 不会启动第二个进程，而是唤醒并前置已经运行的窗口。
@@ -133,7 +142,7 @@ Java 提供三个可切换的下载源，安装页以图标 + 名称展示。来
 - 关闭主窗口时的行为：退出程序或最小化到托盘。
 - 退出应用时是否停止所有正在运行的服务（默认关闭）。关闭时服务继续在后台运行，下次打开应用可以直接接管；开启后，从托盘退出或关闭窗口退出前会先停止所有服务。最小化到托盘不算退出，不会停止服务。
 - 设置页左侧的竖向设置分类菜单（通用 / 目录 / 外观 / 快捷键 / 菜单）与内容双向联动：点击分类会滚动到对应卡片，滚动内容时也会自动选中当前分类；所有设置仍然显示在同一页。
-- 只配置一个“数据根目录”：默认是 exe 旁的 `MyEnvHome`，其中的 `config`、`cache`、`logs`、`services`、`languages` 全部由它派生，不再分别设置。支持选择其他目录、恢复默认和一键打开；切换时会先要求停止正在运行的服务，再把整棵数据目录迁移到新位置，失败时保留原目录并继续使用。
+- 只配置一个“数据根目录”：默认是 exe 旁的 `MyEnvHome`，其中的 `config`、`cache`、`logs`、`services`、`languages` 全部由它派生，不再分别设置。选择其他位置时，你选中的是“存放位置”，程序会在它下面创建并使用 `MyEnvHome`（如果选中的目录本身就叫 `MyEnvHome`，则直接使用），所有下载、安装、配置和日志都放进这个目录；父目录中的其他文件不受影响。只有目标 `MyEnvHome` 已存在且非空时才会拒绝切换，原因以顶部浮动提示显示，不会把设置页跳回顶部。支持恢复默认和一键打开；切换时会先要求停止正在运行的服务，再把整棵数据目录迁移到新位置，失败时保留原目录并继续使用。
 - 外观使用中文下拉框选择颜色模式与窗口材质，不显示常驻说明文字。
 - 全局快捷键录制、清除、恢复默认。
 - 服务 / 语言二级菜单的显示开关与顺序，修改后立即刷新左侧导航。首次运行时所有已支持组件默认勾选；已经保存过设置的用户保持自己的勾选与排序，不会被重置。
@@ -178,7 +187,7 @@ MyEnvHome/
 ```
 
 - 默认情况下所有数据都集中在 `MyEnvHome`，整体复制或备份这个目录即可迁移全部状态。
-- 设置中只提供一个“数据根目录”。切换位置时，`config`、`cache`、`logs`、`services`、`languages` 会作为一棵完整的目录树迁移过去：同一磁盘直接移动，跨磁盘先复制再删除原目录。目标目录必须是空目录或尚不存在；迁移前需要停止正在运行的服务，失败时会保留原目录，不会出现一半新一半旧的数据。
+- 设置中只提供一个“数据根目录”。选择存放位置后，程序在该目录下创建并使用 `MyEnvHome`；目标 `MyEnvHome` 必须不存在或为空目录（其中的 `data-root.json` 指针文件不计入），父目录里的其他文件不受影响。切换位置时，`config`、`cache`、`logs`、`services`、`languages` 会作为一棵完整的目录树迁移过去：同一磁盘直接移动，跨磁盘先复制再删除原目录。迁移前需要停止正在运行的服务，失败时会保留原目录，不会出现一半新一半旧的数据。
 - 数据根目录指针固定在默认 `MyEnvHome/data-root.json`。即使数据已经迁移到其他磁盘，程序启动时仍通过这个指针找到当前位置。
 - 切换数据根目录后，安装记录中的路径会被改写，当前生效的 Java 环境也会按新路径重新写入 `JAVA_HOME` 和 `PATH`（如需同步系统级变量会再次请求管理员权限）。
 - 从旧版（`config`、`services`、`languages` 直接放在 exe 旁）升级时，程序会在首次启动自动迁移到 `MyEnvHome`：安装目录整体移动，四份 JSON 复制并改写路径，缓存和日志尽量迁移。迁移失败会自动回滚并继续使用旧目录；旧 `config` 文件夹会保留为备份，确认新目录正常后可以手动删除。
@@ -228,6 +237,7 @@ MySQL 8.4 / 9.7 的 Windows 版无法在包含中文（或其他非 ASCII 字符
 - 数据根目录迁移会移动全部已安装组件，JDK 等大目录跨磁盘复制时可能耗时较长；迁移期间不要关闭程序。
 - 配置编辑器会列出 include 可达的文件，以及推荐配置目录中尚未被加载的 `.conf` 文件（标记为“未加载”）；其他目录或非 `.conf` 文件不会列出。Nginx 的格式化会统一缩进和空白，但不会重排指令顺序，也不会改写引号内的内容或 `#` 注释。
 - 安装任务只在应用运行期间保持：退出 MyEnv 会中止未完成的下载，但已下载的部分文件仍保留在 `cache/` 中，下次安装同一来源的同一版本时会继续下载。分段下载会先把 `.part` 预分配到完整大小，因此未完成的下载在磁盘上占用的是完整安装包的体积。
+- 下载中心只展示运行中、已暂停和失败的任务，不保留已完成 / 已取消任务的历史；完成的安装以服务页、语言页中的“已安装”为准。
 - 分段下载依赖服务器支持 HTTP Range。服务器不支持、返回的区间信息不匹配或文件在下载过程中被替换时，会自动清空断点并退回单连接，不会产生损坏的安装包；如果网络环境对并发连接有限流，分段带来的收益会相应减少。
 - 安装完成后不会自动创建开机启动项或系统服务，服务需要从 MyEnv 中启动。
 - Nginx 只管理由 MyEnv 安装的实例；停止操作会匹配安装目录下当前可执行文件名（默认为 `nginx.exe`）的进程。
@@ -288,7 +298,15 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
 
 - Summary cards for running services, installed service versions, installed language versions, and the active Java version.
 - Lists only running service instances with a one-click stop action.
+- When install jobs are running or paused, a "Downloading" section shows the component, version, status, and progress (up to 3 tasks); View all opens the Download page.
+- The page refreshes automatically when an install finishes or the version lists change, with no need to switch pages.
 - Opens install folders and navigates to the related component page.
+
+### Download center
+
+- The left navigation has a first-level Download item (right after Overview). Its badge shows how many tasks are running or paused, so activity is visible from any page.
+- Lists every running, paused, and failed task with component, version, source, status, progress, and speed. You can pause / resume, cancel (Remove for failed tasks), and retry a failed download.
+- Completed or canceled tasks leave the page; a finished install is reflected as Installed on the Service / Language pages.
 
 ### Services (Nginx)
 
@@ -312,14 +330,14 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
 - The first install initializes the `data` directory with that root password; the connection scope means:
   - **Local only**: keeps only `root@localhost` and drops any existing `root@'%'`;
   - **Any host**: additionally creates and grants `root@'%'` for remote connections. Use it only when remote access is genuinely required.
-- The downloaded or locally imported files are checked against the requested version first; a mismatch cancels the install. After the first initialization sets the password, MyEnv also runs `SELECT VERSION()` and cancels (removing the newly generated `data`) if the server reports a different version. The service page shows both Program file version and Initialized server version, plus a full connection command with `-P <port>`.
+- The downloaded or locally imported files are checked against the requested version first; a mismatch cancels the install. After the first initialization sets the password, MyEnv also runs `SELECT VERSION()` and cancels (removing the newly generated `data`) if the server reports a different version. The MySQL detail card keeps only run status, listening port, install source, install time, and install directory; executable file, program file version, initialized server version, connection scope, and connection command are no longer shown.
 - When several MySQL instances run at the same time, connect with the port shown on the service page: a client without `-P` defaults to 3306 and may reach a different instance, which then reports the wrong version. In graphical clients such as Navicat, check the port of each connection separately; if both connections use the same port, both reach the same instance. After connecting, run `SELECT @@version, @@port, @@datadir;` to confirm the server version, port, and data directory.
-- The installation credential is encrypted with Windows DPAPI (current user) and stored under `data` inside the install directory; the install-page draft keeps a second encrypted copy in `config/mysql-setup-drafts.json` only for refilling the form. The service page offers Change root password, which also updates the connection scope; if the service is stopped, MyEnv starts it temporarily and stops it again afterwards. It also offers View root password: the password saved at install time is read from the DPAPI credential inside the install directory, shown in a read-only box, and can be copied with one click without starting the service. If nothing was ever saved (for example an imported existing instance), the dialog explains why and points to Change root password.
+- The installation credential is encrypted with Windows DPAPI (current user) and stored under `data` inside the install directory; the install-page draft keeps a second encrypted copy in `config/mysql-setup-drafts.json` only for refilling the form. The Root password button on the service page handles everything: the saved password is shown read-only and can be copied with one click; Save record only updates the local encrypted record without connecting to the database, which is useful when you changed the password in another tool and just want MyEnv to remember the new one; Change database password actually changes the database, starting the service automatically when it is stopped and restoring the stopped state afterwards.
 - MySQL 5.7 uses `mysql_native_password`, while 8.4 / 9.7 use `caching_sha2_password`; the SQL is selected by version automatically, so you do not need to remember the differences.
 - Start, stop, port editing, and error-log viewing work like Nginx. While starting, the error log is read as it grows: the actual listening port is taken from the `ready for connections` line, and startup fails immediately with the real reason when the port differs from the configured value, a fatal error appears, the process exits early, or 20 seconds pass with neither new log output nor a listener, instead of always waiting the full 60 seconds. Changing the port replaces every `port=` entry, so a duplicate `[mysqld]` section can no longer make the UI port and the real port disagree. Stop prefers a graceful `mysqladmin shutdown` so InnoDB can flush, and only force-kills the process tree if that fails.
 - `my.ini` is generated per version because the official ZIP has no configuration. On 8.x it writes `mysqlx=0` to disable the default 33060 X Protocol port, avoiding conflicts between instances. When reading the file, a UTF-8 BOM is detected and removed and UTF-16 input is converted to UTF-8 without BOM before writing back, so MySQL never fails with `Found option without preceding group` or `Fatal error in defaults handling`. The configuration editor shows a single `my.ini` for MySQL with a Save and restart button; on 8.x / 9.x the file is checked with `--validate-config` first and restored if validation fails; the first install also validates the configuration before initializing the data directory, so an invalid file cancels the install without leaving a half-initialized `data` folder.
 - Uninstall stops the process and then deletes the install directory. `data`, `my.ini`, error logs, and the encrypted password all live inside it, so removal leaves no Windows service, registry entry, environment variable, or external data behind. Instances imported with Use original directory only lose their record; user files are never deleted.
-- Importing a local folder that already contains an initialized `data` directory preserves the existing data and root password. The connection scope is shown as unknown and can be set later with Change root password.
+- Importing a local folder that already contains an initialized `data` directory preserves the existing data and root password. The connection scope is treated as unknown (it is no longer shown in the detail card) and can be set later with Root password → Change database password.
 - Download URLs: 8.4.13 uses `https://cdn.mysql.com//Downloads/MySQL-8.4/mysql-8.4.13-winx64.zip`, 9.7.4 uses `https://cdn.mysql.com//Downloads/MySQL-9.7/mysql-9.7.4-winx64.zip`, and 5.7.44 uses `https://cdn.mysql.com/archives/mysql-5.7/mysql-5.7.44-winx64.zip`. No trustworthy, stable third-party Windows binary source was found, so only the official source is offered.
 - Every MySQL runtime file (`data`, `my.ini`, error logs, and the installation credential) stays inside its install directory (by default `MyEnvHome\services\mysql\<version>`) and is never written to a system directory or the user profile; the encrypted install-page draft copy lives in `config/` under the data root. The error log is written to `data\<machine-name>.err` and can be opened directly from View logs.
 - MySQL 8.4 / 9.7 require an install path containing only ASCII characters. When the default install path contains Chinese characters, clicking Install first opens a prompt with three choices: use a different English install directory for this version only, migrate the whole `MyEnvHome` to an English path, or continue with the current directory. No directory selection is required to proceed; the app never blocks you. 5.7 is unaffected and never shows the prompt. See "MySQL and non-ASCII paths" below.
@@ -362,12 +380,13 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
   - **Use original directory**: only registers the path and copies nothing. Uninstalling removes the record but keeps the folder. For services, MyEnv writes the port configuration into the original folder, so that folder must be writable. For MySQL 8.4 / 9.7 with a non-ASCII original path, MyEnv warns first but still allows the import.
 - Installation progress is shown inline under the matching version row instead of in a separate progress card. The progress row disappears on success or failure, and the row then shows Installed or the error message.
 - Installs run independently in the background: after starting an install you can leave the install page, return to the main menu, or open another component, and the download / installation continues. Returning to the page restores running or paused progress. Even when the page is closed, MyEnv still extracts the package, writes the install record, and shows a completion toast after the download finishes.
+- When an install finishes or the version lists change, the page you are currently viewing refreshes automatically (Overview, Services, Languages, and Install all support this), so no page switch is needed to see the newly installed version.
 - Multiple versions of the same component can be installed at the same time, each with its own pause, resume, and cancel controls; different components can also install in parallel.
 - Downloads support pause, resume, and HTTP range resumption. Partial files live under `cache/` in the data root and resume on the next attempt. Resume progress is recorded in a `.part.json` file, so an install can continue even after MyEnv is restarted.
 - Large files are downloaded with segmented parallel connections: when a file is at least 2 MB and the server supports Range, up to 8 connections fetch different ranges at once. The preallocated `.part` file is renamed to the archive when done, so there is no merge step and no double disk usage. Servers without Range support automatically fall back to a single connection.
 - Stall detection: if no data arrives for 15 seconds, MyEnv reconnects and resumes from the last byte. Retryable network errors are retried up to 5 times with exponentially increasing delays, so a transient drop does not fail the whole install.
 - Cache file names are derived from the source URL so switching sources never reuses the wrong partial download.
-- Successful installs, service starts, environment switches, and uninstalls use a floating toast at the top of the window. It disappears automatically, needs no manual close, and does not take up page layout space.
+- Successful installs, failures, warnings, and operation results all use a floating toast at the top of the window. It disappears automatically, needs no manual close, does not take up page layout space, and never scrolls the page back to the top; only operations that need confirmation or input (uninstall, rename, root password, local import, MySQL settings) still use dialogs.
 
 ### Java download sources
 
@@ -387,7 +406,7 @@ Flow: read the catalog → choose a download source or import from local → dow
 - Light, dark, and follow-system color modes, applied immediately after selection.
 - Mica and Acrylic window materials through the native Windows App SDK `SystemBackdrop` APIs (`MicaBackdrop` / `DesktopAcrylicBackdrop`), with no hand-written imitation styles. Switching the material repaints the window immediately; transparency being disabled, Remote Desktop, or a virtual machine causes an automatic solid-color fallback.
 - Frameless window with a custom title bar that shows only the app icon and app name.
-- Grouped navigation (Services / Languages), settings pinned at the bottom, per-component submenu visibility and ordering; on first launch every supported component (Nginx, MySQL, Java) is enabled by default.
+- Navigation contains Overview, Download, and grouped Services / Languages menus, with Settings pinned at the bottom; the Download item carries a badge with the active task count. Per-component submenu visibility and ordering are configurable; on first launch every supported component (Nginx, MySQL, Java) is enabled by default.
 - Component icons come from each vendor's official favicon (Nginx, MySQL, Redis, Python, Rust, and the existing OpenJDK icon) and are bundled with the app, never fetched at runtime. They are preferred in the submenu, the Settings menu, running-service cards on the Overview page, Service / Language page headers, and download-source drop-downs. A missing icon falls back to the original glyph automatically.
 - Close button behavior: exit, or minimize to the tray.
 - Single-instance behavior: launching the exe again does not start a second process; it restores and focuses the running window instead.
@@ -401,7 +420,7 @@ Flow: read the catalog → choose a download source or import from local → dow
 - Close behavior: exit or minimize to the tray.
 - Whether to stop all running services when exiting the app (off by default). When off, services keep running in the background and can be picked up again on the next launch. When on, exiting from the tray or by closing the window stops every running service first. Minimizing to the tray is not an exit and never stops services.
 - A vertical settings category menu on the left of Settings (General / Directories / Appearance / Hotkey / Menu) is synchronized with the content in both directions: clicking a category scrolls to the matching card, and scrolling the content automatically selects the current category. All settings still live on one page.
-- A single configurable data root: `MyEnvHome` next to the exe by default, with `config`, `cache`, `logs`, `services`, and `languages` derived from it instead of configured separately. It supports pick, reset-to-default, and open actions. Changing it requires running services to be stopped first, then moves the whole data tree; on failure the original directory is kept and remains in use.
+- A single configurable data root: `MyEnvHome` next to the exe by default, with `config`, `cache`, `logs`, `services`, and `languages` derived from it instead of configured separately. When you choose another location, the selected folder is a storage location and MyEnv creates and uses `MyEnvHome` inside it (or uses it directly when the selected folder is already named `MyEnvHome`); every download, install, configuration file, and log lives in that directory, and other files in the parent folder are untouched. The change is refused only when the target `MyEnvHome` already exists and is not empty, with the reason shown in a floating toast instead of scrolling the page to the top. It supports reset-to-default and open actions. Changing it requires running services to be stopped first, then moves the whole data tree; on failure the original directory is kept and remains in use.
 - Color mode and window material are chosen from Chinese-labeled drop-downs, with no permanently visible explanation text.
 - Global hotkey recording, clearing, and reset to default.
 - Submenu visibility and ordering, with the left navigation refreshed immediately after a change. A fresh profile enables every supported component by default; existing users keep their saved choices and order.
@@ -446,7 +465,7 @@ MyEnvHome/
 ```
 
 - All data lives under `MyEnvHome` by default, so copying or backing up that one directory preserves the full state.
-- Settings expose only one data root. Moving it migrates `config`, `cache`, `logs`, `services`, and `languages` as one tree: a same-drive move is immediate, while a cross-drive move copies first and then deletes the original. The target must be empty or not exist yet. Running services must be stopped first, and on failure the original directory is kept so the data is never split between two layouts.
+- Settings expose only one data root. After you choose a storage location, MyEnv creates and uses `MyEnvHome` inside it; the target `MyEnvHome` must not exist or must be empty (the `data-root.json` pointer inside it is ignored), and other files in the parent folder are untouched. Moving it migrates `config`, `cache`, `logs`, `services`, and `languages` as one tree: a same-drive move is immediate, while a cross-drive move copies first and then deletes the original. Running services must be stopped first, and on failure the original directory is kept so the data is never split between two layouts.
 - The data-root pointer lives at `MyEnvHome/data-root.json` in the default location. Even when the data has moved to another drive, the app reads this pointer at startup to find the current location.
 - After moving the data root, install-record paths are rewritten, and the active Java environment is written again with the new path so `JAVA_HOME` and `PATH` stay valid (administrator rights may be requested again if the system-level value must be synchronized).
 - Upgrading from the old layout (`config`, `services`, and `languages` next to the exe) triggers a one-time migration on first launch: install directories are moved, the four JSON files are copied with rewritten paths, and cache/logs are migrated when possible. Failures roll back and keep using the old directories; the old `config` folder is left behind as a backup and can be deleted after verifying the new layout.
@@ -496,6 +515,7 @@ Both scripts are UTF-8 with CRLF line endings and can be run by double-clicking.
 - Moving the data root migrates every installed component and can take a while for large JDKs on a cross-drive move; do not close the app during the migration.
 - The configuration editor lists files reachable from the main configuration's `include` directives plus `.conf` files in the suggested configuration directories that are not loaded yet (marked Unloaded). Files in other directories or with other extensions are not listed. Nginx formatting normalizes indentation and whitespace but does not reorder directives or rewrite quoted text and `#` comments.
 - Install jobs live only while the app is running: exiting MyEnv stops unfinished downloads, but the partial file stays under `cache/` and resumes when the same version from the same source is installed again. Segmented downloads preallocate the `.part` file to the full archive size, so an unfinished download occupies as much disk space as the complete archive.
+- The Download center shows running, paused, and failed tasks only; completed or canceled jobs are not kept as history. Finished installs appear as Installed on the Service and Language pages.
 - Segmented downloading requires HTTP Range support. If the server does not support ranges, returns inconsistent range metadata, or changes the file mid-download, MyEnv discards the partial data and falls back to a single connection, so a corrupt archive is never produced. If the network throttles concurrent connections, the gain from segmentation is correspondingly smaller.
 - No startup entries or Windows services are created; services are started from MyEnv.
 - Nginx management targets instances installed by MyEnv; stop matches processes under the install directory using the currently configured executable name (`nginx.exe` by default).

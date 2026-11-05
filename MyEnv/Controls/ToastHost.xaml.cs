@@ -52,7 +52,7 @@ public sealed partial class ToastHost : UserControl
 
         ToastPanel.Children.Add(infoBar);
 
-        var entry = new ToastEntry(infoBar);
+        var entry = new ToastEntry(infoBar, GetDuration(severity));
         _toasts.Add(entry);
 
         AnimateIn(infoBar);
@@ -60,6 +60,14 @@ public sealed partial class ToastHost : UserControl
         entry.Timer.Tick += (_, _) => Dismiss(entry);
         entry.Timer.Start();
     }
+
+    /// <summary>错误和警告停留更久，但仍然会自动消失；成功 / 普通提示保持原来的短时间。</summary>
+    private static int GetDuration(InfoBarSeverity severity) => severity switch
+    {
+        InfoBarSeverity.Error => AppConstants.ToastErrorDurationMilliseconds,
+        InfoBarSeverity.Warning => AppConstants.ToastWarningDurationMilliseconds,
+        _ => AppConstants.ToastDurationMilliseconds
+    };
 
     private static void AnimateIn(InfoBar infoBar)
     {
@@ -129,12 +137,12 @@ public sealed partial class ToastHost : UserControl
 
     private sealed class ToastEntry
     {
-        public ToastEntry(InfoBar control)
+        public ToastEntry(InfoBar control, int durationMilliseconds)
         {
             Control = control;
             Timer = new DispatcherTimer
             {
-                Interval = TimeSpan.FromMilliseconds(AppConstants.ToastDurationMilliseconds)
+                Interval = TimeSpan.FromMilliseconds(durationMilliseconds)
             };
         }
 

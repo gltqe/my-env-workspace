@@ -47,6 +47,15 @@ public sealed class InstallJobManager
             .ToList();
 
     /// <summary>
+    /// 返回当前保留的全部任务（运行中、已暂停、失败），按开始时间排序。
+    /// 已完成 / 已取消的任务会被移除，因此这里不包含历史记录。
+    /// </summary>
+    public IReadOnlyList<InstallJob> GetAllJobs() =>
+        _jobs.Values
+            .OrderBy(job => job.StartedAt)
+            .ToList();
+
+    /// <summary>
     /// 开始一个新任务；如果同一版本已暂停，则直接用原来源继续。
     /// 已完成的版本会被调用方的“是否已安装”检查拦住，不会走到这里。
     /// </summary>

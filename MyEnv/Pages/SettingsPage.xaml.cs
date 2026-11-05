@@ -129,7 +129,6 @@ public sealed partial class SettingsPage : Page
         {
             _isBuildingMenu = false;
             _isLoading = false;
-            PageInfoBar.IsOpen = false;
         }
     }
 
@@ -141,7 +140,6 @@ public sealed partial class SettingsPage : Page
     private void RefreshDirectoryTexts()
     {
         DataRootTextBox.Text = _host.Repository.DataRoot;
-        DefaultDataRootRun.Text = AppPaths.DefaultHomeDirectory;
     }
 
     private bool SaveSettingsOrReport()
@@ -152,7 +150,7 @@ public sealed partial class SettingsPage : Page
             return true;
         }
 
-        ShowInfoBar(result.Message, InfoBarSeverity.Error);
+        ReportMessage(result.Message, InfoBarSeverity.Error);
         return false;
     }
 
@@ -176,7 +174,7 @@ public sealed partial class SettingsPage : Page
         var appName = AppNameTextBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(appName))
         {
-            ShowInfoBar("应用名称不能为空。", InfoBarSeverity.Warning);
+            ReportMessage("应用名称不能为空。", InfoBarSeverity.Warning);
             AppNameTextBox.Focus(FocusState.Programmatic);
             return;
         }
@@ -272,7 +270,8 @@ public sealed partial class SettingsPage : Page
     }
 
     /// <summary>
-    /// 切换数据根目录。config/cache/logs/services/languages 会作为一个整体移动，
+    /// 切换数据根目录。用户选中的是“存放位置”，真正的数据根目录固定是其中的 MyEnvHome；
+    /// config/cache/logs/services/languages 会作为一个整体移动，
     /// 因此先确认没有服务或安装任务在运行，避免 exe、日志或下载文件被占用导致搬迁失败。
     /// </summary>
     private async Task ApplyDataRootAsync(string path)
@@ -285,10 +284,12 @@ public sealed partial class SettingsPage : Page
         SetDataRootBusy(true);
         try
         {
+            App.ShowToast("正在检查并迁移数据根目录，请稍候…", InfoBarSeverity.Informational);
+
             var outcome = await _host.DataRootManager.ChangeAsync(path);
             if (!outcome.Success)
             {
-                ShowInfoBar(outcome.Message, InfoBarSeverity.Error);
+                ReportMessage(outcome.Message, InfoBarSeverity.Error);
                 RefreshDirectoryTexts();
                 return;
             }
@@ -296,17 +297,15 @@ public sealed partial class SettingsPage : Page
             RefreshDirectoryTexts();
 
             // 迁移成功但 Java 环境需要手动重新激活时，用警告样式提醒，不吞掉这个信息。
-            ShowInfoBar(
-                string.IsNullOrWhiteSpace(outcome.Warning)
-                    ? outcome.Message
-                    : outcome.Message + Environment.NewLine + outcome.Warning,
-                string.IsNullOrWhiteSpace(outcome.Warning)
-                    ? InfoBarSeverity.Success
-                    : InfoBarSeverity.Warning);
-
             if (string.IsNullOrWhiteSpace(outcome.Warning))
             {
-                App.ShowToast("数据根目录已切换。");
+                App.ShowToast(outcome.Message);
+            }
+            else
+            {
+                ReportMessage(
+                    outcome.Message + Environment.NewLine + outcome.Warning,
+                    InfoBarSeverity.Warning);
             }
         }
         finally
@@ -397,7 +396,7 @@ public sealed partial class SettingsPage : Page
         var shell = App.Shell;
         if (shell is null)
         {
-            ShowInfoBar("主窗口尚未准备好，暂时无法应用快捷键。", InfoBarSeverity.Error);
+            ReportMessage("主窗口尚未准备好，暂时无法应用快捷键。", InfoBarSeverity.Error);
             return;
         }
 
@@ -409,7 +408,7 @@ public sealed partial class SettingsPage : Page
         var applyResult = shell.TryApplyHotkey(newHotkey);
         if (!applyResult.Success)
         {
-            ShowInfoBar(applyResult.Message, InfoBarSeverity.Error);
+            ReportMessage(applyResult.Message, InfoBarSeverity.Error);
             HotkeyRecorderControl.SetSetting(oldHotkey);
             return;
         }
@@ -421,7 +420,7 @@ public sealed partial class SettingsPage : Page
             // 写入失败时把注册和内存中的设置一起回滚，避免界面与实际不一致。
             settings.ToggleWindowHotkey = oldHotkey;
             shell.TryApplyHotkey(oldHotkey);
-            ShowInfoBar(saveResult.Message, InfoBarSeverity.Error);
+            ReportMessage(saveResult.Message, InfoBarSeverity.Error);
             return;
         }
 
@@ -654,15 +653,12 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private void ShowInfoBar(string message, InfoBarSeverity severity)
-    {
-        PageInfoBar.Severity = severity;
-        PageInfoBar.Message = message;
-        PageInfoBar.IsOpen = true;
-
-        // 提示栏在内容顶部，出错时把视图带回顶部，避免用户看不到。
-        SettingsScrollViewer.ChangeView(null, 0, null, disableAnimation: true);
-    }
+    /// <summary>
+    /// 设置页的所有报错、警告和提示统一走窗口顶部的浮动提示：
+    /// 自动消失、不占布局，也不会把滚动位置拉回页面顶部。
+    /// </summary>
+    private static void ReportMessage(string message, InfoBarSeverity severity) =>
+        App.ShowToast(message, severity);
 
     /// <summary>下拉框选项：Value 写回设置，Label 用于显示。</summary>
     private sealed class SettingOption<T>(T value, string label)

@@ -96,11 +96,6 @@
             VerticalScrollBarVisibility="Auto"
             ViewChanged="SettingsScrollViewer_ViewChanged">
             <StackPanel Padding="32,24,32,32" Spacing="16">
-                <InfoBar
-                    x:Name="PageInfoBar"
-                    IsClosable="True"
-                    IsOpen="False" />
-
                 <!-- 通用 -->
                 <Border
                     x:Name="GeneralSection"
@@ -173,7 +168,7 @@
                         <StackPanel Spacing="8">
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <TextBlock Style="{StaticResource MetaLabelStyle}" Text="数据根目录" />
-                                <controls:HintIcon Text="配置、缓存、日志、服务与语言安装目录都会自动创建在该目录下。修改时会整体移动现有数据，请先停止正在运行的服务。" />
+                                <controls:HintIcon Text="配置、缓存、日志、服务与语言环境都会统一存放在数据根目录中。选择新的存放位置时，程序会在所选目录下新建 MyEnvHome，并把现有数据整体迁移过去；请先停止正在运行的服务。" />
                             </StackPanel>
 
                             <Grid ColumnSpacing="8">
@@ -218,14 +213,12 @@
                             <TextBlock
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                TextWrapping="Wrap">
-                                <Run Text="默认位置：" />
-                                <Run x:Name="DefaultDataRootRun" />
-                            </TextBlock>
+                                Text="默认位置：exe 所在目录下的 MyEnvHome。&#x0a;选择其他目录时，会在所选目录下新建 MyEnvHome，所有下载、安装、配置和日志内容都存放在这个目录里，方便整体备份或迁移。"
+                                TextWrapping="Wrap" />
                             <TextBlock
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="子目录：config（配置）、cache（缓存）、logs（日志）、services（服务）、languages（语言环境）。"
+                                Text="MyEnvHome 内的固定子目录：config（配置）、cache（缓存）、logs（日志）、services（服务）、languages（语言环境）。"
                                 TextWrapping="Wrap" />
                         </StackPanel>
 

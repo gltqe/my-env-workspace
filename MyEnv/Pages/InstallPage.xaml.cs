@@ -60,9 +60,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         {
             PageTitleText.Text = "安装新版本";
             PageSubtitleText.Text = "该组件暂未支持安装。";
-            PageInfoBar.Severity = InfoBarSeverity.Warning;
-            PageInfoBar.Message = "当前版本只支持安装 Nginx、MySQL 和 Java。";
-            PageInfoBar.IsOpen = true;
+            App.ShowToast("当前版本只支持安装 Nginx、MySQL 和 Java。", InfoBarSeverity.Warning);
             return;
         }
 
@@ -274,10 +272,6 @@ public sealed partial class InstallPage : Page, IComponentPage
                 if (!string.IsNullOrWhiteSpace(outcome.Warning))
                 {
                     ShowInfoBar(outcome.Warning, InfoBarSeverity.Warning);
-                }
-                else
-                {
-                    PageInfoBar.IsOpen = false;
                 }
 
                 // 迁移后默认安装目录已经变成新位置，这里再校验一次，避免版本号本身包含非 ASCII 字符。
@@ -741,7 +735,6 @@ public sealed partial class InstallPage : Page, IComponentPage
             }
         }
 
-        PageInfoBar.IsOpen = false;
         _host.InstallJobManager.Start(_definition, version, source, mySqlOptions);
     }
 
@@ -879,8 +872,6 @@ public sealed partial class InstallPage : Page, IComponentPage
                 // 首次安装时可能刚在对话框里保存了设置，同步刷新版本行摘要。
                 UpdateMySqlItemSettings(item);
             }
-
-            PageInfoBar.IsOpen = false;
 
             // 同版本已暂停时，Start 会沿用任务原来的来源继续下载，不会切换到当前列表选中的来源。
             _host.InstallJobManager.Start(_definition, download, selection, mySqlOptions);
@@ -1351,10 +1342,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         }
     }
 
-    private void ShowInfoBar(string message, InfoBarSeverity severity)
-    {
-        PageInfoBar.Severity = severity;
-        PageInfoBar.Message = message;
-        PageInfoBar.IsOpen = true;
-    }
+    /// <summary>安装页的提示统一走窗口顶部浮动层，自动消失，不改变页面滚动位置。</summary>
+    private static void ShowInfoBar(string message, InfoBarSeverity severity) =>
+        App.ShowToast(message, severity);
 }

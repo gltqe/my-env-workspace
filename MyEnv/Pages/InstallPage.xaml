@@ -33,11 +33,6 @@
                 </StackPanel>
             </Grid>
 
-            <InfoBar
-                x:Name="PageInfoBar"
-                IsClosable="True"
-                IsOpen="False" />
-
             <!--
                 安装来源与可用版本合并为一张紧凑卡片：
                 第一行选择安装方式，下载源收进单行下拉框，下面直接列出可用版本。

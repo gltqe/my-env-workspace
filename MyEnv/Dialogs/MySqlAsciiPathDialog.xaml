@@ -66,13 +66,13 @@
             Spacing="6">
             <Button
                 Click="ChooseDataRootButton_Click"
-                Content="选择新的 MyEnvHome 目录"
+                Content="选择存放位置"
                 Style="{StaticResource CardButtonStyle}" />
             <TextBlock
                 x:Name="NewDataRootText"
                 FontSize="12"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="迁移会把已安装的软件、配置和日志一起搬到新目录，之后默认安装目录也会改到新位置。"
+                Text="选择存放位置后，程序会在所选目录中新建 MyEnvHome，并把已安装的软件、配置和日志一起搬进去，之后默认安装目录也会改到新位置。"
                 TextWrapping="Wrap" />
             <TextBlock
                 FontSize="12"

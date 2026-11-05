@@ -74,6 +74,27 @@ public static class AppPaths
         return fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
+    /// <summary>
+    /// 把用户在文件夹选择器中选中的目录解析成真正的数据根目录：
+    /// 选中的就是 MyEnvHome 时直接使用，否则在它下面新建 MyEnvHome。
+    /// 这样用户只需要选一个“存放位置”，不会把 config / cache / services 等目录
+    /// 直接散落在用户自己的文件夹里，也方便以后整体搬走或备份。
+    /// </summary>
+    public static string ResolveDataRootSelection(string selectedDirectory)
+    {
+        var normalized = NormalizeDirectory(selectedDirectory);
+        var leafName = Path.GetFileName(normalized);
+        if (string.Equals(leafName, AppConstants.HomeFolderName, StringComparison.OrdinalIgnoreCase))
+        {
+            return normalized;
+        }
+
+        return Path.Combine(normalized, AppConstants.HomeFolderName);
+    }
+
+    /// <summary>默认数据根目录的友好说明，不在界面展示当前电脑上的绝对路径。</summary>
+    public const string DefaultHomeDirectoryDescription = "exe 所在目录下的 MyEnvHome";
+
     public static bool PathsEqual(string? left, string? right)
     {
         if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))

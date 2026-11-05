@@ -37,11 +37,15 @@ public sealed class DataRootManager
         string path,
         CancellationToken cancellationToken = default)
     {
-        string normalized;
+        string selected;
+        string target;
         try
         {
-            normalized = AppPaths.NormalizeDirectory(path);
-            Directory.CreateDirectory(normalized);
+            // 用户选中的是“存放位置”，真正的数据根目录固定是它下面的 MyEnvHome；
+            // 如果选中的目录本身就叫 MyEnvHome，则直接使用，避免出现 MyEnvHome\MyEnvHome。
+            selected = AppPaths.NormalizeDirectory(path);
+            target = AppPaths.ResolveDataRootSelection(selected);
+            Directory.CreateDirectory(selected);
         }
         catch (Exception ex)
         {
@@ -50,9 +54,38 @@ public sealed class DataRootManager
                 $"数据根目录无效或无法创建：{ex.Message}");
         }
 
-        if (AppPaths.PathsEqual(normalized, _repository.DataRoot))
+        // 用户重新选择了当前数据根目录（或它所在的上级目录）时，按“没有变化”处理。
+        if (AppPaths.PathsEqual(selected, _repository.DataRoot) ||
+            AppPaths.PathsEqual(target, _repository.DataRoot))
         {
             return new DataRootChangeOutcome(true, "数据根目录未发生变化。");
+        }
+
+        // 目标 MyEnvHome 必须不存在或为空。父目录里有其他文件没关系，
+        // 因为所有数据都会收进 MyEnvHome，不会和用户已有文件混在一起。
+        if (Directory.Exists(target))
+        {
+            try
+            {
+                var entries = Directory
+                    .EnumerateFileSystemEntries(target)
+                    .Where(entry => !IsDataRootPointer(entry))
+                    .ToList();
+
+                if (entries.Count > 0)
+                {
+                    return new DataRootChangeOutcome(
+                        false,
+                        $"所选目录下已经存在非空的 MyEnvHome：{target}。"
+                        + "请选择其他目录，或先把该 MyEnvHome 备份并移走后再试。");
+                }
+            }
+            catch (Exception ex)
+            {
+                return new DataRootChangeOutcome(
+                    false,
+                    $"无法检查所选目录下的 MyEnvHome：{ex.Message}");
+            }
         }
 
         // 安装任务会把文件写入旧目录；迁移期间移动目录会让任务失败或留下半成品。
@@ -81,7 +114,7 @@ public sealed class DataRootManager
                 $"以下服务正在运行，请先停止后再修改数据根目录：{string.Join("、", runningServices)}");
         }
 
-        var result = await _repository.ChangeDataRootAsync(normalized, cancellationToken);
+        var result = await _repository.ChangeDataRootAsync(target, cancellationToken);
         if (!result.Success)
         {
             return new DataRootChangeOutcome(false, result.Message);
@@ -90,6 +123,13 @@ public sealed class DataRootManager
         var warning = await ReactivateJavaEnvironmentAsync();
         return new DataRootChangeOutcome(true, result.Message, warning);
     }
+
+    /// <summary>
+    /// 默认 MyEnvHome 下有一个 data-root.json 指针文件，它表示“数据在别处”。
+    /// 判断目录是否为空时要忽略它，否则永远无法切回默认目录。
+    /// </summary>
+    private static bool IsDataRootPointer(string path) =>
+        AppPaths.PathsEqual(path, AppPaths.DataRootPointerFilePath);
 
     /// <summary>
     /// 数据整体搬走后，已激活 Java 的安装路径发生了变化，

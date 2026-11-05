@@ -159,17 +159,93 @@
                 </Border>
             </Grid>
 
+            <!-- 正在下载：最多显示 3 条，完整列表在左侧“下载”页面 -->
+            <StackPanel x:Name="DownloadSection" Visibility="Collapsed">
+                <Grid Margin="0,0,0,4">
+                    <TextBlock Style="{StaticResource SectionTitleStyle}" Text="正在下载" />
+                    <HyperlinkButton
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Click="ViewDownloads_Click"
+                        Content="查看全部" />
+                </Grid>
+
+                <ItemsControl ItemsSource="{x:Bind DownloadTasks}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:DownloadTaskItem">
+                            <Border Margin="0,0,0,8" Style="{StaticResource CardStyle}">
+                                <StackPanel Spacing="8">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <Border
+                                            Width="36"
+                                            Height="36"
+                                            VerticalAlignment="Center"
+                                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                            CornerRadius="8">
+                                            <Grid>
+                                                <Image
+                                                    Width="22"
+                                                    Height="22"
+                                                    Source="{x:Bind IconSource}"
+                                                    Visibility="{x:Bind IconImageVisibility}" />
+                                                <FontIcon
+                                                    FontSize="16"
+                                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                                    Glyph="{x:Bind Glyph}"
+                                                    Visibility="{x:Bind IconGlyphVisibility}" />
+                                            </Grid>
+                                        </Border>
+
+                                        <StackPanel
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Spacing="2">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock
+                                                    FontSize="14"
+                                                    FontWeight="SemiBold"
+                                                    Text="{x:Bind ComponentName}" />
+                                                <TextBlock
+                                                    FontSize="13"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Text="{x:Bind Version}" />
+                                            </StackPanel>
+                                            <TextBlock
+                                                FontSize="12"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Text="{x:Bind StatusMessage, Mode=OneWay}"
+                                                TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+
+                                        <TextBlock
+                                            Grid.Column="2"
+                                            VerticalAlignment="Center"
+                                            FontSize="12"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{x:Bind ProgressPercent, Mode=OneWay}" />
+                                    </Grid>
+
+                                    <ProgressBar
+                                        IsIndeterminate="{x:Bind IsProgressIndeterminate, Mode=OneWay}"
+                                        Maximum="100"
+                                        Value="{x:Bind ProgressValue, Mode=OneWay}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
             <!-- 运行中的服务 -->
             <StackPanel>
                 <TextBlock Style="{StaticResource SectionTitleStyle}" Text="正在运行的服务" />
-
-                <InfoBar
-                    x:Name="PageInfoBar"
-                    Margin="0,0,0,8"
-                    IsClosable="True"
-                    IsOpen="False"
-                    Severity="Error"
-                    Title="刷新失败" />
 
                 <Border
                     x:Name="EmptyStateCard"

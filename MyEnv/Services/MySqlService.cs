@@ -1852,6 +1852,32 @@ public sealed class MySqlService : IConfigService
     public string? TryGetStoredRootPassword(InstalledService service) =>
         ReadStoredCredential(service);
 
+    /// <summary>
+    /// 只更新本机加密保存的 root 密码记录，不连接数据库、不启动服务。
+    /// 适用于用户已经在其他工具里改过密码、只想让 MyEnv 记住新密码的情况。
+    /// 真正的数据库密码不会发生变化，因此不会校验“当前数据库密码”。
+    /// </summary>
+    public OperationResult StoreRootPassword(InstalledService service, string newPassword)
+    {
+        var passwordError = ValidatePassword(newPassword);
+        if (passwordError is not null)
+        {
+            return OperationResult.Fail(passwordError);
+        }
+
+        var path = GetCredentialPath(service);
+        if (!ProtectedSecretStore.TryWrite(path, newPassword))
+        {
+            return OperationResult.Fail(
+                "密码记录保存失败：无法写入凭据文件，请检查安装目录是否可写。");
+        }
+
+        service.HasStoredMySqlRootPassword = File.Exists(path);
+        _repository.UpdateInstalledService(service);
+        return OperationResult.Ok(
+            "root 密码记录已更新。此次操作没有连接数据库，实际数据库密码未被修改。");
+    }
+
     private void StoreCredential(InstalledService service, string password)
     {
         var path = GetCredentialPath(service);

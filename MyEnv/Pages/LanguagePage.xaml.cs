@@ -11,7 +11,7 @@ namespace MyEnv.Pages;
 /// <summary>
 /// 语言环境页：管理已安装的 Java 版本，切换用户级 JAVA_HOME，并展示系统环境检测结果。
 /// </summary>
-public sealed partial class LanguagePage : Page, IComponentPage
+public sealed partial class LanguagePage : Page, IComponentPage, IRefreshablePage
 {
     private readonly AppHost _host;
     private readonly ObservableCollection<LanguageVersionItem> _versions = [];
@@ -60,6 +60,16 @@ public sealed partial class LanguagePage : Page, IComponentPage
         _ = RefreshEnvironmentAsync();
     }
 
+    /// <summary>
+    /// 后台安装任务完成后由主窗口调用：重新读取已安装语言版本和环境状态。
+    /// 停留在语言页时新安装的 Java 会直接出现在列表中，不需要手动切页。
+    /// </summary>
+    public async Task RefreshFromExternalChangeAsync()
+    {
+        LoadVersions();
+        await RefreshEnvironmentAsync();
+    }
+
     private void LoadVersions()
     {
         var previousVersion = _selectedItem?.Model.Version;
@@ -104,7 +114,6 @@ public sealed partial class LanguagePage : Page, IComponentPage
         _selectedItem = item;
         VersionDetailContent.Visibility = Visibility.Visible;
         NoVersionCard.Visibility = Visibility.Collapsed;
-        PageInfoBar.IsOpen = false;
 
         var model = item.Model;
         DetailVersionText.Text = $"Java {item.Version}";
@@ -121,7 +130,6 @@ public sealed partial class LanguagePage : Page, IComponentPage
         _selectedItem = null;
         VersionDetailContent.Visibility = Visibility.Collapsed;
         NoVersionCard.Visibility = Visibility.Visible;
-        PageInfoBar.IsOpen = false;
     }
 
     private void UpdateActiveVisuals()
@@ -179,7 +187,7 @@ public sealed partial class LanguagePage : Page, IComponentPage
             var result = await _host.LanguageManager.ActivateAsync(model);
             if (!result.Success)
             {
-                await ShowMessageAsync("切换环境失败", result.Message);
+                App.ShowToast($"切换环境失败：{result.Message}", InfoBarSeverity.Error);
                 return;
             }
 
@@ -234,7 +242,7 @@ public sealed partial class LanguagePage : Page, IComponentPage
             var result = await _host.LanguageManager.UninstallAsync(item.Model);
             if (!result.Success)
             {
-                await ShowMessageAsync("卸载失败", result.Message);
+                App.ShowToast($"卸载失败：{result.Message}", InfoBarSeverity.Error);
                 return;
             }
 
@@ -274,9 +282,7 @@ public sealed partial class LanguagePage : Page, IComponentPage
         catch (Exception ex)
         {
             AppLog.Error("读取 Java 环境信息失败", ex);
-            PageInfoBar.Severity = InfoBarSeverity.Error;
-            PageInfoBar.Message = $"读取 Java 环境信息失败：{ex.Message}";
-            PageInfoBar.IsOpen = true;
+            App.ShowToast($"读取 Java 环境信息失败：{ex.Message}", InfoBarSeverity.Error);
         }
         finally
         {
@@ -295,18 +301,5 @@ public sealed partial class LanguagePage : Page, IComponentPage
     private void InstallVersionButton_Click(object sender, RoutedEventArgs e)
     {
         App.Shell?.NavigateToInstall(ComponentId);
-    }
-
-    private async Task ShowMessageAsync(string title, string message)
-    {
-        var dialog = new ContentDialog
-        {
-            Title = title,
-            Content = message,
-            CloseButtonText = "知道了",
-            DefaultButton = ContentDialogButton.Close,
-            XamlRoot = XamlRoot
-        };
-        await dialog.ShowAsync();
     }
 }

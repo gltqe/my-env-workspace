@@ -198,51 +198,53 @@
 
                     <!-- 基本信息 -->
                     <Border Style="{StaticResource CardStyle}">
-                        <Grid ColumnSpacing="24" RowSpacing="16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
+                        <StackPanel Spacing="16">
+                            <Grid ColumnSpacing="24">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
 
-                            <StackPanel>
-                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="运行状态" />
-                                <TextBlock
-                                    x:Name="DetailRunStateValue"
-                                    Style="{StaticResource MetaValueStyle}"
-                                    Text="已停止" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1">
-                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="监听端口" />
-                                <TextBlock
-                                    x:Name="DetailPortValue"
-                                    Style="{StaticResource MetaValueStyle}"
-                                    Text="8080" />
-                            </StackPanel>
-                            <StackPanel Grid.Row="1">
-                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="安装来源" />
-                                <TextBlock
-                                    x:Name="DetailSourceValue"
-                                    Style="{StaticResource MetaValueStyle}"
-                                    Text="官方源" />
-                            </StackPanel>
-                            <StackPanel Grid.Row="1" Grid.Column="1">
-                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="安装时间" />
-                                <TextBlock
-                                    x:Name="DetailInstalledAtValue"
-                                    Style="{StaticResource MetaValueStyle}"
-                                    Text="-" />
-                            </StackPanel>
-                            <StackPanel Grid.Row="2" Grid.ColumnSpan="2">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource MetaLabelStyle}" Text="运行状态" />
+                                    <TextBlock
+                                        x:Name="DetailRunStateValue"
+                                        Style="{StaticResource MetaValueStyle}"
+                                        Text="已停止" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Style="{StaticResource MetaLabelStyle}" Text="监听端口" />
+                                    <TextBlock
+                                        x:Name="DetailPortValue"
+                                        Style="{StaticResource MetaValueStyle}"
+                                        Text="8080" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid ColumnSpacing="24">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource MetaLabelStyle}" Text="安装来源" />
+                                    <TextBlock
+                                        x:Name="DetailSourceValue"
+                                        Style="{StaticResource MetaValueStyle}"
+                                        Text="官方源" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Style="{StaticResource MetaLabelStyle}" Text="安装时间" />
+                                    <TextBlock
+                                        x:Name="DetailInstalledAtValue"
+                                        Style="{StaticResource MetaValueStyle}"
+                                        Text="-" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- 可执行文件名只对 Nginx 有意义（支持修改进程名），MySQL 详情中不显示 -->
+                            <StackPanel x:Name="ExecutableInfoPanel">
                                 <TextBlock Style="{StaticResource MetaLabelStyle}" Text="可执行文件" />
                                 <TextBlock
                                     x:Name="DetailExecutableValue"
@@ -250,7 +252,8 @@
                                     Text="nginx.exe"
                                     ToolTipService.ToolTip="重命名后，任务管理器中的进程名称会随之改变" />
                             </StackPanel>
-                            <StackPanel Grid.Row="3" Grid.ColumnSpan="2">
+
+                            <StackPanel>
                                 <TextBlock Style="{StaticResource MetaLabelStyle}" Text="安装目录" />
                                 <TextBlock
                                     x:Name="DetailPathValue"
@@ -259,8 +262,9 @@
                                     Text="-"
                                     TextTrimming="CharacterEllipsis" />
                             </StackPanel>
-                            <!-- 实际文件版本：直接运行安装目录中的主程序读取，用来核对安装记录 -->
-                            <StackPanel Grid.Row="4" Grid.ColumnSpan="2">
+
+                            <!-- 程序文件版本只对 Nginx 展示；MySQL 的 exe 版本对用户没有参考价值 -->
+                            <StackPanel x:Name="FileVersionInfoPanel">
                                 <TextBlock Style="{StaticResource MetaLabelStyle}" Text="程序文件版本" />
                                 <TextBlock
                                     x:Name="DetailFileVersionValue"
@@ -268,60 +272,7 @@
                                     Text="读取中…"
                                     TextWrapping="Wrap" />
                             </StackPanel>
-
-                            <!-- MySQL：初始化时通过 SELECT VERSION() 记录的真实服务器版本 -->
-                            <StackPanel
-                                x:Name="MySqlServerVersionPanel"
-                                Grid.Row="5"
-                                Grid.ColumnSpan="2"
-                                Visibility="Collapsed">
-                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="初始化服务器版本" />
-                                <TextBlock
-                                    x:Name="DetailMySqlServerVersionValue"
-                                    Style="{StaticResource MetaValueStyle}"
-                                    Text="未记录"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
-
-                            <!-- MySQL：root 账号允许连接的来源范围 -->
-                            <StackPanel
-                                x:Name="MySqlRootInfoPanel"
-                                Grid.Row="6"
-                                Grid.ColumnSpan="2"
-                                Visibility="Collapsed">
-                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="root 连接范围" />
-                                <TextBlock
-                                    x:Name="DetailMySqlRootValue"
-                                    Style="{StaticResource MetaValueStyle}"
-                                    Text="仅本机" />
-                            </StackPanel>
-
-                            <!--
-                                MySQL：给出带明确端口和完整路径的连接命令。
-                                不写 -P 时 mysql.exe 会按自己的默认端口或 my.ini 连接，
-                                同时安装多个版本时很容易连到另一个实例，看到错误的版本。
-                            -->
-                            <StackPanel
-                                x:Name="MySqlConnectionPanel"
-                                Grid.Row="7"
-                                Grid.ColumnSpan="2"
-                                Visibility="Collapsed">
-                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="本机连接命令" />
-                                <TextBlock
-                                    x:Name="DetailMySqlConnectionValue"
-                                    FontFamily="Consolas"
-                                    IsTextSelectionEnabled="True"
-                                    Style="{StaticResource MetaValueStyle}"
-                                    Text="-"
-                                    TextWrapping="Wrap" />
-                                <TextBlock
-                                    Margin="0,4,0,0"
-                                    FontSize="12"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="连接时请确认 -P 后面的端口与上方“监听端口”一致；不指定端口可能连到本机另一个 MySQL 实例，从而查到错误的版本。"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Grid>
+                        </StackPanel>
                     </Border>
 
                     <!-- 管理操作 -->
@@ -351,19 +302,13 @@
                                     Content="修改进程名"
                                     Style="{StaticResource CardButtonStyle}"
                                     ToolTipService.ToolTip="重命名 nginx.exe，便于在任务管理器中区分多个实例" />
+                                <!-- MySQL：一个入口同时完成“查看已保存密码”和“更新密码记录 / 同步修改数据库密码” -->
                                 <Button
-                                    x:Name="ViewRootPasswordButton"
-                                    Click="ViewRootPasswordButton_Click"
-                                    Content="查看 root 密码"
+                                    x:Name="RootPasswordButton"
+                                    Click="RootPasswordButton_Click"
+                                    Content="root 密码"
                                     Style="{StaticResource CardButtonStyle}"
-                                    ToolTipService.ToolTip="显示安装时加密保存的 MySQL root 密码，可一键复制"
-                                    Visibility="Collapsed" />
-                                <Button
-                                    x:Name="ChangeRootPasswordButton"
-                                    Click="ChangeRootPasswordButton_Click"
-                                    Content="修改 root 密码"
-                                    Style="{StaticResource CardButtonStyle}"
-                                    ToolTipService.ToolTip="修改 MySQL root 密码，并调整允许连接的来源范围"
+                                    ToolTipService.ToolTip="查看已保存的 root 密码，或更新密码记录、同步修改数据库密码"
                                     Visibility="Collapsed" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="8">

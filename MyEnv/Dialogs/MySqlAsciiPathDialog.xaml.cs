@@ -124,7 +124,7 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
             return;
         }
 
-        NewDataRootText.Text = $"新的 MyEnvHome：{folder}";
+        NewDataRootText.Text = $"新的 MyEnvHome：{TryDescribeResolvedDataRoot(folder)}";
         ShowError(error);
     }
 
@@ -226,13 +226,14 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
 
         if (string.IsNullOrWhiteSpace(_selectedDataRoot))
         {
-            error = "请先点击“选择新的 MyEnvHome 目录”，选择一个纯英文的空目录。";
+            error = "请先点击“选择新的存放位置”，程序会在所选目录中新建 MyEnvHome。";
             return false;
         }
 
         try
         {
-            target = AppPaths.NormalizeDirectory(_selectedDataRoot);
+            // 用户选择的是“存放位置”，真正的数据根目录是其中的 MyEnvHome。
+            target = AppPaths.ResolveDataRootSelection(_selectedDataRoot);
         }
         catch (Exception ex)
         {
@@ -242,22 +243,13 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
 
         if (!MySqlService.IsAsciiPath(target))
         {
-            error = "新的 MyEnvHome 目录仍然包含中文或其他非 ASCII 字符，请重新选择纯英文路径。";
+            error = "MyEnvHome 的完整路径仍然包含中文或其他非 ASCII 字符，请重新选择纯英文路径。";
             return false;
         }
 
         if (AppPaths.PathsEqual(target, _dataRoot))
         {
             error = "新的数据根目录不能与当前目录相同，请选择其他位置。";
-            return false;
-        }
-
-        if (string.Equals(
-                target,
-                Path.GetPathRoot(target)?.TrimEnd(Path.DirectorySeparatorChar),
-                StringComparison.OrdinalIgnoreCase))
-        {
-            error = "不能直接把磁盘根目录作为 MyEnvHome，请选择磁盘中的具体文件夹。";
             return false;
         }
 
@@ -273,7 +265,8 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
             if (Directory.Exists(target) &&
                 Directory.EnumerateFileSystemEntries(target).Any())
             {
-                error = $"目标目录不是空目录，请选择空目录或新建目录：{target}";
+                error = $"所选目录下已经存在非空的 MyEnvHome：{target}。"
+                        + "请选择其他目录，或先把该 MyEnvHome 备份并移走。";
                 return false;
             }
         }
@@ -284,6 +277,19 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
         }
 
         return true;
+    }
+
+    /// <summary>错误预览时也要显示真正会被创建 / 使用的 MyEnvHome 路径。</summary>
+    private static string TryDescribeResolvedDataRoot(string selectedDirectory)
+    {
+        try
+        {
+            return AppPaths.ResolveDataRootSelection(selectedDirectory);
+        }
+        catch
+        {
+            return selectedDirectory;
+        }
     }
 
     private void ShowError(string message)
