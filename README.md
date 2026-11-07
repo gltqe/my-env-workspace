@@ -16,33 +16,9 @@
 
 MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 **WinUI 3 + Windows App SDK** 构建。它把 Nginx、MySQL 等常用服务和 Java 等语言环境集中到一个窗口里：下载安装、启动停止、切换版本、查看日志、修改配置，都可以在同一个界面完成。
 
-发布版是自包含的单文件 `MyEnv.exe`，目标电脑不需要安装 .NET 运行时或 Windows App SDK 运行时。
+这个项目也是一次 AI 主导开发的实践：从界面到核心逻辑主要由 AI 编写，作者负责需求定义、技术方案取舍和测试验收。
 
-### 系统截图
-
-|  |  |
-| --- | --- |
-| <img src="docs/screenshots/overview.png" width="440" alt="概览" /> | <img src="docs/screenshots/mysql-install.png" width="440" alt="服务安装" /> |
-| **概览**：运行状态、已安装版本和下载进度一目了然 | **服务安装**：多版本、下载源切换、暂停与断点续传 |
-| <img src="docs/screenshots/java-install.png" width="440" alt="语言环境" /> | <img src="docs/screenshots/settings.png" width="440" alt="设置" /> |
-| **语言环境**：OpenJDK 多版本安装与环境切换 | **设置**：外观、快捷键、数据根目录与配置目录 |
-
-### 服务与语言支持
-
-| 类别 | 组件 | 支持版本 | 状态与能力 |
-| --- | --- | --- | --- |
-| 服务 | Nginx | 1.30.6 / 1.28.3 | 可用：启动停止、端口修改、配置编辑、日志查看 |
-| 服务 | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | 可用：多实例、初始化设置、root 密码管理 |
-| 服务 | Redis | — | 菜单预留，暂不可用 |
-| 语言 | Java（OpenJDK） | 21.0.2 / 17.0.2 | 可用：多版本安装、当前用户环境切换 |
-| 语言 | Python / Rust | — | 菜单预留，暂不可用 |
-
-下载来源：
-
-- **Nginx**：`nginx.org` 官方源。
-- **MySQL**：`cdn.mysql.com` 官方源（8.4.13 与 9.7.4 为 LTS，5.7.44 来自官方归档）。
-- **Java**：OpenJDK（`jdk.java.net`）、Microsoft OpenJDK、Adoptium Temurin（GitHub）。
-- Nginx、MySQL 和 Java 都支持从本地已解压的目录导入。
+发布版是自包含的单文件 `MyEnv.exe`，下载即用，不需要安装 .NET 运行时或 Windows App SDK 运行时。
 
 ### 主要功能
 
@@ -84,6 +60,23 @@ dotnet run --project MyEnv\MyEnv.csproj
 ```
 
 `clean.bat` 用于清理 `MyEnv\bin`、`MyEnv\obj` 和构建产物。
+
+### 服务与语言支持
+
+| 类别 | 组件 | 支持版本 | 状态与能力 |
+| --- | --- | --- | --- |
+| 服务 | Nginx | 1.30.6 / 1.28.3 | 可用：启动停止、端口修改、配置编辑、日志查看 |
+| 服务 | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | 可用：多实例、初始化设置、root 密码管理 |
+| 服务 | Redis | — | 菜单预留，暂不可用 |
+| 语言 | Java（OpenJDK） | 21.0.2 / 17.0.2 | 可用：多版本安装、当前用户环境切换 |
+| 语言 | Python / Rust | — | 菜单预留，暂不可用 |
+
+下载来源：
+
+- **Nginx**：`nginx.org` 官方源。
+- **MySQL**：`cdn.mysql.com` 官方源（8.4.13 与 9.7.4 为 LTS，5.7.44 来自官方归档）。
+- **Java**：OpenJDK（`jdk.java.net`）、Microsoft OpenJDK、Adoptium Temurin（GitHub）。
+- Nginx、MySQL 和 Java 都支持从本地已解压的目录导入。
 
 ### 系统配置目录
 
@@ -139,6 +132,15 @@ clean.bat             清理编译产物
 README.md             中英双语文档
 ```
 
+### 系统截图
+
+|  |  |
+| --- | --- |
+| <img src="docs/screenshots/overview.png" width="440" alt="概览" /> | <img src="docs/screenshots/mysql-install.png" width="440" alt="服务安装" /> |
+| **概览**：运行状态、已安装版本和下载进度一目了然 | **服务安装**：多版本、下载源切换、暂停与断点续传 |
+| <img src="docs/screenshots/java-install.png" width="440" alt="语言环境" /> | <img src="docs/screenshots/settings.png" width="440" alt="设置" /> |
+| **语言环境**：OpenJDK 多版本安装与环境切换 | **设置**：外观、快捷键、数据根目录与配置目录 |
+
 ---
 
 ## English
@@ -147,33 +149,9 @@ README.md             中英双语文档
 
 MyEnv is a Windows desktop tool for managing local development environments, built with **WinUI 3 and the Windows App SDK**. It brings services such as Nginx and MySQL together with language runtimes such as Java into one window: install versions, start and stop services, switch environments, inspect logs, and edit configuration without leaving the app.
 
+The project is also an experiment in AI-led development: most of the code, from the UI to the core logic, was written by AI, while the author defined requirements, made technical trade-offs, and handled testing and acceptance.
+
 The published build is a self-contained single-file `MyEnv.exe`. Target machines do not need the .NET runtime or the Windows App SDK runtime installed.
-
-### Screenshots
-
-|  |  |
-| --- | --- |
-| <img src="docs/screenshots/overview.png" width="440" alt="Overview" /> | <img src="docs/screenshots/mysql-install.png" width="440" alt="Service installation" /> |
-| **Overview**: running state, installed versions, and download progress at a glance | **Service installation**: multiple versions, download sources, pause and resume |
-| <img src="docs/screenshots/java-install.png" width="440" alt="Language environments" /> | <img src="docs/screenshots/settings.png" width="440" alt="Settings" /> |
-| **Languages**: install multiple OpenJDK versions and switch environments | **Settings**: appearance, hotkey, data root, and configuration directories |
-
-### Supported services and languages
-
-| Category | Component | Versions | Status and capabilities |
-| --- | --- | --- | --- |
-| Service | Nginx | 1.30.6 / 1.28.3 | Available: start and stop, port editing, configuration editor, logs |
-| Service | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | Available: multiple instances, initialization settings, root password management |
-| Service | Redis | — | Menu placeholder, not available yet |
-| Language | Java (OpenJDK) | 21.0.2 / 17.0.2 | Available: multiple versions, active environment switching |
-| Language | Python / Rust | — | Menu placeholder, not available yet |
-
-Download sources:
-
-- **Nginx**: the official `nginx.org` source.
-- **MySQL**: the official `cdn.mysql.com` source (8.4.13 and 9.7.4 are LTS builds; 5.7.44 comes from the official archives).
-- **Java**: OpenJDK (`jdk.java.net`), Microsoft OpenJDK, and Adoptium Temurin (GitHub).
-- Nginx, MySQL, and Java also support importing from an already-extracted local folder.
 
 ### Highlights
 
@@ -215,6 +193,23 @@ dotnet run --project MyEnv\MyEnv.csproj
 ```
 
 `clean.bat` removes `MyEnv\bin`, `MyEnv\obj`, and the build output.
+
+### Supported services and languages
+
+| Category | Component | Versions | Status and capabilities |
+| --- | --- | --- | --- |
+| Service | Nginx | 1.30.6 / 1.28.3 | Available: start and stop, port editing, configuration editor, logs |
+| Service | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | Available: multiple instances, initialization settings, root password management |
+| Service | Redis | — | Menu placeholder, not available yet |
+| Language | Java (OpenJDK) | 21.0.2 / 17.0.2 | Available: multiple versions, active environment switching |
+| Language | Python / Rust | — | Menu placeholder, not available yet |
+
+Download sources:
+
+- **Nginx**: the official `nginx.org` source.
+- **MySQL**: the official `cdn.mysql.com` source (8.4.13 and 9.7.4 are LTS builds; 5.7.44 comes from the official archives).
+- **Java**: OpenJDK (`jdk.java.net`), Microsoft OpenJDK, and Adoptium Temurin (GitHub).
+- Nginx, MySQL, and Java also support importing from an already-extracted local folder.
 
 ### Data and configuration directories
 
@@ -269,3 +264,12 @@ build.bat             publish the single-file executable
 clean.bat             clean build output
 README.md             bilingual documentation
 ```
+
+### Screenshots
+
+|  |  |
+| --- | --- |
+| <img src="docs/screenshots/overview.png" width="440" alt="Overview" /> | <img src="docs/screenshots/mysql-install.png" width="440" alt="Service installation" /> |
+| **Overview**: running state, installed versions, and download progress at a glance | **Service installation**: multiple versions, download sources, pause and resume |
+| <img src="docs/screenshots/java-install.png" width="440" alt="Language environments" /> | <img src="docs/screenshots/settings.png" width="440" alt="Settings" /> |
+| **Languages**: install multiple OpenJDK versions and switch environments | **Settings**: appearance, hotkey, data root, and configuration directories |
