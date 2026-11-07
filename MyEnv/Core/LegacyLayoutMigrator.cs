@@ -146,6 +146,7 @@ public static class LegacyLayoutMigrator
     /// </summary>
     private static bool IsHomeInitialized() =>
         File.Exists(AppPaths.DataRootPointerFilePath)
+        || File.Exists(AppPaths.LegacyDataRootPointerFilePath)
         || Directory.Exists(AppPaths.DefaultConfigDirectory);
 
     /// <summary>

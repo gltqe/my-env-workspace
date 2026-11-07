@@ -279,22 +279,7 @@
                     SelectionChanged="ConfigEditor_SelectionChanged"
                     SelectionFlyout="{x:Null}"
                     Style="{StaticResource CodeRichEditBoxStyle}"
-                    TextChanged="ConfigEditor_TextChanged">
-                    <!--
-                        Ctrl+Shift+Z 和 Ctrl+Y 作为重做的兜底快捷键：
-                        PreviewKeyDown 能处理时不会触发这里，处理不到时由加速器补上。
-                    -->
-                    <RichEditBox.KeyboardAccelerators>
-                        <KeyboardAccelerator
-                            Key="Z"
-                            Invoked="RedoKeyboardAccelerator_Invoked"
-                            Modifiers="Control,Shift" />
-                        <KeyboardAccelerator
-                            Key="Y"
-                            Invoked="RedoKeyboardAccelerator_Invoked"
-                            Modifiers="Control" />
-                    </RichEditBox.KeyboardAccelerators>
-                </RichEditBox>
+                    TextChanged="ConfigEditor_TextChanged" />
 
                 <!-- 底部只保留完整文件路径；未保存状态用左侧文件列表中的圆点表示。 -->
                 <TextBlock

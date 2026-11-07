@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MyEnv.Models;
 
 namespace MyEnv.Core;
@@ -275,15 +276,29 @@ public sealed class AppRepository
             }
 
             var targetIsDefaultRoot = AppPaths.PathsEqual(target, AppPaths.DefaultHomeDirectory);
-            string? pointerBackup = null;
 
-            // 切回默认目录时，默认 MyEnvHome 里可能只剩下 data-root.json 指针。
-            // 先备份并删除指针，迁移失败时再恢复，避免目标目录非空导致移动失败。
+            // 自定义数据目录的位置记录在 exe 同级的 data-root.json。
+            // 如果 exe 所在目录不可写（例如放在 Program Files），迁移后指针会丢失，
+            // 下次启动就会误以为数据仍在默认目录，所以必须在搬动数据前就拦下来。
+            if (!targetIsDefaultRoot &&
+                !FileSystemHelper.CanWriteDirectory(AppPaths.AppDirectory, out var pointerError))
+            {
+                return OperationResult.Fail(
+                    "程序所在目录不可写，无法记录新的数据位置，迁移已取消。"
+                    + "请先把 MyEnv.exe 移到当前用户可写的目录后再试。"
+                    + Environment.NewLine
+                    + pointerError);
+            }
+
+            string? legacyPointerBackup = null;
+
+            // 只有旧版布局才会在默认 MyEnvHome 里留下 data-root.json 指针。
+            // 切回默认目录时先备份并删除它，迁移失败时再恢复，避免目标目录非空导致移动失败。
             if (targetIsDefaultRoot && Directory.Exists(target))
             {
                 var entries = Directory
                     .EnumerateFileSystemEntries(target)
-                    .Where(entry => !AppPaths.PathsEqual(entry, AppPaths.DataRootPointerFilePath))
+                    .Where(entry => !AppPaths.PathsEqual(entry, AppPaths.LegacyDataRootPointerFilePath))
                     .ToList();
 
                 if (entries.Count > 0)
@@ -292,11 +307,11 @@ public sealed class AppRepository
                         $"默认数据目录中还有其他文件，无法直接切回：{target}。请先手动清理该目录。");
                 }
 
-                if (File.Exists(AppPaths.DataRootPointerFilePath))
+                if (File.Exists(AppPaths.LegacyDataRootPointerFilePath))
                 {
-                    pointerBackup = await File.ReadAllTextAsync(
-                        AppPaths.DataRootPointerFilePath, cancellationToken);
-                    File.Delete(AppPaths.DataRootPointerFilePath);
+                    legacyPointerBackup = await File.ReadAllTextAsync(
+                        AppPaths.LegacyDataRootPointerFilePath, cancellationToken);
+                    File.Delete(AppPaths.LegacyDataRootPointerFilePath);
                 }
             }
 
@@ -308,7 +323,7 @@ public sealed class AppRepository
             }
             catch
             {
-                RestoreDataRootPointer(pointerBackup);
+                RestoreLegacyDataRootPointer(legacyPointerBackup);
                 throw;
             }
 
@@ -404,27 +419,25 @@ public sealed class AppRepository
     {
         try
         {
-            // 数据根目录内部不应该残留指针文件（默认根目录整体搬走时会带过去）。
-            var strayPointer = Path.Combine(dataRoot, AppConstants.DataRootPointerFileName);
-            if (File.Exists(strayPointer))
-            {
-                File.Delete(strayPointer);
-            }
+            // 指针文件不再放在 MyEnvHome 内，数据根目录里不应残留。
+            FileSystemHelper.TryDeleteFile(
+                Path.Combine(dataRoot, AppConstants.DataRootPointerFileName));
 
             if (AppPaths.PathsEqual(dataRoot, AppPaths.DefaultHomeDirectory))
             {
-                if (File.Exists(AppPaths.DataRootPointerFilePath))
-                {
-                    File.Delete(AppPaths.DataRootPointerFilePath);
-                }
-
+                FileSystemHelper.TryDeleteFile(AppPaths.DataRootPointerFilePath);
+                FileSystemHelper.TryDeleteFile(AppPaths.LegacyDataRootPointerFilePath);
                 return;
             }
 
-            Directory.CreateDirectory(AppPaths.DefaultHomeDirectory);
+            // 先写新指针，确认成功后再清理旧版指针；
+            // 顺序反过来会在写入失败时同时丢掉新旧两个位置记录。
             JsonFile.Save(
                 AppPaths.DataRootPointerFilePath,
                 new DataRootLocation { DataRoot = dataRoot });
+
+            FileSystemHelper.TryDeleteFile(AppPaths.LegacyDataRootPointerFilePath);
+            TryDeleteEmptyDirectory(AppPaths.DefaultHomeDirectory);
         }
         catch (Exception ex)
         {
@@ -432,7 +445,7 @@ public sealed class AppRepository
         }
     }
 
-    private static void RestoreDataRootPointer(string? pointerContent)
+    private static void RestoreLegacyDataRootPointer(string? pointerContent)
     {
         if (pointerContent is null)
         {
@@ -442,7 +455,7 @@ public sealed class AppRepository
         try
         {
             Directory.CreateDirectory(AppPaths.DefaultHomeDirectory);
-            File.WriteAllText(AppPaths.DataRootPointerFilePath, pointerContent);
+            File.WriteAllText(AppPaths.LegacyDataRootPointerFilePath, pointerContent);
         }
         catch (Exception ex)
         {
@@ -452,22 +465,48 @@ public sealed class AppRepository
 
     private static string ResolveDataRoot()
     {
-        try
+        // 新指针优先；旧版指针只读取一次，随后迁移到 exe 同级。
+        // 这里刻意不使用 JsonFile.Load：它在文件损坏时会写日志，
+        // 可能提前创建默认 MyEnvHome/logs，导致用户以为数据目录仍然存在。
+        var currentPointer = TryReadDataRootPointer(AppPaths.DataRootPointerFilePath);
+        var legacyPointer = currentPointer is null
+            ? TryReadDataRootPointer(AppPaths.LegacyDataRootPointerFilePath)
+            : null;
+        var dataRootText = currentPointer ?? legacyPointer;
+
+        if (!string.IsNullOrWhiteSpace(dataRootText))
         {
-            if (File.Exists(AppPaths.DataRootPointerFilePath))
+            try
             {
-                var pointer = JsonFile.Load<DataRootLocation>(AppPaths.DataRootPointerFilePath);
-                if (pointer is not null && !string.IsNullOrWhiteSpace(pointer.DataRoot))
+                var dataRoot = AppPaths.NormalizeDirectory(dataRootText);
+                Directory.CreateDirectory(dataRoot);
+
+                var pointerPersisted = currentPointer is not null;
+                if (AppPaths.PathsEqual(dataRoot, AppPaths.DefaultHomeDirectory))
                 {
-                    var dataRoot = AppPaths.NormalizeDirectory(pointer.DataRoot);
-                    Directory.CreateDirectory(dataRoot);
-                    return dataRoot;
+                    FileSystemHelper.TryDeleteFile(AppPaths.DataRootPointerFilePath);
+                    pointerPersisted = true;
                 }
+                else if (currentPointer is null)
+                {
+                    pointerPersisted = TryWriteDataRootPointer(dataRoot);
+                }
+
+                // 只要当前数据位置已经确认（新指针存在或成功写入），就清理旧版指针。
+                // 即使这次启动只读到了新指针，也要检查旧指针，避免默认 MyEnvHome 里
+                // 一直留着一个孤立的 data-root.json，看起来像第二个数据目录。
+                if (pointerPersisted)
+                {
+                    FileSystemHelper.TryDeleteFile(AppPaths.LegacyDataRootPointerFilePath);
+                    TryDeleteEmptyDirectory(AppPaths.DefaultHomeDirectory);
+                }
+
+                return dataRoot;
             }
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error($"读取数据根目录指针失败：{AppPaths.DataRootPointerFilePath}", ex);
+            catch (Exception ex)
+            {
+                AppLog.Error($"读取数据根目录指针失败：{dataRootText}", ex);
+            }
         }
 
         // 旧版允许单独修改配置目录，这个信息无法完整映射到单一数据根目录模型；
@@ -478,6 +517,65 @@ public sealed class AppRepository
         }
 
         return AppPaths.DefaultHomeDirectory;
+    }
+
+    /// <summary>读取指针文件里的数据根目录；文件不存在、内容无效或损坏时返回 null。</summary>
+    private static string? TryReadDataRootPointer(string pointerPath)
+    {
+        try
+        {
+            if (!File.Exists(pointerPath))
+            {
+                return null;
+            }
+
+            var json = File.ReadAllText(pointerPath);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return null;
+            }
+
+            var pointer = JsonSerializer.Deserialize<DataRootLocation>(json, JsonFile.Options);
+            return pointer is null || string.IsNullOrWhiteSpace(pointer.DataRoot)
+                ? null
+                : pointer.DataRoot.Trim();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool TryWriteDataRootPointer(string dataRoot)
+    {
+        try
+        {
+            JsonFile.Save(
+                AppPaths.DataRootPointerFilePath,
+                new DataRootLocation { DataRoot = dataRoot });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"写入数据根目录指针失败：{AppPaths.DataRootPointerFilePath}", ex);
+            return false;
+        }
+    }
+
+    private static void TryDeleteEmptyDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path) &&
+                !Directory.EnumerateFileSystemEntries(path).Any())
+            {
+                Directory.Delete(path);
+            }
+        }
+        catch
+        {
+            // 目录被占用或仍有文件时保留即可，不影响启动。
+        }
     }
 
     private static void TryCreateDirectory(string path, string label)

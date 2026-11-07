@@ -218,20 +218,21 @@ public sealed partial class InstallPage : Page, IComponentPage
     /// <summary>
     /// 确认 MySQL 的安装目录。
     /// 下载安装和复制导入时，如果默认安装目录包含中文，会让用户选择“更换目录 / 迁移 MyEnvHome / 仍然继续”，
-    /// 不会强制阻断安装。返回值中的字符串是自定义安装目录，null 表示使用默认目录。
+    /// 不会强制阻断安装。返回值中的字符串是自定义安装目录，null 表示使用默认目录；
+    /// ExecutableRelocationScheduled 表示已经安排“安装完成后退出并迁移 MyEnv.exe”。
     /// </summary>
-    private async Task<(bool Proceed, string? InstallDirectory)> ResolveMySqlInstallDirectoryAsync(
-        SupportedVersion version)
+    private async Task<(bool Proceed, string? InstallDirectory, bool ExecutableRelocationScheduled)>
+        ResolveMySqlInstallDirectoryAsync(SupportedVersion version)
     {
         if (_definition is null)
         {
-            return (false, null);
+            return (false, null, false);
         }
 
         var defaultInstallPath = _host.Repository.GetServiceInstallPath(_definition, version);
         if (MySqlService.IsPathSupported(version.Version, defaultInstallPath))
         {
-            return (true, null);
+            return (true, null, false);
         }
 
         var pathDialog = new MySqlAsciiPathDialog(
@@ -245,33 +246,81 @@ public sealed partial class InstallPage : Page, IComponentPage
 
         if (await pathDialog.ShowAsync() != ContentDialogResult.Primary)
         {
-            return (false, null);
+            return (false, null, false);
         }
 
         switch (pathDialog.Choice)
         {
             case MySqlInstallPathChoice.CustomDirectory:
-                return (true, pathDialog.CustomInstallDirectory);
+                return (true, pathDialog.CustomInstallDirectory, false);
 
             case MySqlInstallPathChoice.MigrateDataRoot:
                 var newDataRoot = pathDialog.NewDataRoot;
                 if (string.IsNullOrWhiteSpace(newDataRoot))
                 {
-                    return (false, null);
+                    return (false, null, false);
+                }
+
+                // 复选框默认勾选，用户可能没有注意。再确认一次，并允许改为只迁移数据；
+                // 取消则终止整个安装，避免用户以为没有勾选却把程序搬走。
+                var moveExecutable = pathDialog.MoveExecutable;
+                if (moveExecutable)
+                {
+                    var executableDialog = new SyncExecutableMigrationDialog(
+                        newDataRoot,
+                        SyncExecutableMigrationScenario.Install)
+                    {
+                        XamlRoot = XamlRoot
+                    };
+
+                    var executableChoice = await executableDialog.ShowAsync();
+                    if (executableChoice == ContentDialogResult.None)
+                    {
+                        return (false, null, false);
+                    }
+
+                    moveExecutable = executableChoice == ContentDialogResult.Primary;
                 }
 
                 // 迁移会移动整棵 MyEnvHome，运行中的服务和活动安装任务由 DataRootManager 统一拦截。
-                ShowInfoBar("正在迁移 MyEnvHome 数据根目录，请稍候…", InfoBarSeverity.Informational);
-                var outcome = await _host.DataRootManager.ChangeAsync(newDataRoot);
+                // exe 不会立刻移动，而是在本次安装结束、应用退出后由辅助进程完成。
+                ShowInfoBar(
+                    moveExecutable
+                        ? "正在迁移 MyEnvHome，并准备在安装完成后迁移 MyEnv.exe，请稍候…"
+                        : "正在迁移 MyEnvHome 数据根目录，请稍候…",
+                    InfoBarSeverity.Informational);
+
+                var outcome = await _host.DataRootManager.ChangeAsync(
+                    newDataRoot,
+                    moveExecutable);
+
                 if (!outcome.Success)
                 {
                     ShowInfoBar(outcome.Message, InfoBarSeverity.Error);
-                    return (false, null);
+                    return (false, null, false);
                 }
 
+                // 警告（例如 Java 环境需要重新激活）和 exe 迁移提示要一起显示，避免互相覆盖。
+                var migrationMessages = new List<string>();
                 if (!string.IsNullOrWhiteSpace(outcome.Warning))
                 {
-                    ShowInfoBar(outcome.Warning, InfoBarSeverity.Warning);
+                    migrationMessages.Add(outcome.Warning);
+                }
+
+                if (outcome.ExecutableRelocationScheduled)
+                {
+                    // 安装先继续；安装成功结束后会自动退出并重启，由辅助进程完成 exe 迁移。
+                    migrationMessages.Add(
+                        "数据目录已迁移，可以继续安装。本次安装完成后应用会自动重启，以完成 MyEnv.exe 迁移。");
+                }
+
+                if (migrationMessages.Count > 0)
+                {
+                    ShowInfoBar(
+                        string.Join(Environment.NewLine, migrationMessages),
+                        string.IsNullOrWhiteSpace(outcome.Warning)
+                            ? InfoBarSeverity.Success
+                            : InfoBarSeverity.Warning);
                 }
 
                 // 迁移后默认安装目录已经变成新位置，这里再校验一次，避免版本号本身包含非 ASCII 字符。
@@ -281,14 +330,14 @@ public sealed partial class InstallPage : Page, IComponentPage
                     ShowInfoBar(
                         MySqlService.BuildUnsupportedPathMessage(version.Version, migratedPath),
                         InfoBarSeverity.Error);
-                    return (false, null);
+                    return (false, null, false);
                 }
 
-                return (true, null);
+                return (true, null, outcome.ExecutableRelocationScheduled);
 
             default:
                 // 用户明确选择继续使用当前目录：不阻断，初始化阶段会给出具体错误。
-                return (true, null);
+                return (true, null, false);
         }
     }
 
@@ -526,8 +575,22 @@ public sealed partial class InstallPage : Page, IComponentPage
     /// <summary>把某个 MySQL 版本保存的设置同步到版本行的摘要。</summary>
     private void UpdateMySqlItemSettings(InstallVersionItem item)
     {
+        if (!IsMySql)
+        {
+            item.UpdateMySqlSettings(null);
+            return;
+        }
+
+        // 已安装的版本以安装记录里的端口为准：设置里留空端口时由安装器自动分配，
+        // 只有安装记录才知道最终用的是哪个端口。
+        var installedPort = _host.Repository.GetInstalledServices(ComponentId)
+            .FirstOrDefault(service =>
+                string.Equals(service.Version, item.VersionNumber, StringComparison.OrdinalIgnoreCase))
+            ?.Port;
+
         item.UpdateMySqlSettings(
-            IsMySql ? _host.MySqlSetupDrafts.Load(item.VersionNumber) : null);
+            _host.MySqlSetupDrafts.Load(item.VersionNumber),
+            installedPort);
     }
 
     /// <summary>
@@ -689,6 +752,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         // MySQL 的初始化设置按版本单独读取和保存，并且只作用于本次安装任务。
         // 版本号以用户在确认框里最终选择的为准，这样草稿不会挂到错误的版本上。
         MySqlInstallOptions? mySqlOptions = null;
+        var restartAfterRelocation = false;
         if (IsMySql)
         {
             _isStartingInstall = true;
@@ -701,7 +765,7 @@ public sealed partial class InstallPage : Page, IComponentPage
                 string? customInstallDirectory = null;
                 if (copyToInstallDirectory)
                 {
-                    var (proceed, installDirectory) =
+                    var (proceed, installDirectory, relocationScheduled) =
                         await ResolveMySqlInstallDirectoryAsync(version);
                     if (!proceed)
                     {
@@ -709,6 +773,7 @@ public sealed partial class InstallPage : Page, IComponentPage
                     }
 
                     customInstallDirectory = installDirectory;
+                    restartAfterRelocation = relocationScheduled;
                 }
                 else if (!await ConfirmUnsupportedInPlacePathAsync(version, folder))
                 {
@@ -735,7 +800,12 @@ public sealed partial class InstallPage : Page, IComponentPage
             }
         }
 
-        _host.InstallJobManager.Start(_definition, version, source, mySqlOptions);
+        _host.InstallJobManager.Start(
+            _definition,
+            version,
+            source,
+            mySqlOptions,
+            restartAfterRelocation);
     }
 
     private void SetLocalDetectionBusy(bool busy)
@@ -849,14 +919,17 @@ public sealed partial class InstallPage : Page, IComponentPage
             // 下载安装解压出来的一定是没有 data 的新目录，必须确认该版本的初始化设置。
             // 路径检查和设置都只影响当前这一次安装。
             MySqlInstallOptions? mySqlOptions = null;
+            var restartAfterRelocation = false;
             if (IsMySql)
             {
-                var (proceed, installDirectory) =
+                var (proceed, installDirectory, relocationScheduled) =
                     await ResolveMySqlInstallDirectoryAsync(item.Version);
                 if (!proceed)
                 {
                     return;
                 }
+
+                restartAfterRelocation = relocationScheduled;
 
                 var (configured, options) = await ResolveMySqlInstallOptionsAsync(
                     item.Version,
@@ -874,7 +947,12 @@ public sealed partial class InstallPage : Page, IComponentPage
             }
 
             // 同版本已暂停时，Start 会沿用任务原来的来源继续下载，不会切换到当前列表选中的来源。
-            _host.InstallJobManager.Start(_definition, download, selection, mySqlOptions);
+            _host.InstallJobManager.Start(
+                _definition,
+                download,
+                selection,
+                mySqlOptions,
+                restartAfterRelocation);
         }
         finally
         {
@@ -1005,6 +1083,9 @@ public sealed partial class InstallPage : Page, IComponentPage
                 item.IsBusy = false;
                 item.IsPaused = false;
                 ApplyProgress(item, job);
+
+                // 安装记录里已经写入真实端口，立即刷新摘要，避免仍显示“端口自动分配”。
+                UpdateMySqlItemSettings(item);
                 RefreshAllInstalledHint();
                 if (job.Definition.Kind == ComponentKind.Language)
                 {

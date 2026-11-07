@@ -7,6 +7,10 @@ public static class AppConstants
 {
     public const string DefaultAppName = "MyEnv";
 
+    // 程序自身的文件名，用于单文件发布检测和 exe 迁移。
+    public const string ApplicationExecutableFileName = "MyEnv.exe";
+    public const string ApplicationAssemblyFileName = "MyEnv.dll";
+
     // 数据目录与文件名
     // 所有运行时数据默认集中在 exe 同级的 MyEnvHome 目录，方便整体备份或迁移。
     // 用户只能修改“数据根目录”，config/cache/logs/services/languages 都由它派生。
@@ -14,6 +18,14 @@ public static class AppConstants
     public const string MigrationStagingFolderName = "MyEnvHome.migrating";
     public const string DataRootPointerFileName = "data-root.json";
     public const string LegacyConfigPointerFileName = "config-location.json";
+
+    // 迁移 MyEnv.exe 时使用：计划文件放在旧 exe 旁边，由退出后运行的辅助进程读取；
+    // 结果文件放在临时目录，下一次启动时读取并向用户提示迁移成功或失败。
+    public const string RelocationPlanFileName = "MyEnv.relocate.json";
+    public const string RelocationResultFileName = "MyEnv-relocation-result.txt";
+
+    // 安装完成并安排好 exe 迁移后，先显示提示再自动退出；给用户留出看清提示的时间。
+    public const int RelocationRestartDelayMilliseconds = 2000;
     public const string DefaultConfigFolderName = "config";
     public const string SettingsFileName = "settings.json";
     public const string InstalledServicesFileName = "installed-services.json";

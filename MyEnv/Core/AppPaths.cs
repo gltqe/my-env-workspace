@@ -4,19 +4,35 @@ namespace MyEnv.Core;
 /// 应用相关路径。默认数据根目录是 exe 同级的 MyEnvHome，
 /// 用户可以在设置中整体切换数据根目录；config / cache / logs / services / languages
 /// 始终是数据根目录下的固定子目录，不再单独配置。
-/// 自定义位置记录在默认 MyEnvHome 下的 data-root.json 指针文件中。
+/// 自定义位置记录在 exe 同级的 data-root.json 指针文件中：它不是一个目录，
+/// 因此即使数据和 exe 分开存放，也只会存在一个 MyEnvHome。
 /// </summary>
 public static class AppPaths
 {
     /// <summary>exe 所在目录。单文件发布时也指向 exe 本身所在目录。</summary>
     public static string AppDirectory { get; } = ResolveAppDirectory();
 
+    /// <summary>当前正在运行的 exe 路径。单文件发布时就是用户双击的那个文件。</summary>
+    public static string ExecutablePath =>
+        Environment.ProcessPath
+        ?? Path.Combine(AppDirectory, AppConstants.ApplicationExecutableFileName);
+
     /// <summary>默认数据根目录：exe 同级的 MyEnvHome。</summary>
     public static string DefaultHomeDirectory =>
         Path.Combine(AppDirectory, AppConstants.HomeFolderName);
 
-    /// <summary>数据根目录指针文件。固定放在默认 MyEnvHome 下，避免“配置里记录配置位置”的循环依赖。</summary>
+    /// <summary>
+    /// 数据根目录指针文件。放在 exe 同级而不是 MyEnvHome 内，
+    /// 这样数据迁走时不会留下一个“只有指针文件”的第二份 MyEnvHome。
+    /// </summary>
     public static string DataRootPointerFilePath =>
+        Path.Combine(AppDirectory, AppConstants.DataRootPointerFileName);
+
+    /// <summary>
+    /// 旧版指针文件：曾经放在默认 MyEnvHome 内。启动时仍会读取一次，
+    /// 成功读取后自动迁移到 exe 同级，并清理旧的指针目录。
+    /// </summary>
+    public static string LegacyDataRootPointerFilePath =>
         Path.Combine(DefaultHomeDirectory, AppConstants.DataRootPointerFileName);
 
     public static string DefaultConfigDirectory => GetConfigDirectory(DefaultHomeDirectory);
@@ -90,6 +106,22 @@ public static class AppPaths
         }
 
         return Path.Combine(normalized, AppConstants.HomeFolderName);
+    }
+
+    /// <summary>
+    /// 计算“数据根目录和 exe 位于同一层”时，exe 应该放在哪里。
+    /// 例如数据根目录是 D:\Tools\MyEnvHome，exe 就是 D:\Tools\MyEnv.exe。
+    /// </summary>
+    public static string GetExecutablePathForDataRoot(string dataRoot)
+    {
+        var normalizedRoot = NormalizeDirectory(dataRoot);
+        var parent = Path.GetDirectoryName(normalizedRoot);
+        if (string.IsNullOrWhiteSpace(parent))
+        {
+            throw new IOException($"无法确定数据根目录的上级目录：{normalizedRoot}");
+        }
+
+        return Path.Combine(parent, Path.GetFileName(ExecutablePath));
     }
 
     /// <summary>默认数据根目录的友好说明，不在界面展示当前电脑上的绝对路径。</summary>

@@ -202,24 +202,32 @@
                                                         FontSize="16"
                                                         FontWeight="SemiBold"
                                                         Text="{x:Bind VersionNumber}" />
+                                                    <!--
+                                                        标签统一固定高度并把文字垂直居中：
+                                                        只靠 Padding 时 Border 会被行高拉伸，文字会贴在顶部。
+                                                    -->
                                                     <Border
-                                                        Padding="7,2"
+                                                        Height="20"
+                                                        Padding="8,0"
                                                         VerticalAlignment="Center"
                                                         Background="{ThemeResource AccentFillColorSecondaryBrush}"
-                                                        CornerRadius="8"
+                                                        CornerRadius="10"
                                                         Visibility="{x:Bind IsRecommended, Converter={StaticResource BoolToVisibility}}">
                                                         <TextBlock
+                                                            VerticalAlignment="Center"
                                                             FontSize="11"
                                                             Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
                                                             Text="推荐" />
                                                     </Border>
                                                     <Border
-                                                        Padding="7,2"
+                                                        Height="20"
+                                                        Padding="8,0"
                                                         VerticalAlignment="Center"
                                                         Background="{ThemeResource SubtleFillColorTertiaryBrush}"
-                                                        CornerRadius="8"
+                                                        CornerRadius="10"
                                                         Visibility="{x:Bind IsInstalled, Converter={StaticResource BoolToVisibility}, Mode=OneWay}">
                                                         <TextBlock
+                                                            VerticalAlignment="Center"
                                                             FontSize="11"
                                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                             Text="已安装" />

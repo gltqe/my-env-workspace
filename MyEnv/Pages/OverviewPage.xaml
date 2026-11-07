@@ -27,10 +27,9 @@
                 </Button>
             </Grid>
 
-            <!-- 顶部统计卡片 -->
+            <!-- 顶部统计卡片：运行中的服务、已安装服务版本、已安装语言版本 -->
             <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
@@ -122,38 +121,6 @@
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="已安装语言版本" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
-
-                <Border Grid.Column="3" Style="{StaticResource CardStyle}">
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Border
-                            Width="40"
-                            Height="40"
-                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                            CornerRadius="8">
-                            <FontIcon
-                                FontSize="18"
-                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                Glyph="&#xE8D4;" />
-                        </Border>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock
-                                x:Name="ActiveJavaText"
-                                FontSize="20"
-                                FontWeight="SemiBold"
-                                Text="未设置"
-                                TextTrimming="CharacterEllipsis" />
-                            <TextBlock
-                                x:Name="ActiveJavaHintText"
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="当前 Java 环境" />
                         </StackPanel>
                     </Grid>
                 </Border>

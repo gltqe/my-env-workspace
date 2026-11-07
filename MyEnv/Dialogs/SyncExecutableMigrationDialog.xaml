@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="MyEnv.Dialogs.SyncExecutableMigrationDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="确认同步迁移 MyEnv.exe"
+    CloseButtonText="取消"
+    DefaultButton="Primary"
+    PrimaryButtonText="同步迁移"
+    SecondaryButtonText="只迁移数据">
+    <ContentDialog.Resources>
+        <x:Double x:Key="ContentDialogMaxWidth">560</x:Double>
+    </ContentDialog.Resources>
+
+    <StackPanel Spacing="12">
+        <!--
+            复选框是默认勾选的，很多用户可能直接点“继续安装”或“开始迁移”而没有注意。
+            这里再明确说明迁移顺序，并允许用户改为只迁移数据或取消。
+        -->
+        <TextBlock
+            FontWeight="SemiBold"
+            Text="你勾选了“将MyEnv.exe同步迁移到此文件夹下”。"
+            TextWrapping="Wrap" />
+
+        <TextBlock
+            x:Name="ScenarioHintText"
+            TextWrapping="Wrap" />
+
+        <Border
+            Padding="12"
+            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+            CornerRadius="6">
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="MyEnv.exe 将移动到" />
+                <TextBlock
+                    x:Name="TargetExecutableText"
+                    FontFamily="Consolas"
+                    FontSize="12"
+                    IsTextSelectionEnabled="True"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <TextBlock
+            FontSize="12"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Text="如果只想迁移数据、不移动程序位置，请选择“只迁移数据”。选择“取消”会终止本次操作。"
+            TextWrapping="Wrap" />
+    </StackPanel>
+</ContentDialog>

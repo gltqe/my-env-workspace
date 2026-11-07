@@ -79,6 +79,22 @@
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Text="迁移前需要先停止所有运行中的服务，并且不能有正在进行的安装任务。"
                 TextWrapping="Wrap" />
+
+            <!--
+                exe 不能在运行时移动，所以这里只登记计划：应用退出后由辅助进程完成移动。
+                勾选后，MyEnv.exe 会移动到新 MyEnvHome 的上级目录，和安装目录保持一致。
+            -->
+            <CheckBox
+                x:Name="MoveExecutableCheckBox"
+                Margin="0,4,0,0"
+                Checked="MoveExecutableCheckBox_Changed"
+                Content="将MyEnv.exe同步迁移到此文件夹下"
+                Unchecked="MoveExecutableCheckBox_Changed" />
+            <TextBlock
+                x:Name="ExecutableRelocationHint"
+                FontSize="12"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap" />
         </StackPanel>
 
         <RadioButton

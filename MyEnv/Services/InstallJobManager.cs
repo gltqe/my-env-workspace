@@ -58,12 +58,15 @@ public sealed class InstallJobManager
     /// <summary>
     /// 开始一个新任务；如果同一版本已暂停，则直接用原来源继续。
     /// 已完成的版本会被调用方的“是否已安装”检查拦住，不会走到这里。
+    /// restartAfterCompletion 用于“安装完成后需要自动退出并重启”的场景，
+    /// 例如 MySQL 中文路径迁移时同步迁移了 MyEnv.exe。
     /// </summary>
     public InstallJob Start(
         ComponentDefinition definition,
         SupportedVersion version,
         InstallSourceSelection source,
-        ComponentInstallOptions? installOptions = null)
+        ComponentInstallOptions? installOptions = null,
+        bool restartAfterCompletion = false)
     {
         var key = BuildKey(definition.Id, version.Version);
         if (_jobs.TryGetValue(key, out var existing))
@@ -88,7 +91,8 @@ public sealed class InstallJobManager
             Definition = definition,
             Version = version,
             Source = source,
-            InstallOptions = installOptions
+            InstallOptions = installOptions,
+            RestartAfterCompletion = restartAfterCompletion
         };
 
         _jobs[key] = job;

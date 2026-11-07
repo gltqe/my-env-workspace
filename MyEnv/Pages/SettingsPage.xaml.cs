@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
 using MyEnv.Core;
+using MyEnv.Dialogs;
 using MyEnv.Models;
 using MyEnv.ViewModels;
 using Windows.Foundation;
@@ -140,6 +141,37 @@ public sealed partial class SettingsPage : Page
     private void RefreshDirectoryTexts()
     {
         DataRootTextBox.Text = _host.Repository.DataRoot;
+        ExecutablePathTextBox.Text = AppPaths.ExecutablePath;
+
+        var canRelocate = false;
+        var hint = string.Empty;
+
+        try
+        {
+            var targetExecutable = AppPaths.GetExecutablePathForDataRoot(_host.Repository.DataRoot);
+            var coLocated = AppPaths.PathsEqual(targetExecutable, AppPaths.ExecutablePath);
+
+            if (coLocated)
+            {
+                hint = "MyEnv.exe 已经与数据根目录位于同一个目录，备份时直接复制整个文件夹即可。";
+            }
+            else if (!AppRelocationService.IsSelfRelocationSupported)
+            {
+                hint = "当前不是单文件发布版，无法自动迁移 MyEnv.exe。如需移动程序，请手动移动整个程序文件夹。";
+            }
+            else
+            {
+                canRelocate = true;
+                hint = $"与数据根目录同级的程序位置：{targetExecutable}。点击“迁移程序”后，应用会在退出时自动移动并重新启动。";
+            }
+        }
+        catch (Exception ex)
+        {
+            hint = $"无法计算程序位置：{ex.Message}";
+        }
+
+        ExecutableLocationHint.Text = hint;
+        RelocateExecutableButton.IsEnabled = canRelocate && !_isChangingDataRoot;
     }
 
     private bool SaveSettingsOrReport()
@@ -255,7 +287,7 @@ public sealed partial class SettingsPage : Page
         var folder = await FolderPickerHelper.PickFolderAsync();
         if (folder is not null)
         {
-            await ApplyDataRootAsync(folder);
+            await ShowMigrationDialogAsync(folder);
         }
     }
 
@@ -266,7 +298,45 @@ public sealed partial class SettingsPage : Page
             return;
         }
 
-        await ApplyDataRootAsync(AppPaths.DefaultHomeDirectory);
+        await ShowMigrationDialogAsync(AppPaths.DefaultHomeDirectory);
+    }
+
+    /// <summary>
+    /// 先弹出确认对话框，展示迁移前后的路径，并由用户决定是否将 MyEnv.exe 同步迁移到新文件夹。
+    /// 只有用户点击“开始迁移”后才真正搬动数据目录。
+    /// </summary>
+    private async Task ShowMigrationDialogAsync(string selectedDirectory)
+    {
+        string target;
+        try
+        {
+            target = AppPaths.ResolveDataRootSelection(selectedDirectory);
+        }
+        catch (Exception ex)
+        {
+            ReportMessage($"所选位置无效：{ex.Message}", InfoBarSeverity.Error);
+            return;
+        }
+
+        if (AppPaths.PathsEqual(target, _host.Repository.DataRoot))
+        {
+            ReportMessage(
+                "数据根目录没有变化。如果只想移动 MyEnv.exe，请使用“程序位置”中的“迁移程序”。",
+                InfoBarSeverity.Informational);
+            return;
+        }
+
+        var dialog = new DataRootMigrationDialog(_host.Repository.DataRoot, target)
+        {
+            XamlRoot = XamlRoot
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        await ApplyDataRootAsync(target, dialog.MoveExecutable);
     }
 
     /// <summary>
@@ -274,19 +344,43 @@ public sealed partial class SettingsPage : Page
     /// config/cache/logs/services/languages 会作为一个整体移动，
     /// 因此先确认没有服务或安装任务在运行，避免 exe、日志或下载文件被占用导致搬迁失败。
     /// </summary>
-    private async Task ApplyDataRootAsync(string path)
+    private async Task ApplyDataRootAsync(string path, bool moveExecutable)
     {
         if (_isChangingDataRoot)
         {
             return;
         }
 
+        // 复选框默认勾选，用户可能没注意。真正搬迁前再确认一次，
+        // 允许改为只迁移数据，避免程序被意外搬走。
+        if (moveExecutable)
+        {
+            var executableDialog = new SyncExecutableMigrationDialog(
+                path,
+                SyncExecutableMigrationScenario.DataRoot)
+            {
+                XamlRoot = XamlRoot
+            };
+
+            var executableChoice = await executableDialog.ShowAsync();
+            if (executableChoice == ContentDialogResult.None)
+            {
+                return;
+            }
+
+            moveExecutable = executableChoice == ContentDialogResult.Primary;
+        }
+
         SetDataRootBusy(true);
         try
         {
-            App.ShowToast("正在检查并迁移数据根目录，请稍候…", InfoBarSeverity.Informational);
+            App.ShowToast(
+                moveExecutable
+                    ? "正在迁移数据根目录，并准备移动 MyEnv.exe，请稍候…"
+                    : "正在检查并迁移数据根目录，请稍候…",
+                InfoBarSeverity.Informational);
 
-            var outcome = await _host.DataRootManager.ChangeAsync(path);
+            var outcome = await _host.DataRootManager.ChangeAsync(path, moveExecutable);
             if (!outcome.Success)
             {
                 ReportMessage(outcome.Message, InfoBarSeverity.Error);
@@ -296,22 +390,137 @@ public sealed partial class SettingsPage : Page
 
             RefreshDirectoryTexts();
 
-            // 迁移成功但 Java 环境需要手动重新激活时，用警告样式提醒，不吞掉这个信息。
-            if (string.IsNullOrWhiteSpace(outcome.Warning))
-            {
-                App.ShowToast(outcome.Message);
-            }
-            else
+            // 迁移成功但 Java 环境需要手动重新激活、或 exe 未能安排迁移时，用警告样式提醒。
+            if (!string.IsNullOrWhiteSpace(outcome.Warning))
             {
                 ReportMessage(
                     outcome.Message + Environment.NewLine + outcome.Warning,
                     InfoBarSeverity.Warning);
+            }
+
+            if (outcome.ExecutableRelocationScheduled)
+            {
+                // 数据已经搬完，exe 还在运行；这里询问是否立刻退出完成迁移。
+                await ConfirmRestartForRelocationAsync(outcome.TargetExecutablePath);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(outcome.Warning))
+            {
+                App.ShowToast(outcome.Message);
             }
         }
         finally
         {
             SetDataRootBusy(false);
         }
+    }
+
+    /// <summary>
+    /// 数据迁移完成后引导用户重启。点击“立即重启”会正常退出应用，
+    /// 隐藏的辅助进程随后把 exe 搬到新位置并重新启动。
+    /// </summary>
+    private async Task ConfirmRestartForRelocationAsync(string? targetExecutable)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "数据已迁移",
+            Content = new TextBlock
+            {
+                Text = "MyEnv.exe 将在退出应用后自动移动到新位置，并重新启动。"
+                       + (string.IsNullOrWhiteSpace(targetExecutable)
+                           ? string.Empty
+                           : Environment.NewLine + Environment.NewLine + targetExecutable),
+                TextWrapping = TextWrapping.Wrap
+            },
+            PrimaryButtonText = "立即重启",
+            CloseButtonText = "稍后",
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            App.Shell?.RequestExit();
+            return;
+        }
+
+        App.ShowToast("数据已迁移。MyEnv.exe 会在下次退出应用时自动移动并重启。");
+    }
+
+    /// <summary>
+    /// 只迁移程序位置：数据目录保持不变，把 exe 搬到当前 MyEnvHome 的上级目录。
+    /// 适用于之前只迁移过数据、程序仍留在旧目录的情况。
+    /// </summary>
+    private async void RelocateExecutable_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isChangingDataRoot)
+        {
+            return;
+        }
+
+        if (!AppRelocationService.IsSelfRelocationSupported)
+        {
+            ReportMessage(
+                "当前不是单文件发布版，无法自动迁移 MyEnv.exe。请手动移动整个程序文件夹。",
+                InfoBarSeverity.Warning);
+            return;
+        }
+
+        var validation = AppRelocationService.ValidateTarget(_host.Repository.DataRoot);
+        if (!validation.Success)
+        {
+            ReportMessage(validation.Message, InfoBarSeverity.Error);
+            return;
+        }
+
+        var targetExecutable = AppPaths.GetExecutablePathForDataRoot(_host.Repository.DataRoot);
+        if (AppPaths.PathsEqual(targetExecutable, AppPaths.ExecutablePath))
+        {
+            ReportMessage("MyEnv.exe 已经与数据根目录位于同一目录，无需移动。", InfoBarSeverity.Informational);
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "迁移程序位置",
+            Content = new TextBlock
+            {
+                Text = "MyEnv.exe 当前所在："
+                       + Environment.NewLine
+                       + AppPaths.ExecutablePath
+                       + Environment.NewLine
+                       + Environment.NewLine
+                       + "将移动到："
+                       + Environment.NewLine
+                       + targetExecutable
+                       + Environment.NewLine
+                       + Environment.NewLine
+                       + "点击“退出并迁移”后应用会关闭，移动完成后自动重新启动。",
+                TextWrapping = TextWrapping.Wrap
+            },
+            PrimaryButtonText = "退出并迁移",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        // 先把按钮和进度状态锁住，避免用户在退出前重复点击。
+        SetDataRootBusy(true);
+        var scheduleResult = AppRelocationService.Schedule(_host.Repository.DataRoot);
+        if (!scheduleResult.Success)
+        {
+            SetDataRootBusy(false);
+            ReportMessage(scheduleResult.Message, InfoBarSeverity.Error);
+            return;
+        }
+
+        App.Shell?.RequestExit();
     }
 
     private void SetDataRootBusy(bool busy)
@@ -321,11 +530,19 @@ public sealed partial class SettingsPage : Page
         UseDefaultDataRootButton.IsEnabled = !busy;
         DataRootProgressRing.IsActive = busy;
         DataRootProgressRing.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+
+        // 迁移过程中程序位置也可能变化，统一在这里刷新按钮状态。
+        RefreshDirectoryTexts();
     }
 
     private void OpenDataRoot_Click(object sender, RoutedEventArgs e)
     {
         FileSystemHelper.OpenInExplorer(_host.Repository.DataRoot);
+    }
+
+    private void OpenExecutableDirectory_Click(object sender, RoutedEventArgs e)
+    {
+        FileSystemHelper.OpenInExplorer(AppPaths.AppDirectory);
     }
 
     private void OpenConfigDirectory_Click(object sender, RoutedEventArgs e)

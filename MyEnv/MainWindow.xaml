@@ -22,11 +22,11 @@
                 Orientation="Horizontal"
                 Spacing="10"
                 IsHitTestVisible="False">
-                <Image Width="18" Height="18" Source="Assets/app.png" />
+                <Image Width="22" Height="22" Source="Assets/app.png" />
                 <TextBlock
                     x:Name="AppTitleText"
                     VerticalAlignment="Center"
-                    FontSize="12"
+                    FontSize="14"
                     FontWeight="SemiBold"
                     Text="MyEnv" />
             </StackPanel>
@@ -50,6 +50,49 @@
                 <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent" />
                 <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="Transparent" />
             </NavigationView.Resources>
+
+            <!--
+                设置入口只保留齿轮按钮：不放进 FooterMenuItems，
+                这样鼠标悬停时只高亮这一个按钮，而不是整行菜单。
+            -->
+            <NavigationView.PaneFooter>
+                <!--
+                    选中的强调色底放在按钮外层，直接引用主题资源；
+                    按钮自身只负责悬停 / 按下 / 聚焦，避免默认模板把选中底色覆盖掉。
+                -->
+                <Grid
+                    Width="32"
+                    Height="32"
+                    Margin="8,4,0,10"
+                    HorizontalAlignment="Left">
+                    <Border
+                        x:Name="SettingsSelectedIndicator"
+                        Background="{ThemeResource AccentFillColorSecondaryBrush}"
+                        CornerRadius="6"
+                        Visibility="Collapsed" />
+                    <Button
+                        x:Name="SettingsNavButton"
+                        AutomationProperties.Name="设置"
+                        Click="SettingsNavButton_Click"
+                        Style="{StaticResource SettingsIconButtonStyle}">
+                        <!-- 两个图标分别使用普通文字色和强调色底上的文字色，避免在代码里查找主题画刷。 -->
+                        <Grid>
+                            <FontIcon
+                                x:Name="SettingsNavIcon"
+                                FontSize="14"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                Glyph="&#xE713;" />
+                            <FontIcon
+                                x:Name="SettingsNavIconSelected"
+                                FontSize="14"
+                                Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                                Glyph="&#xE713;"
+                                Visibility="Collapsed" />
+                        </Grid>
+                    </Button>
+                </Grid>
+            </NavigationView.PaneFooter>
+
             <Frame x:Name="ContentFrame" Background="Transparent" />
         </NavigationView>
 

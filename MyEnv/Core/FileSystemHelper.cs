@@ -110,6 +110,32 @@ public static class FileSystemHelper
         }
     }
 
+    /// <summary>
+    /// 通过创建临时文件验证目录是否可写。目录不存在时会先尝试创建。
+    /// 迁移数据目录时，exe 同级需要写入 data-root.json，因此必须提前确认这里可写。
+    /// </summary>
+    public static bool CanWriteDirectory(string directory, out string error)
+    {
+        error = string.Empty;
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var probePath = Path.Combine(directory, $".myenv-write-{Guid.NewGuid():N}.tmp");
+            using (File.Create(probePath))
+            {
+                // 只验证能否创建文件；文件句柄在 using 结束时释放。
+            }
+
+            File.Delete(probePath);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = $"{directory}：{ex.Message}";
+            return false;
+        }
+    }
+
     /// <summary>确保某个路径位于指定根目录内，防止压缩包路径穿越。</summary>
     public static bool IsPathInside(string candidatePath, string rootPath)
     {

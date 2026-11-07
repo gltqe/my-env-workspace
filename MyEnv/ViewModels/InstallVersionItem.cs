@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using MyEnv.Core;
 using MyEnv.Models;
 
 namespace MyEnv.ViewModels;
@@ -91,8 +92,10 @@ public sealed partial class InstallVersionItem : ObservableObject
     /// <summary>
     /// 按照该版本保存的设置刷新摘要。
     /// draft 为 null 表示当前组件不是 MySQL，直接隐藏设置入口。
+    /// installedPort 不为 null 表示该版本已经安装，摘要显示真实分配的端口，
+    /// 而不是设置草稿里“端口自动分配”的描述。
     /// </summary>
-    public void UpdateMySqlSettings(MySqlSetupDraftSnapshot? draft)
+    public void UpdateMySqlSettings(MySqlSetupDraftSnapshot? draft, int? installedPort = null)
     {
         if (draft is null)
         {
@@ -102,18 +105,31 @@ public sealed partial class InstallVersionItem : ObservableObject
         }
 
         ShowMySqlSettings = true;
+        var isInstalled = installedPort is >= AppConstants.MinTcpPort and <= AppConstants.MaxTcpPort;
+
         if (!draft.Exists)
         {
-            MySqlSettingsSummary = "未设置：首次安装前会先确认端口和 root 密码";
+            MySqlSettingsSummary = isInstalled
+                ? $"已安装：端口 {installedPort} · 连接范围沿用原实例"
+                : "未设置：首次安装前会先确认端口和 root 密码";
             return;
         }
 
-        var portText = draft.Port is int port ? $"端口 {port}" : "端口自动分配";
+        // 安装时留空端口会由安装器自动寻找空闲端口；安装完成后必须以安装记录里的
+        // 实际端口为准，否则界面会一直显示“端口自动分配”。
+        var portText = isInstalled
+            ? draft.Port is null
+                ? $"端口 {installedPort}（自动分配）"
+                : $"端口 {installedPort}"
+            : draft.Port is int port
+                ? $"端口 {port}"
+                : "端口自动分配";
         var scopeText = draft.RootAccessScope == MySqlRootAccessScope.AnyHost
             ? "允许任意主机"
             : "仅本机";
         var passwordText = draft.HasPassword ? "root 密码已保存" : "root 密码安装时生成";
-        MySqlSettingsSummary = $"已保存：{portText} · {scopeText} · {passwordText}";
+        var prefix = isInstalled ? "已安装" : "已保存";
+        MySqlSettingsSummary = $"{prefix}：{portText} · {scopeText} · {passwordText}";
     }
 
     // ------------------------------------------------------------ 安装进度

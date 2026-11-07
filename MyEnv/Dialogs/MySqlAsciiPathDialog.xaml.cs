@@ -30,6 +30,7 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
 
     private string? _selectedInstallParent;
     private string? _selectedDataRoot;
+    private string? _targetExecutable;
 
     public MySqlAsciiPathDialog(
         string displayName,
@@ -46,20 +47,25 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
                          + "当前默认安装目录不符合要求，你可以更换安装目录，或者把整个 MyEnvHome 迁移到英文路径。";
         DefaultInstallPathText.Text = defaultInstallPath;
 
-        // 默认选中“仍然使用当前目录”，用户直接点“继续安装”也能开始，不做强制阻断。
-        UseCurrentRadioButton.IsChecked = true;
+        // 默认选中推荐方案“更换 MySQL 安装目录”，用户需要主动选择纯英文的父目录。
+        // 仍然保留“迁移整个 MyEnvHome”和“仍然使用当前目录”，不做强制阻断。
+        CustomDirectoryRadioButton.IsChecked = true;
+        InitializeExecutableChoice();
         UpdateChoicePanels();
     }
 
     /// <summary>用户选择的处理方式。</summary>
     public MySqlInstallPathChoice Choice { get; private set; } =
-        MySqlInstallPathChoice.UseCurrentDirectory;
+        MySqlInstallPathChoice.CustomDirectory;
 
     /// <summary>自定义安装目录的最终路径（父目录 + 版本号）；其他选择时为 null。</summary>
     public string? CustomInstallDirectory { get; private set; }
 
     /// <summary>迁移后的新 MyEnvHome 根目录；其他选择时为 null。</summary>
     public string? NewDataRoot { get; private set; }
+
+    /// <summary>是否在迁移数据目录后，同时安排 MyEnv.exe 在退出应用时移动。</summary>
+    public bool MoveExecutable { get; private set; }
 
     private void ChoiceRadioButton_Checked(object sender, RoutedEventArgs e)
     {
@@ -120,12 +126,91 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
         if (TryValidateSelectedDataRoot(out var target, out var error))
         {
             NewDataRootText.Text = $"新的 MyEnvHome：{target}";
+            UpdateExecutableChoice(target);
             HideError();
             return;
         }
 
         NewDataRootText.Text = $"新的 MyEnvHome：{TryDescribeResolvedDataRoot(folder)}";
+        ResetExecutableChoice();
         ShowError(error);
+    }
+
+    /// <summary>选择有效的数据根目录后，再按目标位置初始化“同步迁移 exe”选项。</summary>
+    private void UpdateExecutableChoice(string targetDataRoot)
+    {
+        _targetExecutable = null;
+
+        if (!AppRelocationService.IsSelfRelocationSupported)
+        {
+            MoveExecutableCheckBox.IsChecked = false;
+            MoveExecutableCheckBox.IsEnabled = false;
+            ExecutableRelocationHint.Text =
+                "当前不是单文件发布版，无法自动移动 MyEnv.exe，本次只迁移数据目录。";
+            return;
+        }
+
+        try
+        {
+            _targetExecutable = AppRelocationService.GetTargetExecutablePath(targetDataRoot);
+        }
+        catch (Exception ex)
+        {
+            MoveExecutableCheckBox.IsChecked = false;
+            MoveExecutableCheckBox.IsEnabled = false;
+            ExecutableRelocationHint.Text = $"无法计算 MyEnv.exe 的新位置：{ex.Message}";
+            return;
+        }
+
+        if (AppPaths.PathsEqual(_targetExecutable, AppPaths.ExecutablePath))
+        {
+            MoveExecutableCheckBox.IsChecked = false;
+            MoveExecutableCheckBox.IsEnabled = false;
+            ExecutableRelocationHint.Text =
+                "MyEnv.exe 已经与新的 MyEnvHome 位于同一目录，无需移动。";
+            return;
+        }
+
+        MoveExecutableCheckBox.IsEnabled = true;
+        MoveExecutableCheckBox.IsChecked = true;
+        ExecutableRelocationHint.Text =
+            $"退出应用后自动把 MyEnv.exe 移动到：{_targetExecutable}，移动完成后自动重启。";
+    }
+
+    private void ResetExecutableChoice()
+    {
+        _targetExecutable = null;
+        MoveExecutableCheckBox.IsChecked = false;
+        MoveExecutableCheckBox.IsEnabled = false;
+        ExecutableRelocationHint.Text =
+            AppRelocationService.IsSelfRelocationSupported
+                ? "选定有效的数据根目录后，可以将 MyEnv.exe 同步迁移到该文件夹下。"
+                : "当前不是单文件发布版，无法自动移动 MyEnv.exe，只能迁移数据目录。";
+    }
+
+    private void InitializeExecutableChoice()
+    {
+        if (!AppRelocationService.IsSelfRelocationSupported)
+        {
+            ResetExecutableChoice();
+            return;
+        }
+
+        MoveExecutableCheckBox.IsChecked = false;
+        MoveExecutableCheckBox.IsEnabled = false;
+        ExecutableRelocationHint.Text =
+            "选定数据根目录的新位置后，可以同时把 MyEnv.exe 迁移到新目录并自动重启。";
+    }
+
+    private void MoveExecutableCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        // InitializeComponent 期间控件可能还没创建，直接忽略。
+        if (ErrorText is null)
+        {
+            return;
+        }
+
+        HideError();
     }
 
     private void Dialog_PrimaryButtonClick(
@@ -134,6 +219,7 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
     {
         CustomInstallDirectory = null;
         NewDataRoot = null;
+        MoveExecutable = false;
 
         if (CustomDirectoryRadioButton.IsChecked == true)
         {
@@ -157,6 +243,21 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
                 args.Cancel = true;
                 ShowError(error);
                 return;
+            }
+
+            // 勾选了同步迁移 exe 时，必须在搬数据之前确认目标 exe 位置可用。
+            // 数据搬完再发现 exe 搬不了，会留下“数据在新位置、程序在旧位置”的半完成状态。
+            if (MoveExecutableCheckBox.IsChecked == true)
+            {
+                var executableValidation = AppRelocationService.ValidateTarget(target);
+                if (!executableValidation.Success)
+                {
+                    args.Cancel = true;
+                    ShowError(executableValidation.Message);
+                    return;
+                }
+
+                MoveExecutable = true;
             }
 
             Choice = MySqlInstallPathChoice.MigrateDataRoot;
@@ -262,8 +363,10 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
 
         try
         {
+            // 旧版指针文件不算数据；升级后的默认 MyEnvHome 里可能只剩它。
             if (Directory.Exists(target) &&
-                Directory.EnumerateFileSystemEntries(target).Any())
+                Directory.EnumerateFileSystemEntries(target).Any(entry =>
+                    !AppPaths.PathsEqual(entry, AppPaths.LegacyDataRootPointerFilePath)))
             {
                 error = $"所选目录下已经存在非空的 MyEnvHome：{target}。"
                         + "请选择其他目录，或先把该 MyEnvHome 备份并移走。";

@@ -18,7 +18,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 
 ### 概览
 
-- 汇总正在运行的服务数、已安装服务版本数、已安装语言版本数、当前生效的 Java 版本。
+- 汇总正在运行的服务数、已安装服务版本数、已安装语言版本数三项数据。
 - 仅列出正在运行的服务实例，可直接一键停止。
 - 有安装任务在运行或暂停时显示“正在下载”区块：组件、版本、状态与进度（最多 3 条），点“查看全部”进入下载页。
 - 安装任务在后台完成或版本列表发生变化时，概览会自动刷新，不需要切换页面。
@@ -26,7 +26,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 
 ### 下载中心
 
-- 左侧导航新增一级“下载”菜单（位于概览之后），菜单项上的徽标显示正在运行和已暂停的任务数量，切到其他页面也能看到还有下载在进行。
+- 左侧导航新增一级“下载”菜单（位于“语言”分组之后），菜单项上的徽标显示正在运行和已暂停的任务数量，切到其他页面也能看到还有下载在进行。
 - 集中列出所有运行中、已暂停和失败的任务：组件、版本、来源、状态、进度与速度；可直接暂停 / 继续、取消（失败任务显示为“移除”）、失败后重新下载。
 - 完成或取消的任务不会留在下载页；完成的安装在服务 / 语言页显示为“已安装”。
 
@@ -46,7 +46,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - MySQL 以**普通用户进程**运行：MyEnv 直接启动 `mysqld`，不执行 `mysqld --install`、不注册 Windows 服务，也不使用 `net start`。这里的“不依赖 Windows”是指不依赖 Windows 服务管理器（SCM），不是不用 Windows。
 - MySQL 的初始化设置按版本独立：每个版本行会显示该版本自己的端口、连接范围和密码状态，点“设置”可以提前配置，各版本互不影响；已安装、正在安装或已暂停的版本会禁用该按钮，避免与进行中的任务冲突。点“安装”时优先直接使用已保存的设置，不再弹窗；只有从未配置过、或保存的端口已被其他程序 / 版本占用时，才会弹出该版本的设置对话框，并用警示色说明端口冲突与预选的新端口。再次打开“设置”时，对话框会原样载入该版本保存的端口、连接范围与密码状态，并在顶部显示“已载入设置：…（保存时间）”；即使保存的端口暂时被占用，也会按原值显示并只在对话框内提示，不会悄悄换成别的端口。设置保存在数据根目录的 `config/mysql-setup-drafts.json`，密码用 DPAPI 加密后保存，不会以明文写入配置。
 - 三项初始化设置都是可选的：
-  - **端口**留空时从 3306 起自动分配空闲端口；填写后如果被占用，安装会取消并显示占用进程。
+  - **端口**留空时从 3306 起自动分配空闲端口；安装完成后版本行会显示实际分配到的端口，不再停留在“端口自动分配”。填写后如果被占用，安装会取消并显示占用进程。
   - **root 密码**留空时生成 16 位随机强密码，弹窗显示并先复制到剪贴板，确认后才开始安装；取消则整次安装不启动。
   - **连接范围**默认为“仅本机”。
 - 首次安装会初始化 `data` 目录并写入上述 root 密码；连接范围的含义：
@@ -128,7 +128,7 @@ Java 提供三个可切换的下载源，安装页以图标 + 名称展示。来
 - 支持浅色、深色、跟随系统三种颜色模式，选择后立即生效。
 - 窗口材质支持 Mica 和 Acrylic，直接使用 Windows App SDK 的原生 `SystemBackdrop` API（`MicaBackdrop` / `DesktopAcrylicBackdrop`），没有手写仿制样式。切换材质后窗口立即重绘；系统关闭透明效果、使用远程桌面或虚拟机时会自动回退为纯色背景。
 - 无边框窗口，使用自定义标题栏，只显示应用图标和应用名称。
-- 左侧导航包含“概览”“下载”以及按“服务 / 语言”分组的组件菜单，设置固定在底部；下载菜单带活动任务数量徽标。各组件的二级菜单可以启用或禁用并调整顺序，首次运行默认勾选所有已支持的组件（Nginx、MySQL、Java）。
+- 左侧导航依次为“概览”、按“服务 / 语言”分组的组件菜单，然后是“下载”菜单；设置入口是面板底部的一个 32×32 齿轮按钮，悬停 / 按下只给按钮本身加一层浅色背景，不占用整行菜单，也不显示悬浮文字。下载菜单带活动任务数量徽标。各组件的二级菜单可以启用或禁用并调整顺序，首次运行默认勾选所有已支持的组件（Nginx、MySQL、Java）。
 - 组件图标使用各软件官网的 favicon（Nginx、MySQL、Redis、Python、Rust 与已有 OpenJDK），随程序打包，运行时不联网加载；二级菜单、设置页菜单、概览运行服务卡、服务页与语言页标题、下载源下拉框都会优先显示对应图标。图标缺失时自动回退到字体图标，不影响使用。
 - 关闭按钮行为可选：退出程序或最小化到托盘。
 - 单实例运行：重复双击 exe 不会启动第二个进程，而是唤醒并前置已经运行的窗口。
@@ -137,13 +137,13 @@ Java 提供三个可切换的下载源，安装页以图标 + 名称展示。来
 
 ### 设置
 
-- 所有设置即时生效，没有“保存设置”按钮：选项类设置（关闭行为、颜色模式、窗口材质、菜单显示与顺序、数据根目录）在选择后立即写入并应用；输入类设置（应用名称、全局快捷键）通过各自的“应用”按钮确认。
+- 所有设置即时生效，没有“保存设置”按钮：选项类设置（关闭行为、颜色模式、窗口材质、菜单显示与顺序）在选择后立即写入并应用；输入类设置（应用名称、全局快捷键）通过各自的“应用”按钮确认；数据根目录通过“迁移…”确认对话框执行，并可在其中选择是否同步迁移 exe。
 - 应用名称（同步到窗口标题和托盘提示）。
 - 关闭主窗口时的行为：退出程序或最小化到托盘。
 - 退出应用时是否停止所有正在运行的服务（默认关闭）。关闭时服务继续在后台运行，下次打开应用可以直接接管；开启后，从托盘退出或关闭窗口退出前会先停止所有服务。最小化到托盘不算退出，不会停止服务。
 - 设置页左侧的竖向设置分类菜单（通用 / 目录 / 外观 / 快捷键 / 菜单）与内容双向联动：点击分类会滚动到对应卡片，滚动内容时也会自动选中当前分类；所有设置仍然显示在同一页。
-- 只配置一个“数据根目录”：默认是 exe 旁的 `MyEnvHome`，其中的 `config`、`cache`、`logs`、`services`、`languages` 全部由它派生，不再分别设置。选择其他位置时，你选中的是“存放位置”，程序会在它下面创建并使用 `MyEnvHome`（如果选中的目录本身就叫 `MyEnvHome`，则直接使用），所有下载、安装、配置和日志都放进这个目录；父目录中的其他文件不受影响。只有目标 `MyEnvHome` 已存在且非空时才会拒绝切换，原因以顶部浮动提示显示，不会把设置页跳回顶部。支持恢复默认和一键打开；切换时会先要求停止正在运行的服务，再把整棵数据目录迁移到新位置，失败时保留原目录并继续使用。
-- 外观使用中文下拉框选择颜色模式与窗口材质，不显示常驻说明文字。
+- 只配置一个“数据根目录”：默认是 exe 旁的 `MyEnvHome`，其中的 `config`、`cache`、`logs`、`services`、`languages` 全部由它派生，不再分别设置。点击“迁移…”后先弹出确认框，显示迁移前后的完整路径，并提供“将MyEnv.exe同步迁移到此文件夹下”选项：该选项默认勾选，点击“开始迁移”后还会再确认一次，可改为“只迁移数据”；勾选后程序会在退出时把 exe 移到新 `MyEnvHome` 的上级目录并自动重启，让程序和数据始终在一起；不勾选则只迁移数据。只有目标 `MyEnvHome` 已存在且非空时才会拒绝切换，原因以浮动提示显示，不会把设置页跳回顶部。支持恢复默认和一键打开；“程序位置”区域会显示当前 exe 路径，并可单独执行“迁移程序”，适合之前只迁移过数据、程序仍留在旧目录的情况。迁移前会要求停止正在运行的服务，失败时保留原目录并继续使用。
+- 外观使用中文下拉框选择颜色模式与窗口材质；不再提供额外的主题颜色配置，按钮、开关、进度条等界面元素统一使用 Windows 系统强调色。应用图标采用圆角、低饱和的浅蓝绿渐变设计，左上角标题栏图标与“MyEnv”文字已放大到更易辨认的尺寸。
 - 全局快捷键录制、清除、恢复默认。
 - 服务 / 语言二级菜单的显示开关与顺序，修改后立即刷新左侧导航。首次运行时所有已支持组件默认勾选；已经保存过设置的用户保持自己的勾选与排序，不会被重置。
 - 必要的说明收进问号提示图标（使用 64px 帮助图标缩放显示），鼠标悬停或键盘聚焦时立即显示；重复或界面本身已能表达的提示已删除，减少视觉干扰。
@@ -158,7 +158,7 @@ Java 提供三个可切换的下载源，安装页以图标 + 名称展示。来
 
 1. 双击仓库根目录的 `build.bat`。
 2. 等待编译完成，得到 `build\MyEnv.exe`。
-3. 直接运行该 exe。首次启动时会在 exe 旁边创建数据根目录 `MyEnvHome`，其中包含 `config`、`cache`、`logs`、`services`、`languages` 五个子目录；之后可以在设置中把整个数据根目录切换到其他位置。
+3. 直接运行该 exe。首次启动时会在 exe 旁边创建数据根目录 `MyEnvHome`，其中包含 `config`、`cache`、`logs`、`services`、`languages` 五个子目录；之后可以在设置中把整个数据根目录切换到其他位置，并选择是否让 `MyEnv.exe` 一起迁移。
 
 开发时也可以直接在仓库根目录运行：
 
@@ -173,8 +173,8 @@ dotnet run --project MyEnv\MyEnv.csproj
 
 ```
 MyEnv.exe
+data-root.json            # 仅把数据根目录切换到其他位置后生成，记录当前位置
 MyEnvHome/
-  data-root.json          # 仅把数据根目录切换到其他位置后生成，记录当前位置
   config/
     settings.json         # 界面、数据根目录、快捷键、菜单等设置
     installed-services.json
@@ -186,9 +186,10 @@ MyEnvHome/
   languages/              # languages/<组件>/<版本>
 ```
 
-- 默认情况下所有数据都集中在 `MyEnvHome`，整体复制或备份这个目录即可迁移全部状态。
-- 设置中只提供一个“数据根目录”。选择存放位置后，程序在该目录下创建并使用 `MyEnvHome`；目标 `MyEnvHome` 必须不存在或为空目录（其中的 `data-root.json` 指针文件不计入），父目录里的其他文件不受影响。切换位置时，`config`、`cache`、`logs`、`services`、`languages` 会作为一棵完整的目录树迁移过去：同一磁盘直接移动，跨磁盘先复制再删除原目录。迁移前需要停止正在运行的服务，失败时会保留原目录，不会出现一半新一半旧的数据。
-- 数据根目录指针固定在默认 `MyEnvHome/data-root.json`。即使数据已经迁移到其他磁盘，程序启动时仍通过这个指针找到当前位置。
+- 默认情况下所有数据都集中在 `MyEnvHome`，整体复制或备份这个目录即可迁移全部状态。把数据根目录迁到其他位置时，如果同时勾选“迁移 MyEnv.exe”，程序会移到 `MyEnvHome` 的上级目录，整个文件夹即可一起备份。
+- 设置中只提供一个“数据根目录”。选择存放位置后，程序在该目录下创建并使用 `MyEnvHome`；目标 `MyEnvHome` 必须不存在或为空目录（旧版遗留的 `data-root.json` 指针文件不计入），父目录里的其他文件不受影响。切换位置时，`config`、`cache`、`logs`、`services`、`languages` 会作为一棵完整的目录树迁移过去：同一磁盘直接移动，跨磁盘先复制再删除原目录。迁移前需要停止正在运行的服务，失败时会保留原目录，不会出现一半新一半旧的数据。
+- 数据根目录指针固定在 exe 同级的 `data-root.json`，不再放进 `MyEnvHome`，因此不会出现“只剩一个指针文件的第二个 MyEnvHome”。即使数据已经迁移到其他磁盘，程序启动时仍通过这个指针找到当前位置；升级时会自动读取旧版 `MyEnvHome/data-root.json`，改写到新位置后清理旧指针和空的旧目录。
+- `MyEnv.exe` 不能在运行时移动，所以“同步迁移 exe”只在退出后执行：应用会先记录迁移计划，退出时由隐藏的辅助进程把 exe 移动到新位置，再自动启动新 exe。只有单文件发布版支持自动迁移；开发版或多文件发布需要手动移动整个程序目录。
 - 切换数据根目录后，安装记录中的路径会被改写，当前生效的 Java 环境也会按新路径重新写入 `JAVA_HOME` 和 `PATH`（如需同步系统级变量会再次请求管理员权限）。
 - 从旧版（`config`、`services`、`languages` 直接放在 exe 旁）升级时，程序会在首次启动自动迁移到 `MyEnvHome`：安装目录整体移动，四份 JSON 复制并改写路径，缓存和日志尽量迁移。迁移失败会自动回滚并继续使用旧目录；旧 `config` 文件夹会保留为备份，确认新目录正常后可以手动删除。
 - 如果旧版曾单独自定义过配置目录（旧 `config-location.json` 指针），新的单数据根目录模型无法自动还原这组分散的目录配置。旧指针不再生效，需要把旧配置目录中的四份 JSON 手动复制到 `MyEnvHome/config`；程序日志会给出提示。
@@ -204,10 +205,10 @@ Nginx 可以直接在含中文的安装目录下运行。MyEnv 启动时会把�
 MySQL 8.4 / 9.7 的 Windows 版无法在包含中文（或其他非 ASCII 字符）的安装路径下启动，读取 `basedir` / `datadir` 时会失败；目录联接也会被解析成真实路径，同样无效。因此 MyEnv 不再做任何盘符映射，而是在安装前检查默认安装路径：
 
 - **更换安装目录**：为这一个版本选择一个新的英文父目录，实际安装到 `<父目录>\<版本>`，不会移动整个数据根目录，也不影响其他已安装版本。
-- **迁移 MyEnvHome**：把整个数据根目录迁移到英文路径，所有已安装组件一起移动，迁移完成后继续安装。迁移前会检查是否有运行中的服务或进行中的安装任务，失败时保留原目录并取消本次安装。
+- **迁移 MyEnvHome**：把整个数据根目录迁移到英文路径，所有已安装组件一起移动，并可勾选“将MyEnv.exe同步迁移到此文件夹下”，让程序和数据位于同一个英文目录。该复选框默认勾选，点击“继续安装”后会再弹出一次确认，可以改为“只迁移数据”或取消本次安装。数据迁移完成后就可以继续安装；本次安装成功后应用会自动退出并重启，由辅助进程把 exe 移到新位置，不打断安装流程。迁移前会检查是否有运行中的服务或进行中的安装任务，失败时保留原目录并取消本次安装。
 - **仍然使用当前目录安装**：允许继续。MyEnv 只负责完成安装，8.4 / 9.7 在这种路径下启动会失败，需要用户自行了解风险。
 
-不选择任何目录、直接关闭提示会取消本次安装；选择“仍然使用当前目录”才会继续。5.7 不受此限制，始终直接安装。
+对话框默认选中推荐的“更换安装目录”；直接关闭提示会取消本次安装；选中“仍然使用当前目录”则允许继续。5.7 不受此限制，始终直接安装。
 
 ### Java 环境变量
 
@@ -235,6 +236,7 @@ MySQL 8.4 / 9.7 的 Windows 版无法在包含中文（或其他非 ASCII 字符
 - 从本地导入只校验关键可执行文件和主配置是否存在，不校验文件完整性或哈希；自动检测版本依赖组件自身的命令行输出，检测不到时需要手动选择。所选目录必须是解压后的组件根目录，压缩包不能直接导入。
 - 本地导入选择“直接使用原目录”时不会占用额外磁盘空间，但删除、移动或重命名原目录会导致该实例失效；卸载只删除记录，不删除文件。选择“复制到安装目录”会额外占用一份磁盘空间。
 - 数据根目录迁移会移动全部已安装组件，JDK 等大目录跨磁盘复制时可能耗时较长；迁移期间不要关闭程序。
+- 自动迁移 `MyEnv.exe` 只支持单文件发布版，并且必须等到退出应用后才能执行；如果 exe 所在目录或目标目录没有写权限、目标位置已有同名文件，程序会在迁移数据之前给出错误，不会留下“数据在新位置、程序在旧位置”的半完成状态。MySQL 中文路径流程会在安装成功后自动退出并重启以完成迁移；安装失败或取消时不会自动退出，迁移计划保留到下次退出应用时执行。如果同时还有别的安装任务，应用会等它们全部结束再自动重启；其中任一任务失败或取消时也不会自动退出，以免关掉错误提示。开发版或多文件发布请手动移动整个程序目录。
 - 配置编辑器会列出 include 可达的文件，以及推荐配置目录中尚未被加载的 `.conf` 文件（标记为“未加载”）；其他目录或非 `.conf` 文件不会列出。Nginx 的格式化会统一缩进和空白，但不会重排指令顺序，也不会改写引号内的内容或 `#` 注释。
 - 安装任务只在应用运行期间保持：退出 MyEnv 会中止未完成的下载，但已下载的部分文件仍保留在 `cache/` 中，下次安装同一来源的同一版本时会继续下载。分段下载会先把 `.part` 预分配到完整大小，因此未完成的下载在磁盘上占用的是完整安装包的体积。
 - 下载中心只展示运行中、已暂停和失败的任务，不保留已完成 / 已取消任务的历史；完成的安装以服务页、语言页中的“已安装”为准。
@@ -296,7 +298,7 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
 
 ### Overview
 
-- Summary cards for running services, installed service versions, installed language versions, and the active Java version.
+- Summary cards for running services, installed service versions, and installed language versions.
 - Lists only running service instances with a one-click stop action.
 - When install jobs are running or paused, a "Downloading" section shows the component, version, status, and progress (up to 3 tasks); View all opens the Download page.
 - The page refreshes automatically when an install finishes or the version lists change, with no need to switch pages.
@@ -304,7 +306,7 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
 
 ### Download center
 
-- The left navigation has a first-level Download item (right after Overview). Its badge shows how many tasks are running or paused, so activity is visible from any page.
+- The left navigation has a first-level Download item after the Services / Languages groups. Its badge shows how many tasks are running or paused, so activity is visible from any page.
 - Lists every running, paused, and failed task with component, version, source, status, progress, and speed. You can pause / resume, cancel (Remove for failed tasks), and retry a failed download.
 - Completed or canceled tasks leave the page; a finished install is reflected as Installed on the Service / Language pages.
 
@@ -324,7 +326,7 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
 - MySQL runs as an **ordinary user process**. MyEnv starts `mysqld` directly and never runs `mysqld --install`, registers a Windows service, or uses `net start`. "Not depending on Windows" here means not depending on the Windows Service Control Manager (SCM), not that Windows is unsupported.
 - MySQL initialization settings are independent per version: each version row shows its own port, connection scope, and password status, and the Settings button lets you configure them ahead of time without affecting other versions. The button is disabled for installed, running, or paused versions so settings can never conflict with an active job. Install reuses the saved settings directly and does not open a dialog; the dialog only appears when the version has never been configured, or when its saved port is taken by another program or version (with a warning and a newly suggested port). Reopening Settings loads that version's saved port, connection scope, and password status exactly as stored and shows a "Settings loaded: … (saved at)" line at the top; if the saved port happens to be taken, it is still shown as saved with a warning inside the dialog instead of being silently replaced. Settings live in `config/mysql-setup-drafts.json` under the data root, with passwords encrypted by DPAPI and never stored in plain text.
 - All three initialization settings are optional:
-  - **Port**: leave it blank to allocate a free port starting from 3306; if a manually entered port is occupied, installation is canceled and the occupying process is shown.
+  - **Port**: leave it blank to allocate a free port starting from 3306; after installation the version row shows the actual assigned port instead of continuing to say "auto-assigned". If a manually entered port is occupied, installation is canceled and the occupying process is shown.
   - **Root password**: leave it blank to generate a 16-character random strong password. A dialog shows it and copies it to the clipboard first; installation starts only after you confirm, and canceling aborts the whole install.
   - **Connection scope**: defaults to Local only.
 - The first install initializes the `data` directory with that root password; the connection scope means:
@@ -406,7 +408,7 @@ Flow: read the catalog → choose a download source or import from local → dow
 - Light, dark, and follow-system color modes, applied immediately after selection.
 - Mica and Acrylic window materials through the native Windows App SDK `SystemBackdrop` APIs (`MicaBackdrop` / `DesktopAcrylicBackdrop`), with no hand-written imitation styles. Switching the material repaints the window immediately; transparency being disabled, Remote Desktop, or a virtual machine causes an automatic solid-color fallback.
 - Frameless window with a custom title bar that shows only the app icon and app name.
-- Navigation contains Overview, Download, and grouped Services / Languages menus, with Settings pinned at the bottom; the Download item carries a badge with the active task count. Per-component submenu visibility and ordering are configurable; on first launch every supported component (Nginx, MySQL, Java) is enabled by default.
+- Navigation contains Overview, grouped Services / Languages menus, then Download. Settings is a 32×32 gear button at the bottom of the pane; hover and press add a subtle background to the button itself only, without occupying a full menu row or showing hover text. The Download item carries a badge with the active task count. Per-component submenu visibility and ordering are configurable; on first launch every supported component (Nginx, MySQL, Java) is enabled by default.
 - Component icons come from each vendor's official favicon (Nginx, MySQL, Redis, Python, Rust, and the existing OpenJDK icon) and are bundled with the app, never fetched at runtime. They are preferred in the submenu, the Settings menu, running-service cards on the Overview page, Service / Language page headers, and download-source drop-downs. A missing icon falls back to the original glyph automatically.
 - Close button behavior: exit, or minimize to the tray.
 - Single-instance behavior: launching the exe again does not start a second process; it restores and focuses the running window instead.
@@ -415,13 +417,13 @@ Flow: read the catalog → choose a download source or import from local → dow
 
 ### Settings
 
-- Every setting applies immediately; there is no Save button. Option settings (close behavior, color mode, window material, menu visibility and ordering, data root) are written and applied as soon as they are selected. Input settings (app name, global hotkey) are confirmed with their own Apply button.
+- Every setting applies immediately; there is no Save button. Option settings (close behavior, color mode, window material, menu visibility and ordering) are written and applied as soon as they are selected. Input settings (app name, global hotkey) are confirmed with their own Apply button. The data root is changed through a confirmation dialog opened by "Migrate…", which also lets you move `MyEnv.exe` at the same time.
 - App name (used by the window title and tray tooltip).
 - Close behavior: exit or minimize to the tray.
 - Whether to stop all running services when exiting the app (off by default). When off, services keep running in the background and can be picked up again on the next launch. When on, exiting from the tray or by closing the window stops every running service first. Minimizing to the tray is not an exit and never stops services.
 - A vertical settings category menu on the left of Settings (General / Directories / Appearance / Hotkey / Menu) is synchronized with the content in both directions: clicking a category scrolls to the matching card, and scrolling the content automatically selects the current category. All settings still live on one page.
-- A single configurable data root: `MyEnvHome` next to the exe by default, with `config`, `cache`, `logs`, `services`, and `languages` derived from it instead of configured separately. When you choose another location, the selected folder is a storage location and MyEnv creates and uses `MyEnvHome` inside it (or uses it directly when the selected folder is already named `MyEnvHome`); every download, install, configuration file, and log lives in that directory, and other files in the parent folder are untouched. The change is refused only when the target `MyEnvHome` already exists and is not empty, with the reason shown in a floating toast instead of scrolling the page to the top. It supports reset-to-default and open actions. Changing it requires running services to be stopped first, then moves the whole data tree; on failure the original directory is kept and remains in use.
-- Color mode and window material are chosen from Chinese-labeled drop-downs, with no permanently visible explanation text.
+- A single configurable data root: `MyEnvHome` next to the exe by default, with `config`, `cache`, `logs`, `services`, and `languages` derived from it instead of configured separately. "Migrate…" opens a confirmation dialog that shows the full before/after paths and offers "Move MyEnv.exe into this folder as well": the box is checked by default, and clicking "Start migration" asks once more so you can switch to data-only. When selected, the executable moves to the parent of the new `MyEnvHome` after the app exits and the app restarts automatically, so program and data stay together; when cleared, only the data is moved. The change is refused only when the target `MyEnvHome` already exists and is not empty, with the reason shown in a floating toast instead of scrolling the page to the top. It supports reset-to-default and open actions, and a separate "Program location" area shows the current executable path with a "Move program" action for the case where only the data was moved earlier. Running services must be stopped first, and on failure the original directory is kept and remains in use.
+- Color mode and window material are chosen from Chinese-labeled drop-downs; there is no separate accent-color setting, and buttons, toggles, and progress indicators use the Windows system accent color. The app icon uses a rounded, low-saturation light blue-green gradient, and the title-bar icon and "MyEnv" text are larger for better legibility.
 - Global hotkey recording, clearing, and reset to default.
 - Submenu visibility and ordering, with the left navigation refreshed immediately after a change. A fresh profile enables every supported component by default; existing users keep their saved choices and order.
 - Necessary explanations live in question-mark hint icons (the 64px help icon scaled down) that show a tooltip immediately on hover or keyboard focus; duplicate or self-evident hints have been removed to reduce visual noise.
@@ -436,7 +438,7 @@ Flow: read the catalog → choose a download source or import from local → dow
 
 1. Double-click `build.bat` in the repository root.
 2. Wait for the publish step to finish; the result is `build\MyEnv.exe`.
-3. Run the executable. On first launch it creates the data root `MyEnvHome` next to the exe, containing `config`, `cache`, `logs`, `services`, and `languages`. The whole data root can later be moved elsewhere in Settings.
+3. Run the executable. On first launch it creates the data root `MyEnvHome` next to the exe, containing `config`, `cache`, `logs`, `services`, and `languages`. The whole data root can later be moved elsewhere in Settings, optionally moving `MyEnv.exe` with it.
 
 For development, run from the repository root:
 
@@ -451,8 +453,8 @@ Default layout of the published build (relative to `MyEnv.exe`):
 
 ```
 MyEnv.exe
+data-root.json            # created only after moving the data root elsewhere
 MyEnvHome/
-  data-root.json          # created only after moving the data root elsewhere
   config/
     settings.json         # UI, data root, hotkey, menu settings
     installed-services.json
@@ -464,9 +466,10 @@ MyEnvHome/
   languages/              # languages/<component>/<version>
 ```
 
-- All data lives under `MyEnvHome` by default, so copying or backing up that one directory preserves the full state.
-- Settings expose only one data root. After you choose a storage location, MyEnv creates and uses `MyEnvHome` inside it; the target `MyEnvHome` must not exist or must be empty (the `data-root.json` pointer inside it is ignored), and other files in the parent folder are untouched. Moving it migrates `config`, `cache`, `logs`, `services`, and `languages` as one tree: a same-drive move is immediate, while a cross-drive move copies first and then deletes the original. Running services must be stopped first, and on failure the original directory is kept so the data is never split between two layouts.
-- The data-root pointer lives at `MyEnvHome/data-root.json` in the default location. Even when the data has moved to another drive, the app reads this pointer at startup to find the current location.
+- All data lives under `MyEnvHome` by default, so copying or backing up that one directory preserves the full state. When migrating the data root, selecting "Move MyEnv.exe into this folder as well" places the executable in the parent of `MyEnvHome`, so the whole folder can be backed up together.
+- Settings expose only one data root. After you choose a storage location, MyEnv creates and uses `MyEnvHome` inside it; the target `MyEnvHome` must not exist or must be empty (the legacy `data-root.json` pointer inside it is ignored), and other files in the parent folder are untouched. Moving it migrates `config`, `cache`, `logs`, `services`, and `languages` as one tree: a same-drive move is immediate, while a cross-drive move copies first and then deletes the original. Running services must be stopped first, and on failure the original directory is kept so the data is never split between two layouts.
+- The data-root pointer lives at `data-root.json` next to the executable and is no longer stored inside `MyEnvHome`, so a second `MyEnvHome` containing only the pointer can never appear. Even when the data has moved to another drive, the app reads this pointer at startup to find the current location; on upgrade it reads the legacy `MyEnvHome/data-root.json`, writes the new pointer, and cleans up the old pointer and empty directory.
+- `MyEnv.exe` cannot be moved while it is running, so "Move MyEnv.exe into this folder as well" is deferred until exit: the app records a relocation plan, a hidden helper process moves the executable after the app exits, and then launches the new executable. Automatic relocation is supported only for single-file builds; development or multi-file builds must move the whole program folder manually.
 - After moving the data root, install-record paths are rewritten, and the active Java environment is written again with the new path so `JAVA_HOME` and `PATH` stay valid (administrator rights may be requested again if the system-level value must be synchronized).
 - Upgrading from the old layout (`config`, `services`, and `languages` next to the exe) triggers a one-time migration on first launch: install directories are moved, the four JSON files are copied with rewritten paths, and cache/logs are migrated when possible. Failures roll back and keep using the old directories; the old `config` folder is left behind as a backup and can be deleted after verifying the new layout.
 - If the old version had separately customized its config directory (the old `config-location.json` pointer), the new single-data-root model cannot automatically reconstruct the scattered directory setup. The old pointer is ignored; copy the four JSON files from the old config directory into `MyEnvHome/config` manually. The application log reports this case.
@@ -482,10 +485,10 @@ Passing an absolute Chinese prefix manually (`nginx -p "E:\中文路径\..."`) c
 The Windows builds of MySQL 8.4 / 9.7 cannot start from an install path containing Chinese characters or other non-ASCII characters (reading `basedir` / `datadir` fails), and directory junctions are resolved back to the real path, so they do not help either. MyEnv therefore no longer maps any drive letter. Instead, it checks the default install path before installing:
 
 - **Use a different install directory**: choose a new English parent directory for this version only. It installs to `<parent>\<version>` without moving the data root or affecting other installed versions.
-- **Migrate MyEnvHome**: move the whole data root to an English path, including every installed component, and continue the install afterwards. Running services and active install jobs are checked first; if migration fails, the original directory is kept and the install is canceled.
+- **Migrate MyEnvHome**: move the whole data root to an English path, including every installed component, and optionally select "Move MyEnv.exe into this folder as well" so the program and data share the same ASCII directory. The box is checked by default; after clicking "Continue install" a second confirmation explains the restart and lets you choose data-only migration or cancel. The install can continue as soon as the data has moved; when the install succeeds, the app exits and restarts automatically so the helper can move the executable without interrupting the install. Running services and active install jobs are checked first; if migration fails, the original directory is kept and the install is canceled.
 - **Continue with the current directory**: proceed anyway. MyEnv completes the install, but 8.4 / 9.7 will fail to start from such a path, so you accept that risk knowingly.
 
-Closing the prompt without choosing cancels the install; only "continue with the current directory" lets it proceed. 5.7 is not affected and always installs directly.
+Closing the prompt without choosing cancels the install; only "continue with the current directory" lets it proceed. The prompt preselects the recommended "Use a different install directory". 5.7 is not affected and always installs directly.
 
 ### Java environment variables
 
@@ -513,6 +516,7 @@ Both scripts are UTF-8 with CRLF line endings and can be run by double-clicking.
 - Local import only checks that the key executable and main configuration exist; file integrity and checksums are not verified. Version detection relies on the component's own command-line output and must be corrected manually when detection fails. The selected folder must be an extracted component root, not a compressed archive.
 - With Use original directory, no extra disk space is used, but deleting, moving, or renaming the original folder breaks the instance. Uninstalling only removes the record and leaves the files untouched. Copy to install directory uses an extra copy of disk space.
 - Moving the data root migrates every installed component and can take a while for large JDKs on a cross-drive move; do not close the app during the migration.
+- Automatic `MyEnv.exe` relocation is available only in single-file builds and cannot happen until the app exits. If the source or target directory is not writable, or a file with the same name already exists at the target, the error is reported before any data is moved, so the app never ends up with data in one place and the executable in another. The MySQL non-ASCII flow exits and restarts automatically after a successful install; a failed or canceled install does not exit automatically, and the relocation stays scheduled for the next exit. If other installs are running, the app waits for all of them to finish; if any of them fails or is canceled, it does not auto-exit, so error messages stay visible. Development or multi-file builds must move the whole program folder manually.
 - The configuration editor lists files reachable from the main configuration's `include` directives plus `.conf` files in the suggested configuration directories that are not loaded yet (marked Unloaded). Files in other directories or with other extensions are not listed. Nginx formatting normalizes indentation and whitespace but does not reorder directives or rewrite quoted text and `#` comments.
 - Install jobs live only while the app is running: exiting MyEnv stops unfinished downloads, but the partial file stays under `cache/` and resumes when the same version from the same source is installed again. Segmented downloads preallocate the `.part` file to the full archive size, so an unfinished download occupies as much disk space as the complete archive.
 - The Download center shows running, paused, and failed tasks only; completed or canceled jobs are not kept as history. Finished installs appear as Installed on the Service and Language pages.

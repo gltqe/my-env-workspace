@@ -1,0 +1,98 @@
+<ContentDialog
+    x:Class="MyEnv.Dialogs.DataRootMigrationDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="迁移数据根目录"
+    CloseButtonText="取消"
+    DefaultButton="Primary"
+    PrimaryButtonClick="Dialog_PrimaryButtonClick"
+    PrimaryButtonText="开始迁移">
+    <ContentDialog.Resources>
+        <x:Double x:Key="ContentDialogMaxWidth">680</x:Double>
+        <x:Double x:Key="ContentDialogMinWidth">540</x:Double>
+    </ContentDialog.Resources>
+
+    <StackPanel Spacing="14">
+        <TextBlock
+            Text="程序会把整个 MyEnvHome 搬到新位置，已安装的软件、配置、缓存和日志会一起移动。迁移过程中请不要关闭应用。"
+            TextWrapping="Wrap" />
+
+        <Border
+            Padding="12"
+            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+            CornerRadius="6">
+            <StackPanel Spacing="10">
+                <StackPanel Spacing="4">
+                    <TextBlock Style="{StaticResource MetaLabelStyle}" Text="当前位置" />
+                    <TextBlock
+                        x:Name="CurrentRootText"
+                        FontFamily="Consolas"
+                        FontSize="12"
+                        IsTextSelectionEnabled="True"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Spacing="4">
+                    <TextBlock Style="{StaticResource MetaLabelStyle}" Text="迁移到" />
+                    <TextBlock
+                        x:Name="TargetRootText"
+                        FontFamily="Consolas"
+                        FontSize="12"
+                        IsTextSelectionEnabled="True"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!--
+            用户可以选择只迁移数据，或让程序在退出后自动把 MyEnv.exe 也搬到新位置。
+            运行中的 exe 无法直接移动，所以勾选后不会立刻移动，而是在退出应用时完成。
+        -->
+        <CheckBox
+            x:Name="MoveExecutableCheckBox"
+            Checked="MoveExecutableCheckBox_Changed"
+            Unchecked="MoveExecutableCheckBox_Changed">
+            <StackPanel Spacing="2">
+                <TextBlock Text="将MyEnv.exe同步迁移到此文件夹下" />
+                <TextBlock
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="让程序和 MyEnvHome 位于同一个目录，以后备份或搬走整个文件夹即可。程序会在退出后自动移动并重新启动。"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </CheckBox>
+
+        <Border
+            x:Name="ExecutablePanel"
+            Padding="12"
+            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+            CornerRadius="6">
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="MyEnv.exe 的新位置" />
+                <TextBlock
+                    x:Name="TargetExecutableText"
+                    FontFamily="Consolas"
+                    FontSize="12"
+                    IsTextSelectionEnabled="True"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    x:Name="ExecutableHintText"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <TextBlock
+            FontSize="12"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Text="迁移前会自动检查：所有服务必须已经停止，且不能有正在进行或已暂停的安装任务。"
+            TextWrapping="Wrap" />
+
+        <TextBlock
+            x:Name="ErrorText"
+            FontSize="12"
+            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+            TextWrapping="Wrap"
+            Visibility="Collapsed" />
+    </StackPanel>
+</ContentDialog>

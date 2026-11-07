@@ -898,15 +898,6 @@ public sealed partial class ConfigEditorWindow : Window
         }
     }
 
-    /// <summary>Ctrl+Shift+Z / Ctrl+Y 的快捷键加速器兜底入口。</summary>
-    private void RedoKeyboardAccelerator_Invoked(
-        KeyboardAccelerator sender,
-        KeyboardAcceleratorInvokedEventArgs args)
-    {
-        args.Handled = true;
-        RedoLastEdit();
-    }
-
     /// <summary>
     /// 鼠标点击会移动光标，也是一个自然的编辑分组边界；
     /// 点击前先同步并结束当前分组。

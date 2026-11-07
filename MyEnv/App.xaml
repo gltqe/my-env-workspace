@@ -302,6 +302,136 @@
             <Style x:Key="TrayMenuFlyoutPresenterStyle" TargetType="MenuFlyoutPresenter">
                 <Setter Property="MinWidth" Value="180" />
             </Style>
+
+            <!--
+                设置入口专用的图标按钮样式。
+                默认 Button 的悬停背景由模板内部的主题资源决定，和面板底部的透明背景叠加时
+                颜色不容易控制。
+                这里用自定义模板把背景拆成两层：
+                  1. 悬停层：轻微的中性色；
+                  2. 按下层：比悬停稍深的中性色。
+                “设置页选中”的强调色底不放在按钮内部，而是由外层 Grid 里的
+                SettingsSelectedIndicator 单独绘制，避免模板把选中底色覆盖掉。
+                所有颜色都使用主题资源，浅色 / 深色模式会自动适配。
+            -->
+            <Style x:Key="SettingsIconButtonStyle" TargetType="Button">
+                <Setter Property="Padding" Value="0" />
+                <!--
+                    Button 的默认样式会把对齐方式设为“靠左 + 垂直居中”，
+                    导致按钮只有图标大小、悬停背景也只覆盖图标。
+                    这里改成撑满外层固定的 32×32 网格，悬停 / 按下高亮才是完整的方块。
+                -->
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border
+                                x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="{TemplateBinding CornerRadius}">
+                                <!-- 视觉状态必须挂在模板根元素上，否则 Button 调用 GoToState 时找不到状态组。 -->
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <!-- Normal 必须显式把悬停 / 按下层的不透明度归零，
+                                             否则离开时上一段 Storyboard 的值可能保留，按钮会一直“亮着”。 -->
+                                        <VisualState x:Name="Normal">
+                                            <Storyboard>
+                                                <DoubleAnimation
+                                                    Storyboard.TargetName="HoverBackground"
+                                                    Storyboard.TargetProperty="Opacity"
+                                                    To="0"
+                                                    Duration="0" />
+                                                <DoubleAnimation
+                                                    Storyboard.TargetName="PressedBackground"
+                                                    Storyboard.TargetProperty="Opacity"
+                                                    To="0"
+                                                    Duration="0" />
+                                                <DoubleAnimation
+                                                    Storyboard.TargetName="RootBorder"
+                                                    Storyboard.TargetProperty="Opacity"
+                                                    To="1"
+                                                    Duration="0" />
+                                            </Storyboard>
+                                        </VisualState>
+                                        <VisualState x:Name="PointerOver">
+                                            <Storyboard>
+                                                <DoubleAnimation
+                                                    Storyboard.TargetName="HoverBackground"
+                                                    Storyboard.TargetProperty="Opacity"
+                                                    To="1"
+                                                    Duration="0" />
+                                            </Storyboard>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <Storyboard>
+                                                <DoubleAnimation
+                                                    Storyboard.TargetName="PressedBackground"
+                                                    Storyboard.TargetProperty="Opacity"
+                                                    To="1"
+                                                    Duration="0" />
+                                            </Storyboard>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <Storyboard>
+                                                <DoubleAnimation
+                                                    Storyboard.TargetName="RootBorder"
+                                                    Storyboard.TargetProperty="Opacity"
+                                                    To="0.4"
+                                                    Duration="0" />
+                                            </Storyboard>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                    <!-- 键盘 Tab 聚焦时显示一圈细描边；鼠标点击不显示。 -->
+                                    <VisualStateGroup x:Name="FocusStates">
+                                        <VisualState x:Name="Focused">
+                                            <Storyboard>
+                                                <ObjectAnimationUsingKeyFrames
+                                                    Storyboard.TargetName="FocusBorder"
+                                                    Storyboard.TargetProperty="Visibility">
+                                                    <DiscreteObjectKeyFrame KeyTime="0" Value="Visible" />
+                                                </ObjectAnimationUsingKeyFrames>
+                                            </Storyboard>
+                                        </VisualState>
+                                        <VisualState x:Name="PointerFocused" />
+                                        <VisualState x:Name="Unfocused" />
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+
+                                <Grid>
+                                    <Border
+                                        x:Name="HoverBackground"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                        CornerRadius="{TemplateBinding CornerRadius}"
+                                        Opacity="0" />
+                                    <Border
+                                        x:Name="PressedBackground"
+                                        Background="{ThemeResource SubtleFillColorTertiaryBrush}"
+                                        CornerRadius="{TemplateBinding CornerRadius}"
+                                        Opacity="0" />
+                                    <ContentPresenter
+                                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                        VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                        Content="{TemplateBinding Content}"
+                                        ContentTemplate="{TemplateBinding ContentTemplate}"
+                                        Padding="{TemplateBinding Padding}" />
+                                    <Border
+                                        x:Name="FocusBorder"
+                                        BorderBrush="{ThemeResource FocusStrokeColorOuterBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="{TemplateBinding CornerRadius}"
+                                        Visibility="Collapsed" />
+                                </Grid>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

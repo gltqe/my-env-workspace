@@ -3,11 +3,17 @@ using MyEnv.Models;
 
 namespace MyEnv.Services;
 
-/// <summary>数据根目录切换结果。Warning 表示目录已经切换，但还有需要用户手动处理的事项。</summary>
+/// <summary>
+/// 数据根目录切换结果。Warning 表示目录已经切换，但还有需要用户手动处理的事项；
+/// ExecutableRelocationScheduled 表示 MyEnv.exe 已安排在应用退出后迁移，
+/// TargetExecutablePath 是它将要到达的新位置。
+/// </summary>
 public sealed record DataRootChangeOutcome(
     bool Success,
     string Message,
-    string? Warning = null);
+    string? Warning = null,
+    bool ExecutableRelocationScheduled = false,
+    string? TargetExecutablePath = null);
 
 /// <summary>
 /// 统一的数据根目录切换流程：设置页和安装页共用。
@@ -33,8 +39,14 @@ public sealed class DataRootManager
         _installJobManager = installJobManager;
     }
 
+    /// <summary>
+    /// 切换数据根目录。moveExecutable 为 true 时，还会安排 MyEnv.exe 在应用退出后
+    /// 移动到新 MyEnvHome 的上级目录，保证“程序和数据在一起”。
+    /// exe 无法在运行中被移动，所以这里只登记计划；真正移动由退出后的辅助进程完成。
+    /// </summary>
     public async Task<DataRootChangeOutcome> ChangeAsync(
         string path,
+        bool moveExecutable = false,
         CancellationToken cancellationToken = default)
     {
         string selected;
@@ -114,22 +126,97 @@ public sealed class DataRootManager
                 $"以下服务正在运行，请先停止后再修改数据根目录：{string.Join("、", runningServices)}");
         }
 
+        var warnings = new List<string>();
+
+        // exe 迁移有两种“不需要/不能移动”的情况：
+        // 1. 当前不是单文件发布版：只移动 exe 会丢失旁边的 dll，必须让用户手动搬整个目录；
+        // 2. exe 已经在新数据根目录旁边：没有移动的必要。
+        var needsExecutableMove = false;
+        string? targetExecutable = null;
+        if (moveExecutable)
+        {
+            if (!AppRelocationService.IsSelfRelocationSupported)
+            {
+                warnings.Add(
+                    "当前不是单文件发布版，只迁移了数据目录。"
+                    + "如需让 MyEnv.exe 与数据位于同一目录，请手动移动整个程序目录。");
+            }
+            else
+            {
+                var executableCheck = AppRelocationService.ValidateTarget(target);
+                if (!executableCheck.Success)
+                {
+                    // exe 目标位置不可用时直接中止：先搬数据再发现 exe 搬不了，
+                    // 会留下“数据在新位置、程序在旧位置”的半完成状态。
+                    return new DataRootChangeOutcome(false, executableCheck.Message);
+                }
+
+                try
+                {
+                    targetExecutable = AppRelocationService.GetTargetExecutablePath(target);
+                    needsExecutableMove = !AppPaths.PathsEqual(
+                        targetExecutable,
+                        AppPaths.ExecutablePath);
+                }
+                catch (Exception ex)
+                {
+                    return new DataRootChangeOutcome(false, $"无法计算 MyEnv.exe 的新位置：{ex.Message}");
+                }
+            }
+        }
+
+        // 之前可能已经安排过一次 exe 迁移，但用户又改了数据根目录。
+        // 旧计划指向的目录已经作废，必须先取消，否则退出后 exe 会被搬到错误的位置。
+        var cancelResult = AppRelocationService.CancelPendingRelocation();
+        if (!cancelResult.Success)
+        {
+            return new DataRootChangeOutcome(false, cancelResult.Message);
+        }
+
         var result = await _repository.ChangeDataRootAsync(target, cancellationToken);
         if (!result.Success)
         {
             return new DataRootChangeOutcome(false, result.Message);
         }
 
-        var warning = await ReactivateJavaEnvironmentAsync();
-        return new DataRootChangeOutcome(true, result.Message, warning);
+        var relocationScheduled = false;
+        if (needsExecutableMove)
+        {
+            var scheduleResult = AppRelocationService.Schedule(target);
+            if (scheduleResult.Success)
+            {
+                relocationScheduled = true;
+            }
+            else
+            {
+                // 数据已经迁移成功，不能因为 exe 调度失败就整体报错。
+                // 用 Warning 告诉用户 exe 仍停在原位置。
+                warnings.Add(
+                    $"数据目录已迁移，但 MyEnv.exe 无法自动迁移：{scheduleResult.Message}");
+            }
+        }
+
+        var javaWarning = await ReactivateJavaEnvironmentAsync();
+        if (!string.IsNullOrWhiteSpace(javaWarning))
+        {
+            warnings.Add(javaWarning);
+        }
+
+        return new DataRootChangeOutcome(
+            true,
+            result.Message,
+            warnings.Count == 0 ? null : string.Join(Environment.NewLine, warnings),
+            relocationScheduled,
+            targetExecutable);
     }
 
     /// <summary>
-    /// 默认 MyEnvHome 下有一个 data-root.json 指针文件，它表示“数据在别处”。
-    /// 判断目录是否为空时要忽略它，否则永远无法切回默认目录。
+    /// 旧版会在默认 MyEnvHome 下留下 data-root.json 指针文件，它表示“数据在别处”。
+    /// 判断目录是否为空时要忽略它，否则升级后永远无法切回默认目录。
+    /// 新版指针位于 exe 同级，不在目标目录内。
     /// </summary>
     private static bool IsDataRootPointer(string path) =>
-        AppPaths.PathsEqual(path, AppPaths.DataRootPointerFilePath);
+        AppPaths.PathsEqual(path, AppPaths.LegacyDataRootPointerFilePath);
 
     /// <summary>
     /// 数据整体搬走后，已激活 Java 的安装路径发生了变化，

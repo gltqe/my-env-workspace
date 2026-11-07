@@ -82,12 +82,6 @@ public sealed partial class OverviewPage : Page, IRefreshablePage
             InstalledServiceCountText.Text = services.Count.ToString();
             InstalledLanguageCountText.Text = _host.Repository.GetAllInstalledLanguages().Count.ToString();
 
-            var activeJavaVersion = _host.Repository.RuntimeState.ActiveJavaVersion;
-            ActiveJavaText.Text = string.IsNullOrWhiteSpace(activeJavaVersion) ? "未设置" : activeJavaVersion;
-            ActiveJavaHintText.Text = string.IsNullOrWhiteSpace(activeJavaVersion)
-                ? "可在语言环境页切换"
-                : "当前 JAVA_HOME 版本";
-
             UpdateRunningList(running);
         }
         catch (Exception ex)

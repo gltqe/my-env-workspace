@@ -25,7 +25,7 @@ public sealed class ThemeService
         _rootElement = window.Content as FrameworkElement;
         if (_rootElement is not null)
         {
-            // 系统主题变化或控件主题切换后，重新计算标题栏按钮颜色。
+            // 系统主题变化或控件主题切换后，系统标题栏按钮的前景色需要重新设置。
             _rootElement.ActualThemeChanged += (_, _) => ApplyTitleBarColors();
         }
     }

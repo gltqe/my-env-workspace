@@ -4,7 +4,7 @@ namespace MyEnv.Models;
 
 /// <summary>
 /// 用户设置。保存在 settings.json 中。
-/// 数据根目录不在这里，而是由 MyEnvHome\data-root.json 指针决定（见 AppRepository）。
+/// 数据根目录不在这里，而是由 exe 同级的 data-root.json 指针决定（见 AppRepository）。
 /// </summary>
 public sealed class AppSettings
 {
@@ -18,7 +18,7 @@ public sealed class AppSettings
     /// </summary>
     public bool StopServicesOnExit { get; set; }
 
-    // 数据根目录不写在这里：它的位置由 MyEnvHome\data-root.json 指针决定，
+    // 数据根目录不写在这里：它的位置由 exe 同级的 data-root.json 指针决定，
     // 否则会出现“要找到 settings.json 才能知道数据根目录”的循环依赖。
     // UI 上只暴露这一个目录，config/cache/logs/services/languages 都由它派生。
 

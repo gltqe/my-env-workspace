@@ -25,6 +25,12 @@ public sealed class InstallJob
     /// <summary>组件专用安装选项；没有专用选项的组件为 null。</summary>
     public ComponentInstallOptions? InstallOptions { get; init; }
 
+    /// <summary>
+    /// 安装成功后是否自动退出并重启应用。用于数据根目录迁移时同步迁移 MyEnv.exe：
+    /// 安装任务结束后才能安全退出，由隐藏的辅助进程移动 exe 并重新启动。
+    /// </summary>
+    public bool RestartAfterCompletion { get; init; }
+
     public string ComponentId => Definition.Id;
 
     public string VersionNumber => Version.Version;

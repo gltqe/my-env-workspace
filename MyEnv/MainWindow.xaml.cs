@@ -41,6 +41,13 @@ public sealed partial class MainWindow : Window
     private bool _isStoppingServicesOnExit;
     private bool _stopServicesOnExitCompleted;
 
+    // exe 迁移相关的自动重启状态：等待安装结束、已经安排重启。
+    // 其他安装任务失败 / 取消时阻止自动重启，避免把错误提示直接关掉。
+    private bool _relocationRestartPending;
+    private bool _relocationRestartScheduled;
+    private bool _relocationRestartBlocked;
+    private bool _relocationRestartWaitingNotified;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -95,7 +102,14 @@ public sealed partial class MainWindow : Window
     public void NavigateToDownloads() => SelectTag(DownloadsTag);
 
     /// <summary>切换到设置页。</summary>
-    public void NavigateToSettings() => SelectTag(SettingsTag);
+    public void NavigateToSettings()
+    {
+        NavigateIfNeeded(typeof(SettingsPage), null);
+
+        // 设置入口不在 NavigationView 的菜单项里，直接调用时不会触发导航事件，
+        // 这里主动同步一次导航栏与齿轮按钮的选中状态。
+        SyncSelection(SettingsTag);
+    }
 
     /// <summary>打开指定组件的安装页（保留左侧菜单的选中状态）。</summary>
     public void NavigateToInstall(string componentId)
@@ -182,8 +196,6 @@ public sealed partial class MainWindow : Window
         Navigation.FooterMenuItems.Clear();
 
         Navigation.MenuItems.Add(CreateNavItem("概览", "\uE80F", OverviewTag));
-        _downloadsNavItem = CreateNavItem("下载", "\uE896", DownloadsTag);
-        Navigation.MenuItems.Add(_downloadsNavItem);
         Navigation.MenuItems.Add(CreateGroupItem(
             "服务",
             "\uE9F9",
@@ -194,17 +206,33 @@ public sealed partial class MainWindow : Window
             "\uE943",
             settings.LanguageOrder,
             settings.EnabledLanguageIds));
-        Navigation.FooterMenuItems.Add(CreateNavItem("设置", "\uE713", SettingsTag));
+
+        // 下载入口放在“语言”之后：概览 → 服务 → 语言 → 下载。
+        _downloadsNavItem = CreateNavItem("下载", "\uE896", DownloadsTag);
+        Navigation.MenuItems.Add(_downloadsNavItem);
 
         _suppressSelectionChange = false;
         UpdateDownloadBadge();
 
         // 重建菜单会丢失选中项，这里尽量恢复原来的页面；组件被禁用时回到概览。
-        if (currentTag is not null && TrySelectTag(currentTag))
+        if (currentTag is not null)
         {
-            return;
+            // 设置页没有对应的 NavigationViewItem，只恢复齿轮按钮的高亮，不导航到其他页面。
+            if (TagsEqual(currentTag, SettingsTag))
+            {
+                ClearNavigationSelection();
+                UpdateSettingsButtonState(true);
+                return;
+            }
+
+            if (TrySelectTag(currentTag))
+            {
+                UpdateSettingsButtonState(false);
+                return;
+            }
         }
 
+        UpdateSettingsButtonState(false);
         SelectTag(OverviewTag);
     }
 
@@ -346,10 +374,20 @@ public sealed partial class MainWindow : Window
 
     private void SyncSelection(object tag)
     {
+        // 设置页使用独立的齿轮按钮，不参与 NavigationView 的选中项。
+        if (TagsEqual(tag, SettingsTag))
+        {
+            ClearNavigationSelection();
+            UpdateSettingsButtonState(true);
+            return;
+        }
+
         if (!TrySelectTag(tag))
         {
             return;
         }
+
+        UpdateSettingsButtonState(false);
 
         // 选中项所在的分组保持展开，保证当前页面在菜单中可见。
         if (Navigation.SelectedItem is NavigationViewItem { } selected)
@@ -357,6 +395,27 @@ public sealed partial class MainWindow : Window
             ExpandAncestors(selected);
         }
     }
+
+    private void ClearNavigationSelection()
+    {
+        _suppressSelectionChange = true;
+        Navigation.SelectedItem = null;
+        _suppressSelectionChange = false;
+    }
+
+    /// <summary>
+    /// 设置页选中时显示强调色底和强调色底专用的齿轮图标，其余页面恢复普通齿轮。
+    /// 所有颜色都写在 XAML 的 ThemeResource 里，这里只负责切换可见性，
+    /// 这样主题（深色 / 浅色）切换时颜色会自动跟随。
+    /// </summary>
+    private void UpdateSettingsButtonState(bool selected)
+    {
+        SettingsSelectedIndicator.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+        SettingsNavIcon.Visibility = selected ? Visibility.Collapsed : Visibility.Visible;
+        SettingsNavIconSelected.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SettingsNavButton_Click(object sender, RoutedEventArgs e) => NavigateToSettings();
 
     private bool TrySelectTag(object tag)
     {
@@ -477,8 +536,121 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>任务开始、暂停、继续、完成或失败时更新左侧“下载”菜单上的数量徽标。</summary>
-    private void OnInstallJobStateChanged(object? sender, InstallJob job) =>
-        DispatcherQueue.TryEnqueue(UpdateDownloadBadge);
+    private void OnInstallJobStateChanged(object? sender, InstallJob job)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            UpdateDownloadBadge();
+            HandleExecutableRelocationRestart(job);
+        });
+    }
+
+    /// <summary>
+    /// 如果安装任务是在“同步迁移 MyEnv.exe”流程中启动的，任务成功后自动退出并重启：
+    /// 退出后由辅助进程把 exe 搬到新位置，再启动新 exe。
+    ///
+    /// 并发安装的处理：
+    /// - 还有其他任务在下载 / 安装时先等待，绝不中途退出；
+    /// - 等待期间任何其他任务失败或被取消，就不再自动重启，避免用户还没看完错误提示
+    ///   应用就消失；迁移计划仍保留，下次手动退出时执行；
+    /// - 所有任务都成功结束后才自动重启。
+    /// </summary>
+    private void HandleExecutableRelocationRestart(InstallJob job)
+    {
+        // 新一轮“同步迁移 exe”的安装开始，重置上一轮留下的等待 / 阻断状态。
+        if (job.State == InstallJobState.Running && job.RestartAfterCompletion)
+        {
+            _relocationRestartPending = false;
+            _relocationRestartBlocked = false;
+            _relocationRestartWaitingNotified = false;
+        }
+
+        if (job.State == InstallJobState.Completed && job.RestartAfterCompletion)
+        {
+            _relocationRestartPending = true;
+        }
+
+        // 任意任务失败或取消，都说明用户可能还需要停留在当前界面处理问题，
+        // 此时不自动退出；只要迁移计划还在，手动退出时仍会移动 exe。
+        if (job.State is InstallJobState.Failed or InstallJobState.Canceled)
+        {
+            _relocationRestartBlocked = true;
+        }
+
+        if (!_relocationRestartPending || _relocationRestartScheduled || _isExiting)
+        {
+            return;
+        }
+
+        // 用户可能又修改了数据根目录，旧迁移计划已经取消，这时不需要再重启。
+        if (!AppRelocationService.HasPendingRelocation)
+        {
+            _relocationRestartPending = false;
+            return;
+        }
+
+        if (_host.InstallJobManager.HasActiveJobs)
+        {
+            // 还有任务在运行或暂停，先等待；只提示一次，避免每次任务事件都弹提示。
+            if (!_relocationRestartWaitingNotified)
+            {
+                _relocationRestartWaitingNotified = true;
+                ShowToast(
+                    "安装完成。还有其他安装任务在进行，全部结束后会自动重启，以完成 MyEnv.exe 迁移。",
+                    InfoBarSeverity.Informational);
+            }
+
+            return;
+        }
+
+        if (_relocationRestartBlocked)
+        {
+            _relocationRestartPending = false;
+            ShowToast(
+                "有其他安装任务未完成，MyEnv.exe 迁移将在退出应用后执行。",
+                InfoBarSeverity.Warning);
+            return;
+        }
+
+        _relocationRestartScheduled = true;
+        ShowToast(
+            $"安装完成，应用将在 {AppConstants.RelocationRestartDelayMilliseconds / 1000} 秒后自动重启，"
+            + "以完成 MyEnv.exe 迁移…",
+            InfoBarSeverity.Informational);
+        _ = RestartForExecutableRelocationAsync();
+    }
+
+    /// <summary>留出短暂时间让用户看到提示，然后正常退出，交给辅助进程完成 exe 迁移。</summary>
+    private async Task RestartForExecutableRelocationAsync()
+    {
+        await Task.Delay(AppConstants.RelocationRestartDelayMilliseconds);
+
+        if (_isExiting)
+        {
+            return;
+        }
+
+        // 等待期间用户可能又启动了别的安装，或另一个任务失败 / 取消，或迁移计划被取消。
+        // 这些情况下都不能直接退出；等下一次任务状态变化再决定，或者留给手动退出。
+        if (_host.InstallJobManager.HasActiveJobs ||
+            _relocationRestartBlocked ||
+            !AppRelocationService.HasPendingRelocation)
+        {
+            _relocationRestartScheduled = false;
+
+            if (_relocationRestartBlocked)
+            {
+                _relocationRestartPending = false;
+                ShowToast(
+                    "有其他安装任务未完成，MyEnv.exe 迁移将在退出应用后执行。",
+                    InfoBarSeverity.Warning);
+            }
+
+            return;
+        }
+
+        RequestExit();
+    }
 
     /// <summary>徽标只统计仍在进行或暂停的任务；失败任务在下载页里单独显示。</summary>
     private void UpdateDownloadBadge()

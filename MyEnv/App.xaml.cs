@@ -55,17 +55,57 @@ public partial class App : Application
             return;
         }
 
+        // 上一次退出时如果安排了 MyEnv.exe 迁移，这里先确认辅助进程正在运行。
+        // 返回 true 表示辅助进程已经接手（或正在等待当前进程退出），本进程必须立刻退出，
+        // 否则辅助进程会一直等下去，exe 也永远搬不到新位置。
+        var relocationCompleted = AppRelocationService.TryCompletePendingRelocation(
+            out var relocationError);
+        if (relocationCompleted)
+        {
+            Exit();
+            return;
+        }
+
         try
         {
             AppHost.Create();
+
             Shell = new MainWindow();
             Shell.Activate();
             SingleInstanceService.MarkReady();
+
+            // 主窗口已经创建，此时才能显示浮动提示。正常迁移结果和启动辅助进程失败
+            // 都放到窗口显示后处理，保证用户能看到。
+            ShowRelocationNotice(relocationError);
         }
         catch (Exception ex)
         {
             AppLog.Error("应用启动失败", ex);
             throw;
         }
+    }
+
+    /// <summary>
+    /// 显示上一次 exe 迁移的结果。两种消息合并成一条，避免后一个提示覆盖前一个。
+    /// </summary>
+    private static void ShowRelocationNotice(string? startupError)
+    {
+        var notice = AppRelocationService.TryConsumeResult();
+
+        if (string.IsNullOrWhiteSpace(startupError) && notice is null)
+        {
+            return;
+        }
+
+        var message = string.Join(
+            Environment.NewLine,
+            new[] { startupError, notice?.Message }
+                .Where(text => !string.IsNullOrWhiteSpace(text)));
+
+        var severity = notice is { Success: false } || !string.IsNullOrWhiteSpace(startupError)
+            ? InfoBarSeverity.Error
+            : InfoBarSeverity.Success;
+
+        ShowToast(message, severity);
     }
 }

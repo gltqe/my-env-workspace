@@ -16,3 +16,7 @@ AGENTS.local.md
 MyEnvHome/
 MyEnvHome.migrating/
 config-location.json
+
+# 数据根目录指针与 exe 迁移计划（在哪个目录运行 exe 就会生成在哪里）
+data-root.json
+MyEnv.relocate.json
