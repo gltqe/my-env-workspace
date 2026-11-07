@@ -525,6 +525,7 @@ public sealed class ServiceManager
         if (service.IsInPlace)
         {
             _repository.RemoveInstalledService(service);
+            NotifyUninstalled(module, service);
             return OperationResult.Ok(
                 $"已移除 {service.Version} 的安装记录。该版本直接使用原目录，文件未删除：{service.InstallPath}");
         }
@@ -552,7 +553,24 @@ public sealed class ServiceManager
         }
 
         _repository.RemoveInstalledService(service);
+        NotifyUninstalled(module, service);
         return OperationResult.Ok($"已卸载 {service.Version}。");
+    }
+
+    /// <summary>
+    /// 通知组件做卸载收尾。组件自身的清理失败不应让用户看到“卸载失败”——
+    /// 安装记录和目录此时已经处理完毕，这里只记录警告。
+    /// </summary>
+    private static void NotifyUninstalled(IServiceModule module, InstalledService service)
+    {
+        try
+        {
+            module.OnUninstalled(service);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"卸载 {service.Version} 后清理组件关联数据失败：{ex.Message}");
+        }
     }
 
     /// <summary>

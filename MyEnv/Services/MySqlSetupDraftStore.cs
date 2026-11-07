@@ -114,6 +114,42 @@ public sealed class MySqlSetupDraftStore
         }
     }
 
+    /// <summary>
+    /// 删除指定版本的草稿（连同加密保存的 root 密码）。
+    /// 卸载 MySQL 后调用：下次重新安装应当重新收集设置，旧密码不应继续留在配置目录里。
+    /// 返回是否真的删除了一条记录；没有任何记录时返回 false。
+    /// </summary>
+    public bool Remove(string version)
+    {
+        var normalizedVersion = version.Trim();
+        if (normalizedVersion.Length == 0)
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            var file = LoadFile();
+            var removed = file.Drafts.RemoveAll(item =>
+                string.Equals(item.Version, normalizedVersion, StringComparison.OrdinalIgnoreCase));
+            if (removed == 0)
+            {
+                return false;
+            }
+
+            try
+            {
+                JsonFile.Save(FilePath, file);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"删除 MySQL 初始化设置草稿失败：{FilePath}，{ex.Message}");
+                return false;
+            }
+        }
+    }
+
     private MySqlSetupDraftFile LoadFile() =>
         JsonFile.Load<MySqlSetupDraftFile>(FilePath) ?? new MySqlSetupDraftFile();
 

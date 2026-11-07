@@ -154,6 +154,17 @@ public static class AppRelocationService
         AppPaths.GetExecutablePathForDataRoot(newDataRoot);
 
     /// <summary>
+    /// 读取待执行迁移的“来源说明”（例如“MySQL 8.4.13”）。
+    /// 下载页用它告诉用户是哪个版本勾选了同步迁移、为什么 exe 还没移动。
+    /// 没有待执行计划，或计划不是安装流程登记的（例如设置页迁移）时返回 null。
+    /// </summary>
+    public static string? GetPendingRelocationSource()
+    {
+        var source = TryReadPlan(PlanFilePath)?.SourceDescription;
+        return string.IsNullOrWhiteSpace(source) ? null : source.Trim();
+    }
+
+    /// <summary>
     /// 迁移前检查目标 exe 位置。只做检查，不移动任何文件。
     /// 返回成功并不代表一定需要移动：如果 exe 已经在目标目录，调用方会跳过迁移。
     /// </summary>
@@ -224,8 +235,9 @@ public static class AppRelocationService
 
     /// <summary>
     /// 安排“应用退出后迁移 exe”。成功后辅助进程会一直等待当前进程结束。
+    /// sourceDescription 会写进计划文件，供下载页显示是哪个安装任务触发了迁移。
     /// </summary>
-    public static OperationResult Schedule(string newDataRoot)
+    public static OperationResult Schedule(string newDataRoot, string? sourceDescription = null)
     {
         string targetExecutable;
         try
@@ -261,6 +273,7 @@ public static class AppRelocationService
             NewExecutablePath = targetExecutable,
             OldPointerPath = AppPaths.DataRootPointerFilePath,
             OldHomeDirectory = AppPaths.DefaultHomeDirectory,
+            SourceDescription = sourceDescription?.Trim() ?? string.Empty,
             CreatedAt = DateTimeOffset.Now
         };
 
@@ -564,6 +577,9 @@ public static class AppRelocationService
         public string OldPointerPath { get; set; } = string.Empty;
 
         public string OldHomeDirectory { get; set; } = string.Empty;
+
+        /// <summary>触发迁移的安装任务，例如“MySQL 8.4.13”；设置页发起的迁移为空。</summary>
+        public string SourceDescription { get; set; } = string.Empty;
 
         public int HelperProcessId { get; set; }
 

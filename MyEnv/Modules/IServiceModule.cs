@@ -28,6 +28,13 @@ public interface IServiceModule
     /// <summary>卸载前的停止逻辑。有些组件需要额外释放资源，不能只调 StopAsync。</summary>
     Task<OperationResult> StopForUninstallAsync(InstalledService service);
 
+    /// <summary>
+    /// 卸载成功后的组件收尾：此时安装记录和安装目录已经处理完毕。
+    /// 用于清理组件保存在 MyEnv 配置目录里的关联数据（例如 MySQL 的初始化设置草稿），
+    /// 不要在这里删除用户自己的文件；清理失败不会影响卸载结果。
+    /// </summary>
+    void OnUninstalled(InstalledService service);
+
     Task<OperationResult> ChangePortAsync(InstalledService service, int newPort);
 
     /// <summary>配置编辑窗口使用的保存 / 校验实现；没有配置文件时返回 null。</summary>

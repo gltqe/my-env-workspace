@@ -89,6 +89,11 @@ public static class AppConstants
     public const string MySqlBinFolderName = "bin";
     public const string MySqlConfigFileName = "my.ini";
     public const string MySqlDataFolderName = "data";
+
+    // MySQL 的临时文件目录。Windows 版 mysqld 在没有配置 tmpdir 时会使用
+    // TMPDIR / TEMP / TMP 指向的系统临时目录；显式放在安装目录内，
+    // 才能保证排序、临时表等文件也随安装目录一起删除。
+    public const string MySqlTempFolderName = "tmp";
     public const string MySqlSystemDatabaseFolderName = "mysql";
 
     // 安装时用 DPAPI 加密保存 root 密码，文件放在 data 目录中；

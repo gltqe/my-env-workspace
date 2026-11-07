@@ -44,6 +44,11 @@ public sealed class NginxServiceModule : IServiceModule
         return result;
     }
 
+    public void OnUninstalled(InstalledService service)
+    {
+        // Nginx 的日志、临时目录和 pid 都在安装目录内，随目录一起删除，没有额外数据要清理。
+    }
+
     public Task<OperationResult> ChangePortAsync(InstalledService service, int newPort) =>
         _service.ChangePortAsync(service, newPort);
 

@@ -43,10 +43,13 @@ public sealed class DataRootManager
     /// 切换数据根目录。moveExecutable 为 true 时，还会安排 MyEnv.exe 在应用退出后
     /// 移动到新 MyEnvHome 的上级目录，保证“程序和数据在一起”。
     /// exe 无法在运行中被移动，所以这里只登记计划；真正移动由退出后的辅助进程完成。
+    /// executableRelocationSource 是触发迁移的任务说明（例如“MySQL 8.4.13”），
+    /// 会写入迁移计划，供下载页提示“哪个版本勾选了迁移”。
     /// </summary>
     public async Task<DataRootChangeOutcome> ChangeAsync(
         string path,
         bool moveExecutable = false,
+        string? executableRelocationSource = null,
         CancellationToken cancellationToken = default)
     {
         string selected;
@@ -182,7 +185,9 @@ public sealed class DataRootManager
         var relocationScheduled = false;
         if (needsExecutableMove)
         {
-            var scheduleResult = AppRelocationService.Schedule(target);
+            var scheduleResult = AppRelocationService.Schedule(
+                target,
+                executableRelocationSource);
             if (scheduleResult.Success)
             {
                 relocationScheduled = true;

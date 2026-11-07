@@ -102,6 +102,10 @@ public sealed class MySqlService : IConfigService
     public string GetDataDirectory(InstalledService service) =>
         Path.Combine(service.InstallPath, AppConstants.MySqlDataFolderName);
 
+    /// <summary>安装目录内的临时文件目录，对应 my.ini 的 tmpdir。</summary>
+    public string GetTempDirectory(InstalledService service) =>
+        Path.Combine(service.InstallPath, AppConstants.MySqlTempFolderName);
+
     /// <summary>data 目录中是否存在初始化后的系统库目录；存在即认为实例已经建库。</summary>
     public static bool HasInitializedData(string installPath) =>
         Directory.Exists(
@@ -277,6 +281,10 @@ public sealed class MySqlService : IConfigService
 
         try
         {
+            // mysqld 的临时表、排序文件默认写到系统临时目录；先补齐安装目录内的 tmp 目录和 tmpdir，
+            // 老版本安装的实例也会在下次启动时自动修正。
+            await EnsureLocalTempAsync(service);
+
             // MySQL 8.x 提供 --validate-config；5.7 没有这个参数，只能直接启动。
             if (MySqlVersionPolicyRegistry.Resolve(service.Version).SupportsValidateConfig)
             {
@@ -590,6 +598,9 @@ public sealed class MySqlService : IConfigService
                     await EnsurePortInConfigAsync(service);
                 }
 
+                // 本地导入的实例也要把临时文件限制在安装目录内。
+                await EnsureLocalTempAsync(service);
+
                 // 已有实例的 root 账号范围无法安全推断，只能沿用；密码也许是从其他
                 // MyEnv 安装目录复制过来的，凭据文件仍在 data 下，可以尝试读取。
                 service.MySqlRootAccessScope = MySqlRootAccessScope.Unknown;
@@ -621,6 +632,10 @@ public sealed class MySqlService : IConfigService
             {
                 return OperationResult.Fail(pathError);
             }
+
+            // tmpdir 必须在配置校验和初始化建库之前真实存在，
+            // 否则 mysqld 会在第一次使用临时文件时才发现路径不可用。
+            await EnsureLocalTempAsync(service);
 
             // 8.x / 9.x 支持 --validate-config，在初始化数据目录之前先让 mysqld 检查一遍 my.ini。
             // 这样配置语法或编码有问题时会得到明确提示，而不是在建库阶段只看到
@@ -1457,11 +1472,11 @@ public sealed class MySqlService : IConfigService
 
     private async Task WriteDefaultConfigAsync(InstalledService service)
     {
-        var content = BuildDefaultConfig(service.Version, service.Port);
+        var content = BuildDefaultConfig(service.Version, service.Port, service.InstallPath);
         await WriteConfigAsync(GetConfigPath(service), content);
     }
 
-    private static string BuildDefaultConfig(string version, int port)
+    private static string BuildDefaultConfig(string version, int port, string installPath)
     {
         // 版本差异集中在策略类里：字符集排序规则、认证插件、X Protocol 是否关闭。
         var policy = MySqlVersionPolicyRegistry.Resolve(version);
@@ -1470,6 +1485,9 @@ public sealed class MySqlService : IConfigService
         builder.AppendLine("# This MySQL instance runs as a normal process, not a Windows service.");
         builder.AppendLine("[mysqld]");
         builder.AppendLine($"port={port}");
+
+        // 显式指定安装目录内的 tmpdir，避免临时表 / 排序文件写到系统临时目录。
+        builder.AppendLine($"tmpdir=\"{BuildTempDirectoryOptionValue(installPath)}\"");
         builder.AppendLine("character-set-server=utf8mb4");
         builder.AppendLine($"collation-server={policy.ServerCollation}");
         builder.AppendLine("default-storage-engine=INNODB");
@@ -1492,6 +1510,96 @@ public sealed class MySqlService : IConfigService
         builder.AppendLine($"port={port}");
         builder.AppendLine("default-character-set=utf8mb4");
         return NormalizeLineEndings(builder.ToString());
+    }
+
+    /// <summary>my.ini 中 tmpdir 的值：正斜杠、不带结尾斜杠，调用方负责加引号。</summary>
+    private static string BuildTempDirectoryOptionValue(string installPath) =>
+        ToMySqlPath(Path.Combine(installPath, AppConstants.MySqlTempFolderName)).TrimEnd('/');
+
+    /// <summary>
+    /// 确保安装目录内存在 tmp 目录，并让 my.ini 的 [mysqld] 段声明 tmpdir。
+    /// 用户已经显式设置 tmpdir 时不覆盖（避免改动用户意图），但目录仍会创建。
+    /// 对旧版本安装的实例也会在下次启动时补齐，保证临时文件不落到系统临时目录。
+    /// </summary>
+    private async Task EnsureLocalTempAsync(InstalledService service)
+    {
+        Directory.CreateDirectory(GetTempDirectory(service));
+
+        var configPath = GetConfigPath(service);
+        if (!File.Exists(configPath))
+        {
+            return;
+        }
+
+        var content = await ReadConfigContentAsync(configPath);
+        var updated = EnsureTempDirInConfig(
+            content,
+            BuildTempDirectoryOptionValue(service.InstallPath));
+        if (!string.Equals(content, updated, StringComparison.Ordinal))
+        {
+            await WriteConfigAsync(configPath, updated);
+        }
+    }
+
+    /// <summary>
+    /// 在 [mysqld] 段补上 tmpdir；已有 tmpdir 时原样返回，不覆盖用户配置。
+    /// 与端口处理一样按行解析，避免 CRLF 的 \r 影响行尾判断。
+    /// </summary>
+    public static string EnsureTempDirInConfig(string content, string tempDirectory)
+    {
+        var lines = SplitConfigLines(content);
+        var mySqldIndex = -1;
+        var inMySqldSection = false;
+        var hasTempDir = false;
+
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var line = lines[index].Trim();
+            if (line.StartsWith('[') && line.EndsWith(']'))
+            {
+                inMySqldSection = string.Equals(line, "[mysqld]", StringComparison.OrdinalIgnoreCase);
+                if (inMySqldSection && mySqldIndex < 0)
+                {
+                    mySqldIndex = index;
+                }
+
+                continue;
+            }
+
+            if (inMySqldSection && IsTempDirAssignment(line))
+            {
+                hasTempDir = true;
+            }
+        }
+
+        if (hasTempDir)
+        {
+            return content;
+        }
+
+        var optionLine = $"tmpdir=\"{tempDirectory}\"";
+        if (mySqldIndex >= 0)
+        {
+            lines.Insert(mySqldIndex + 1, optionLine);
+        }
+        else
+        {
+            lines.InsertRange(0, ["[mysqld]", optionLine, string.Empty]);
+        }
+
+        return NormalizeLineEndings(string.Join('\n', lines));
+    }
+
+    private static bool IsTempDirAssignment(string line)
+    {
+        if (line.Length == 0)
+        {
+            return false;
+        }
+
+        var separator = line.IndexOf('=');
+        return separator > 0 &&
+               string.Equals(line[..separator].Trim(), "tmpdir", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task EnsurePortInConfigAsync(InstalledService service)
@@ -1908,6 +2016,17 @@ public sealed class MySqlService : IConfigService
                 {
                     FileSystemHelper.TryDeleteDirectory(dataDirectory);
                 }
+            }
+
+            // tmp 是本次安装创建的辅助目录；只有为空时才删除，
+            // 避免误删本地导入实例中用户自己放进去的文件。
+            var tempDirectory = Path.Combine(
+                service.InstallPath,
+                AppConstants.MySqlTempFolderName);
+            if (Directory.Exists(tempDirectory) &&
+                !Directory.EnumerateFileSystemEntries(tempDirectory).Any())
+            {
+                FileSystemHelper.TryDeleteDirectory(tempDirectory);
             }
         }
         catch (Exception ex)

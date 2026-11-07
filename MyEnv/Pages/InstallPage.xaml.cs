@@ -292,7 +292,8 @@ public sealed partial class InstallPage : Page, IComponentPage
 
                 var outcome = await _host.DataRootManager.ChangeAsync(
                     newDataRoot,
-                    moveExecutable);
+                    moveExecutable,
+                    $"{_definition.DisplayName} {version.Version}");
 
                 if (!outcome.Success)
                 {

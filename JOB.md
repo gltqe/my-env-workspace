@@ -16,7 +16,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 数据：只配置一个“数据根目录”，默认 exe 同级 `MyEnvHome`；`config/cache/logs/services/languages` 固定派生。自定义根目录记录在 exe 同级 `data-root.json`（旧版 `MyEnvHome\data-root.json` 启动时自动升级并清理），避免出现第二个只剩指针的 `MyEnvHome`；切换时整树迁移，并可在用户确认后将 exe 一并迁移到新 `MyEnvHome` 的上级目录。
 - 模块化：服务 / 语言分别通过 `IServiceModule` / `ILanguageModule` 注册表分发，`ServiceManager` / `LanguageManager` 只做通用编排；MySQL 版本差异由 `IMySqlVersionPolicy` 按主版本处理；配置高亮、配置发现、格式化、配置编辑服务均走策略 / 注册表。
 - 提示：成功 / 警告 / 错误统一走主窗口顶层浮动 `InfoBar`（`Controls/ToastHost`），自动消失且不影响页面滚动；`ContentDialog` 只用于必须确认或填写的操作。
-- 运行模型：Nginx / MySQL 均为普通进程，不注册 Windows 服务、不写系统环境；数据、配置、日志、DPAPI 凭据全部位于安装目录内，删目录即卸载。
+- 运行模型：Nginx / MySQL 均为普通进程，不注册 Windows 服务、不写注册表 / 系统环境、不建计划任务 / 应用创建的防火墙规则 / 快捷方式；MySQL 数据、tmp、配置、日志、DPAPI 凭据全部位于安装目录内，删除目录即完成组件卸载（MyEnv 自身的安装记录、下载缓存、应用日志仍保留在数据根目录）。
 - Java 环境切换：默认只改 HKCU 的 `JAVA_HOME` / `PATH`；系统 PATH 通过 `%JAVA_HOME%` 抢占时提权同步系统 `JAVA_HOME`，UAC 取消则整次失败；系统 PATH 写死其他 Java 路径时只写用户变量并警告。
 
 ## 核心模块
@@ -25,7 +25,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | --- | --- |
 | `Core/AppRepository` | 数据根目录解析与切换、五类子目录派生、设置与安装记录读写 |
 | `Services/DataRootManager` | 设置页 / 安装页共用的数据根目录切换编排：活动任务与运行中服务检查、exe 目标预检、整树迁移、退出后 exe 迁移调度、Java 重新激活 |
-| `Core/AppRelocationService` | MyEnv.exe 自迁移：写入迁移计划、启动隐藏 PowerShell 辅助进程等待应用退出、移动 exe 并重启、结果提示与计划取消；仅单文件发布版可用 |
+| `Core/AppRelocationService` | MyEnv.exe 自迁移：写入带来源说明的迁移计划、启动隐藏 PowerShell 辅助进程等待应用退出、移动 exe 并重启、结果提示与计划取消；仅单文件发布版可用 |
 | `Core/DataRootMigrator` | 整棵数据目录迁移（同盘移动重试、跨盘复制删除、进度与失败回滚） |
 | `Core/LegacyLayoutMigrator` | 旧版 `config/services/languages` 布局到 `MyEnvHome` 的首次启动迁移 |
 | `Core/AppPaths`、`AppConstants` | 新旧路径、目录名与全局常量 |
@@ -49,8 +49,8 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Modules/IServiceModule`、`ServiceModuleRegistry` | 服务模块抽象与注册表：Nginx、MySQL 各自封装安装、启停、配置、卸载 |
 | `Modules/ILanguageModule`、`LanguageModuleRegistry` | 语言模块抽象与注册表：Java 安装、卸载、环境激活 |
 | `Modules/MySql/IMySqlVersionPolicy` | MySQL 5.7 / 8.x / 9.x 的配置、认证插件与校验命令差异 |
-| `Services/MySqlService` | MySQL 安装初始化、普通进程启停、端口/配置、root 密码与连接范围、DPAPI 凭据、日志 |
-| `Services/MySqlSetupDraftStore`、`Models/MySqlSetupDraft` | MySQL 初始化设置按版本持久化（端口、连接范围、DPAPI 密码、保存时间） |
+| `Services/MySqlService` | MySQL 安装初始化、普通进程启停、端口/配置、安装目录内 tmpdir、root 密码与连接范围、DPAPI 凭据、日志 |
+| `Services/MySqlSetupDraftStore`、`Models/MySqlSetupDraft` | MySQL 初始化设置按版本持久化（端口、连接范围、DPAPI 密码、保存时间）；卸载时按版本清除 |
 | `Core/ComponentIcon` | 组件图标统一入口：优先 Assets 下的官网 favicon，缺失时回退字体图标 |
 | `Services/PortService` | 端口可用性检查（Bind + 系统监听表双重判断） |
 | `Services/LanguageManager` | 语言安装/卸载的通用编排（版本核对、模块分发） |
@@ -59,10 +59,28 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Services/ThemeService` | 主题与窗口材质应用、标题栏按钮配色 |
 | `Pages/*` | 概览、下载、服务、语言环境、安装、设置 |
 | `Pages/IRefreshablePage` | 后台数据变化后自动刷新当前页面的接口，主要由主窗口统一分发 |
-| `Pages/DownloadPage`、`ViewModels/DownloadTaskItem` | 下载中心：运行中 / 暂停 / 失败任务；状态文案、进度、按钮可用性 |
+| `Pages/DownloadPage`、`ViewModels/DownloadTaskItem` | 下载中心：运行中 / 暂停 / 失败任务；状态文案、进度、按钮可用性；顶部常驻 exe 迁移等待提示 |
 | `Dialogs/*` | 配置编辑窗口、本地导入确认、日志查看器、MySQL 安装设置、root 密码、生成密码确认 |
 | `ViewModels/*` | 版本列表项、安装进度、配置文件列表项、菜单设置项 |
 | `MainWindow` | 导航、标题栏、托盘、快捷键、关闭行为、主题协调 |
+
+## 最新变更（第二十七轮，2026-11-07）
+
+- 按“安装 / 卸载零系统痕迹”清单审计 Nginx、MySQL 的全部安装逻辑：未注册 Windows 服务、未写 MySQL 注册表键、未改 PATH / `MYSQL_HOME`、未建计划任务 / 应用创建的防火墙规则 / 快捷方式；`mysqld` 通过 `--defaults-file`、`--basedir`、`--datadir` 以普通进程启动，初始化使用 `--initialize-insecure` 且 datadir 在安装目录内。Nginx 的 pid、日志和临时目录相对 prefix，均在安装目录内。
+- 发现并修复唯一代码级遗漏：未设置 `tmpdir` 时 Windows 版 mysqld 会把临时表 / 排序文件写到 `TMPDIR` / `TEMP` / `TMP` / `C:\Windows\Temp`。现在生成的 `my.ini` 在 `[mysqld]` 写入安装目录内的 `tmpdir`，安装 / 启动前创建 `tmp` 目录；旧安装配置缺少 `tmpdir` 时自动补上，用户已自定义的 `tmpdir` 不覆盖。
+- MySQL 卸载成功后清除该版本在 `mysql-setup-drafts.json` 中的初始化草稿（含 DPAPI 加密的 root 密码）：`IServiceModule` 新增 `OnUninstalled` 收尾钩子，`ServiceManager` 在移除安装记录后调用，异常只记警告、不影响卸载结果。下载缓存、应用日志、安装记录等 MyEnv 管理数据按用户要求保留。
+- README 中英文修正卸载说明：不再声称“外部数据零残留”，改为明确“系统级无持久痕迹，MyEnv 自身管理数据保留”。
+- 验证：Debug x64 编译通过；防火墙入站提示仍是 Windows 首次监听时由系统弹出，用户已决定保持现状。真实安装后 `%TEMP%` 是否不再出现该实例的临时文件需人工验证。
+
+## 最新变更（第二十六轮，2026-11-07）
+
+- 下载页顶部新增常驻 `InfoBar`，用于解释“哪个版本勾选了同步迁移 MyEnv.exe、为什么还没迁”。提示不可关闭，随任务状态自动更新：
+  - 有勾选迁移的任务在运行 / 暂停：显示“组件 + 版本 已勾选…”，说明数据目录已迁移，exe 需等该任务完成后自动重启迁移；暂停时追加“继续并完成后才会迁移”。
+  - 该任务已完成但还有其他活动任务：显示迁移已排队，全部任务结束后自动重启。
+  - 没有活动任务（失败 / 取消 / 等待手动退出）：显示迁移将在应用自动重启或退出后完成。
+- 迁移计划新增 `SourceDescription`：`AppRelocationService.Schedule` 和 `DataRootManager.ChangeAsync` 各增加一个可选来源参数，`InstallPage` 传入 `组件显示名 + 版本号`；`GetPendingRelocationSource()` 读取它供下载页显示。设置页发起的迁移来源为空，下载页不会显示“安装任务等待迁移”的提示。
+- 失败任务“重新下载”时保留 `RestartAfterCompletion`，避免迁移计划仍在、续传成功后却不自动重启完成 exe 迁移。
+- 验证：Debug x64 编译 0 错误（35 条既有 MVVMTK0045 AOT 警告）；提示条在不同任务状态下的实际文案与换行需人工确认。
 
 ## 最新变更（第二十五轮，2026-11-07）
 
@@ -148,7 +166,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 旧布局迁移采用“移动 + 重试 + 失败回滚”，完成判断以 `MyEnvHome\config` / 指针存在为准，不破坏性删除，失败后下次启动可继续。
 - 成功提示用窗口内顶层浮动 Toast，而不是系统通知；错误也必须自动消失且不改变页面布局。页面内 InfoBar 会挤动内容并配合滚动定位导致跳页，已全部移除。
 - Java 切换默认只改用户级变量；系统 PATH 抢占时才提权同步系统 `JAVA_HOME`，同步前备份，卸载时恢复；UAC 取消即整次失败，系统 PATH 写死其他 Java 路径时只警告。
-- Nginx / MySQL 都不注册 SCM，按安装目录匹配进程；停止 / 卸载不误杀其他实例。MySQL 数据、配置、日志、DPAPI 凭据全部在安装目录内，删目录即零残留。
+- Nginx / MySQL 都不注册 SCM，按安装目录匹配进程；停止 / 卸载不误杀其他实例。MySQL 数据、tmp、配置、日志、DPAPI 凭据全部在安装目录内，删目录即零系统残留；MyEnv 自身管理数据保留，MySQL 卸载时额外清除该版本的初始化草稿。
 - MySQL root 密码用 DPAPI（当前用户）加密；连接范围只有“仅本机”（删除 `root@'%'`）和“任意主机”（创建并授权 `root@'%'`）两个固定分支，不接受界面传来的任意 SQL。
 - MySQL 8.4 / 9.7 需要纯 ASCII 安装路径，**不再使用临时盘符映射**（用户明确拒绝盘符出现在资源管理器 / 任务管理器）；安装前提示更换目录、迁移 `MyEnvHome` 或坚持使用当前目录，初始化时再次校验并给出明确错误。
 - 默认安装与运行产出必须位于数据根目录内；单个服务可选择数据根目录之外的自定义安装目录，该目录由 MyEnv 独占管理（`IsCustomInstallPath`），卸载可删除，且不能与数据根目录互相包含。
@@ -287,7 +305,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 安装页“按版本保存草稿”不能在 `SelectionChanged` 里用当前 `SelectedItem` 作保存键（事件触发时已是新版本）；必须先保存 `_mySqlDraftVersion` 再加载，程序化加载时用 `_isUpdatingMySqlDraft` 阻止反向保存。
 - `OnNavigatedFrom` 在窗口直接关闭时不一定触发；MySQL 草稿还需在页面 `Unloaded` 和开始安装前各保存一次。
 - DPAPI 加密失败只能丢弃密码字段并记录警告，绝不能把明文写进 `mysql-setup-drafts.json`。
-- 数据目录必须固定在安装目录的 `data` 下，`my.ini` 也不能把日志 / 数据写到安装目录外，否则“删目录即卸载”不成立；卸载只允许删除“服务安装根目录”内的路径。
+- 数据目录必须固定在安装目录的 `data` 下，`my.ini` 也不能把日志 / 数据 / 临时文件写到安装目录外，否则“删目录即卸载”不成立；Windows 版 mysqld 未配置 `tmpdir` 时会使用 `TMPDIR` → `TEMP` → `TMP` → `C:\Windows\Temp`，因此生成的配置必须显式写安装目录内的 `tmpdir`。卸载只允许删除“服务安装根目录”内的路径。
 
 ### 数据迁移 / 其他
 - 运行中的 exe 不能被 `File.Move` 覆盖；必须等进程退出后由外部进程移动。辅助进程必须等待父进程真正消失再重试移动，并在移动后启动新 exe；只移动文件不重启，用户会以为程序“消失”了。
@@ -323,6 +341,8 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 
 ## 待人工验证
 
+- 第二十七轮：安装 MySQL 后确认 `my.ini` 含 `tmpdir="<安装目录>/tmp"`、`tmp` 目录存在，执行排序 / 临时表操作时在 `%TEMP%` 和 `C:\Windows\Temp` 中不再出现该实例的新文件；用旧版本安装目录启动，确认缺少 `tmpdir` 时自动补一行且自定义 `tmpdir` 不被覆盖；卸载后确认 `config/mysql-setup-drafts.json` 中该版本记录消失、加密 root 密码不再保留。
+- 第二十六轮：在 MySQL 中文路径流程勾选同步迁移并开始下载后，切到下载页确认顶部提示写明组件和版本、说明 exe 要等任务完成；暂停任务确认提示追加“已暂停”；同时启动另一个安装后确认后续文案；安装失败 / 取消后确认提示仍在且说明退出后迁移；设置页发起的迁移不应在下载页出现该提示。
 - 第二十五轮：用 `build.bat` 单文件产物在 MySQL 中文路径流程勾选同步迁移，确认“继续安装”后出现二次确认，选“只迁移数据”不移动 exe、选“同步迁移”后安装完成约 2 秒自动退出并重启；确认重启后 exe 已在新目录、数据可正常读取；让安装耗时超过 2 分钟（或暂停等待）确认辅助进程不会提前失败；安装失败 / 取消时确认不会自动退出，手动退出后 exe 仍会迁移。
 - 第二十三轮：确认旧 `build\MyEnvHome\data-root.json` 启动后自动升级为 exe 同级 `data-root.json` 且旧目录被清理；设置页“迁移…”对话框路径、复选框和“立即重启”流程；勾选同步迁移 exe 后退出应用，确认 exe 被移动、应用自动重启且数据仍可读取；仅迁移数据（不勾选 exe）时确认不再出现第二个 `MyEnvHome`；“程序位置 → 迁移程序”独立流程；MySQL 中文路径对话框勾选同步迁移后安装可继续、退出后 exe 移动（第二十五轮已改为安装完成后自动重启）。注意开发版（多文件）会禁用自动迁移，需用 `build.bat` 的单文件 exe 验证。
 - 第二十二轮：已自动验证启动无异常、按钮 32×32、悬停 / 按下 / 复位、无 ToolTip、选中态与返回概览；仍需人工确认视觉效果是否符合预期（logo 放大与背景加深的观感、MyEnv 字号是否与“概览”一致、悬停颜色深浅是否合适、设置页外观卡片只剩颜色模式与窗口材质）。

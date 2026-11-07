@@ -6,6 +6,18 @@
     Background="Transparent">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Padding="32,24,32,32" Spacing="20">
+            <!--
+                MyEnv.exe 同步迁移提醒。
+                数据目录在勾选后立即迁移，但 exe 不能在下载 / 安装期间移动，
+                所以这里持续告诉用户“哪个版本勾选了迁移、还需要等什么”。
+            -->
+            <InfoBar
+                x:Name="RelocationNoticeBar"
+                IsClosable="False"
+                IsOpen="False"
+                Severity="Informational"
+                Title="MyEnv.exe 迁移等待中" />
+
             <!-- 页面标题 -->
             <Grid>
                 <StackPanel>

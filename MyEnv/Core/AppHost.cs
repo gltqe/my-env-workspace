@@ -77,11 +77,15 @@ public sealed class AppHost
         var nginxService = new NginxService(repository, portService);
         var mySqlService = new MySqlService(repository, portService);
 
+        // 安装页草稿同时被安装对话框和 MySQL 模块使用：模块卸载时会清除对应版本的草稿，
+        // 所以要在创建模块之前先建好。
+        var mySqlSetupDrafts = new MySqlSetupDraftStore(repository);
+
         // 每个软件一个模块：ServiceManager 只依赖统一接口，新增软件时只需注册新模块。
         var serviceModules = new ServiceModuleRegistry(
         [
             new NginxServiceModule(nginxService),
-            new MySqlServiceModule(mySqlService)
+            new MySqlServiceModule(mySqlService, mySqlSetupDrafts)
         ]);
         var serviceManager = new ServiceManager(
             repository,
@@ -96,7 +100,6 @@ public sealed class AppHost
         ]);
         var languageManager = new LanguageManager(repository, downloadService, languageModules);
 
-        var mySqlSetupDrafts = new MySqlSetupDraftStore(repository);
         var installJobManager = new InstallJobManager(serviceManager, languageManager);
         var dataRootManager = new DataRootManager(
             repository,

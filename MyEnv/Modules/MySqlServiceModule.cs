@@ -12,10 +12,12 @@ namespace MyEnv.Modules;
 public sealed class MySqlServiceModule : IServiceModule
 {
     private readonly MySqlService _service;
+    private readonly MySqlSetupDraftStore _setupDrafts;
 
-    public MySqlServiceModule(MySqlService service)
+    public MySqlServiceModule(MySqlService service, MySqlSetupDraftStore setupDrafts)
     {
         _service = service;
+        _setupDrafts = setupDrafts;
     }
 
     public string ServiceId => ComponentCatalog.MysqlId;
@@ -33,6 +35,13 @@ public sealed class MySqlServiceModule : IServiceModule
 
     public Task<OperationResult> StopForUninstallAsync(InstalledService service) =>
         _service.StopForUninstallAsync(service);
+
+    public void OnUninstalled(InstalledService service)
+    {
+        // 卸载后清掉该版本的初始化草稿（其中包含 DPAPI 加密的 root 密码），
+        // 下次重新安装会重新收集端口、连接范围和密码。
+        _setupDrafts.Remove(service.Version);
+    }
 
     public Task<OperationResult> ChangePortAsync(InstalledService service, int newPort) =>
         _service.ChangePortAsync(service, newPort);
