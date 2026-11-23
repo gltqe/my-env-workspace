@@ -193,6 +193,10 @@ public sealed partial class MySqlInstallSettingsDialog : ContentDialog
     {
         ErrorText.Text = message;
         ErrorText.Visibility = Visibility.Visible;
+
+        // 顶部虽然是默认可见区域，但用户可能已经向下滚动到密码输入框；
+        // 主动把错误提示滚入视野，保证提示完整显示而不是只露出一部分。
+        ErrorText.StartBringIntoView();
     }
 
     private void HideError()

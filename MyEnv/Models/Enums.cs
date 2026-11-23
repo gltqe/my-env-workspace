@@ -29,6 +29,31 @@ public enum ComponentKind
     Language
 }
 
+/// <summary>
+/// 下载缓存（安装包和未完成下载）的保留策略。
+/// 每次应用启动时检查一次，在后台按文件的最后修改时间清理过期缓存，不会阻塞主线程。
+/// </summary>
+public enum ArchiveRetentionPolicy
+{
+    /// <summary>每次启动时清空缓存目录中的下载文件。</summary>
+    DeleteImmediately,
+
+    /// <summary>保留 3 天。</summary>
+    Keep3Days,
+
+    /// <summary>保留 7 天。</summary>
+    Keep7Days,
+
+    /// <summary>保留 30 天。</summary>
+    Keep30Days,
+
+    /// <summary>保留 150 天。</summary>
+    Keep150Days,
+
+    /// <summary>不自动删除任何缓存。</summary>
+    Never
+}
+
 /// <summary>服务运行状态。</summary>
 public enum ServiceRunState
 {
@@ -95,4 +120,26 @@ public enum MySqlRootAccessScope
 
     /// <summary>本地导入的已有实例，未读取到原有的账号配置，只能沿用。</summary>
     Unknown
+}
+
+/// <summary>Redis 达到 maxmemory 后使用的内存淘汰策略。</summary>
+public enum RedisMaxMemoryPolicy
+{
+    NoEviction,
+    AllKeysLru,
+    AllKeysLfu,
+    AllKeysRandom,
+    VolatileLru,
+    VolatileLfu,
+    VolatileRandom,
+    VolatileTtl
+}
+
+/// <summary>Redis 日志级别。</summary>
+public enum RedisLogLevel
+{
+    Debug,
+    Verbose,
+    Notice,
+    Warning
 }

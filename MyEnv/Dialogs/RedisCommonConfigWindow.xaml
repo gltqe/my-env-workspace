@@ -1,0 +1,258 @@
+<Window
+    x:Class="MyEnv.Dialogs.RedisCommonConfigWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:MyEnv.Controls"
+    Title="Redis 常用配置">
+    <Grid x:Name="RootGrid" Background="Transparent">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 自定义标题栏：整个区域可拖动窗口，系统的最小化 / 关闭按钮绘制在右侧 -->
+        <Grid
+            x:Name="TitleBarDragRegion"
+            Grid.Row="0"
+            Padding="16,0,152,0"
+            Background="Transparent">
+            <StackPanel
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="10"
+                IsHitTestVisible="False">
+                <Image Width="18" Height="18" Source="Assets/app.png" />
+                <TextBlock
+                    x:Name="TitleBarText"
+                    VerticalAlignment="Center"
+                    FontSize="12"
+                    FontWeight="SemiBold"
+                    Text="Redis 常用配置" />
+            </StackPanel>
+        </Grid>
+
+        <ScrollViewer
+            Grid.Row="1"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel
+                Margin="20,8,20,0"
+                Spacing="16">
+                <!-- 版本信息和“保存行为”小问号：说明只在悬停时出现，不占用窗口空间 -->
+                <Grid>
+                    <TextBlock
+                        x:Name="ServiceText"
+                        VerticalAlignment="Center"
+                        FontSize="16"
+                        FontWeight="SemiBold"
+                        Text="Redis" />
+                    <controls:HintIcon
+                        HorizontalAlignment="Right"
+                        Text="其它配置改动会自动重启服务并验证；只修改密码时可以直接在线生效，无需重启。"
+                        VerticalAlignment="Center" />
+                </Grid>
+
+                <Border Style="{StaticResource CardStyle}">
+                    <Grid ColumnSpacing="16" RowSpacing="14">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 端口和密码放在同一行：两者是最常一起检查和修改的连接参数 -->
+                        <StackPanel Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="端口（port）" />
+                                <controls:HintIcon Text="Redis 监听端口。修改后需要重启服务；服务运行中保存时会自动停止、写入配置并重新启动验证。" />
+                            </StackPanel>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <NumberBox
+                                    x:Name="PortNumberBox"
+                                    HorizontalAlignment="Stretch"
+                                    SmallChange="1"
+                                    SpinButtonPlacementMode="Hidden"
+                                    ValueChanged="PortNumberBox_ValueChanged" />
+                                <Button
+                                    x:Name="CheckPortButton"
+                                    Grid.Column="1"
+                                    Click="CheckPortButton_Click"
+                                    Content="检测"
+                                    VerticalAlignment="Stretch" />
+                            </Grid>
+                            <TextBlock
+                                x:Name="PortCheckResultText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Visibility="Collapsed" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="访问密码（requirepass）" />
+                                <controls:HintIcon Text="明文显示当前密码；留空保存表示清除密码，Redis 将允许无密码连接；填写新值会直接替换旧密码。" />
+                            </StackPanel>
+                            <TextBox
+                                x:Name="PasswordTextBox"
+                                FontFamily="Consolas"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="1" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="最大内存（maxmemory）" />
+                                <controls:HintIcon Text="0 表示不限制；支持 512mb、1gb 或纯数字（单位字节）。" />
+                            </StackPanel>
+                            <TextBox
+                                x:Name="MaxMemoryTextBox"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="淘汰策略（maxmemory-policy）" />
+                                <controls:HintIcon Text="达到最大内存后如何选择要删除的键；每个选项的具体含义见下拉列表。" />
+                            </StackPanel>
+                            <ComboBox
+                                x:Name="MaxMemoryPolicyComboBox"
+                                HorizontalAlignment="Stretch" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="2" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="日志级别（loglevel）" />
+                                <controls:HintIcon Text="控制日志的详细程度，默认使用 notice；调试问题时可临时改为 debug。" />
+                            </StackPanel>
+                            <ComboBox
+                                x:Name="LogLevelComboBox"
+                                HorizontalAlignment="Stretch" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="2" Grid.Column="1" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="AOF 持久化（appendonly）" />
+                                <controls:HintIcon Text="开启后每个写命令都会追加到 AOF 文件，重启后可以恢复；会占用额外磁盘空间。" />
+                            </StackPanel>
+                            <ToggleSwitch
+                                x:Name="AppendOnlyToggle"
+                                OffContent="关闭"
+                                OnContent="开启" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="3" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="数据库数量（databases）" />
+                                <controls:HintIcon Text="可用数据库编号为 0 到 N-1，默认 16。" />
+                            </StackPanel>
+                            <NumberBox
+                                x:Name="DatabasesNumberBox"
+                                HorizontalAlignment="Stretch"
+                                SmallChange="1"
+                                SpinButtonPlacementMode="Hidden" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="3" Grid.Column="1" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="客户端空闲超时（秒，timeout）" />
+                                <controls:HintIcon Text="客户端空闲超过这个秒数后断开连接；0 表示不断开空闲连接。" />
+                            </StackPanel>
+                            <NumberBox
+                                x:Name="TimeoutNumberBox"
+                                HorizontalAlignment="Stretch"
+                                SmallChange="1"
+                                SpinButtonPlacementMode="Hidden" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="4" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="最大客户端数（maxclients）" />
+                                <controls:HintIcon Text="Redis 同时允许连接的最大客户端数量，默认 10000。" />
+                            </StackPanel>
+                            <NumberBox
+                                x:Name="MaxClientsNumberBox"
+                                HorizontalAlignment="Stretch"
+                                SmallChange="1"
+                                SpinButtonPlacementMode="Hidden" />
+                        </StackPanel>
+
+                        <!-- RDB 快照规则：每条规则单独一行，可逐条新增和删除 -->
+                        <StackPanel
+                            Grid.Row="5"
+                            Grid.ColumnSpan="2"
+                            Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="RDB 快照规则（save）" />
+                                <controls:HintIcon Text="每条规则表示：在指定秒数内至少有指定数量的键发生变化时，自动保存一次 RDB 快照。删除全部规则等于 save &quot;&quot;，将关闭 RDB 快照。" />
+                            </StackPanel>
+                            <TextBlock
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="刚安装完默认有三条规则；下面展示的就是当前实际生效的规则，可按需逐条新增或删除。"
+                                TextWrapping="Wrap" />
+                            <StackPanel
+                                x:Name="RdbRuleRowsPanel"
+                                Spacing="8" />
+                            <TextBlock
+                                x:Name="RdbRulesEmptyText"
+                                FontSize="12"
+                                Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                Text="当前没有快照规则：保存后会写入 save &quot;&quot;，RDB 快照将关闭。"
+                                TextWrapping="Wrap"
+                                Visibility="Collapsed" />
+                            <Button
+                                x:Name="AddRdbRuleButton"
+                                Click="AddRdbRuleButton_Click"
+                                Content="新增规则"
+                                HorizontalAlignment="Left" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 底部操作区：错误信息直接显示，属于必须立刻看到的反馈，不做成问号 -->
+        <Grid
+            Grid.Row="2"
+            Margin="20,12,20,16"
+            ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock
+                x:Name="ErrorText"
+                VerticalAlignment="Center"
+                FontSize="12"
+                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
+
+            <StackPanel
+                Grid.Column="1"
+                Orientation="Horizontal"
+                Spacing="8">
+                <Button
+                    Click="CancelButton_Click"
+                    Content="取消"
+                    Style="{StaticResource CardButtonStyle}" />
+                <Button
+                    Click="SaveButton_Click"
+                    Content="保存并应用"
+                    Style="{StaticResource AccentButtonStyle}" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

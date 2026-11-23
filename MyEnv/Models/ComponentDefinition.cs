@@ -3,7 +3,7 @@ using MyEnv.Core;
 
 namespace MyEnv.Models;
 
-/// <summary>可供安装的一个版本。下载地址都是官方直链。</summary>
+/// <summary>可供安装的一个版本。下载地址可能是官方直链，也可能是经过代理的地址。</summary>
 public sealed class SupportedVersion
 {
     public string Version { get; init; } = string.Empty;
@@ -19,15 +19,36 @@ public sealed class SupportedVersion
 /// 一个可供选择的下载源。
 /// 例如：Nginx 官网、Java 官方归档、Microsoft OpenJDK、Adoptium 的 GitHub 仓库。
 /// 每个来源可以提供的版本不同，因此版本列表挂在来源下面，而不是组件下面。
+/// 同一个仓库也可以有直连和代理两种来源；代理通过 <see cref="Proxy"/> 声明。
 /// </summary>
 public sealed class DownloadSource
 {
+    /// <summary>代理来源显示名的分隔符，例如“redis-windows · gh-proxy”。</summary>
+    private const string ProxyNameSeparator = " · ";
+
     public string Id { get; init; } = string.Empty;
 
-    /// <summary>界面上显示的名称，例如“官方源”“Microsoft OpenJDK”。</summary>
-    public string DisplayName { get; init; } = string.Empty;
+    /// <summary>
+    /// 来源自身名称，例如“官方源”“Microsoft OpenJDK”“redis-windows”。
+    /// 界面展示请使用 <see cref="DisplayName"/>，走代理时会自动补上代理名。
+    /// </summary>
+    public string Name { get; init; } = string.Empty;
 
-    /// <summary>来源站点或仓库，例如“nginx.org”“GitHub · adoptium”。</summary>
+    /// <summary>
+    /// 下载地址使用的代理；为 null 表示直连。
+    /// 代理来源的显示名称会追加“ · 代理名”，例如“redis-windows · gh-proxy”，
+    /// 让用户在选择来源时一眼分辨直连和代理。
+    /// </summary>
+    public DownloadProxy? Proxy { get; init; }
+
+    /// <summary>
+    /// 界面上显示的名称。命名约定：
+    /// 直连来源显示名称本身；走代理时显示“名称 · 代理名”。
+    /// </summary>
+    public string DisplayName =>
+        Proxy is null ? Name : $"{Name}{ProxyNameSeparator}{Proxy.DisplayName}";
+
+    /// <summary>来源站点或平台，例如“nginx.org”“GitHub”。</summary>
     public string Provider { get; init; } = string.Empty;
 
     /// <summary>来源的简短说明，显示在来源卡片下方。</summary>
@@ -51,6 +72,14 @@ public sealed class DownloadSource
     public bool IsDefault { get; init; }
 
     public IReadOnlyList<SupportedVersion> Versions { get; init; } = [];
+
+    /// <summary>
+    /// 计算某个版本的实际下载地址。
+    /// 直连来源直接返回原始地址；走代理时自动套上代理前缀，
+    /// 避免在版本清单里手写代理地址、忘记同步两处。
+    /// </summary>
+    public string ResolveDownloadUrl(SupportedVersion version) =>
+        Proxy is null ? version.DownloadUrl : Proxy.Wrap(version.DownloadUrl);
 
     /// <summary>来源类型的中文标签，直接用于界面展示。</summary>
     public string TypeLabel => Type switch

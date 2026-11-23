@@ -2,6 +2,7 @@
     x:Class="MyEnv.Pages.ServicePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:MyEnv.Controls"
     xmlns:vm="using:MyEnv.ViewModels"
     Background="Transparent">
     <Grid>
@@ -283,7 +284,19 @@
                                 FontWeight="SemiBold"
                                 Text="管理操作" />
 
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                            <!--
+                                按钮放进 WrapPanel：窗口变窄时自动换行，不会把右侧按钮挤出可视区域。
+                                “常用配置”放在“修改配置文件”前面，日常改几个参数时可以直接用表单。
+                            -->
+                            <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                                <!-- MySQL / Redis：把常用参数集中到一张表单里，一次保存并应用 -->
+                                <Button
+                                    x:Name="CommonConfigButton"
+                                    Click="CommonConfigButton_Click"
+                                    Content="常用配置"
+                                    Style="{StaticResource CardButtonStyle}"
+                                    ToolTipService.ToolTip="快速修改 MySQL / Redis 的常用参数"
+                                    Visibility="Collapsed" />
                                 <Button
                                     Click="EditConfigButton_Click"
                                     Content="修改配置文件"
@@ -310,8 +323,22 @@
                                     Style="{StaticResource CardButtonStyle}"
                                     ToolTipService.ToolTip="查看已保存的 root 密码，或更新密码记录、同步修改数据库密码"
                                     Visibility="Collapsed" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <!-- Redis：密码保存在 redis.conf 的 requirepass 中，可直接查看和修改 -->
+                                <Button
+                                    x:Name="RedisPasswordButton"
+                                    Click="RedisPasswordButton_Click"
+                                    Content="Redis 密码"
+                                    Style="{StaticResource CardButtonStyle}"
+                                    ToolTipService.ToolTip="查看 redis.conf 中的密码，或设置新密码"
+                                    Visibility="Collapsed" />
+                                <!-- 仅 Redis：打开一个已自动连接当前实例的 redis-cli 控制台 -->
+                                <Button
+                                    x:Name="OpenRedisCliButton"
+                                    Click="OpenRedisCliButton_Click"
+                                    Content="redis-cli"
+                                    Style="{StaticResource CardButtonStyle}"
+                                    ToolTipService.ToolTip="打开 redis-cli 并连接到当前 Redis 实例"
+                                    Visibility="Collapsed" />
                                 <Button
                                     Click="OpenFolderButton_Click"
                                     Content="打开安装目录"
@@ -321,7 +348,7 @@
                                     Content="卸载"
                                     Foreground="{ThemeResource SystemFillColorCriticalBrush}"
                                     Style="{StaticResource CardButtonStyle}" />
-                            </StackPanel>
+                            </controls:WrapPanel>
 
                             <!-- 修改端口：内联编辑，不用弹窗；保存时检测占用并提示占用进程 -->
                             <Grid
@@ -333,10 +360,12 @@
                                         <NumberBox
                                             x:Name="PortNumberBox"
                                             Width="150"
-                                            Minimum="1"
-                                            Maximum="65535"
                                             SmallChange="1"
                                             SpinButtonPlacementMode="Hidden" />
+                                        <!-- 端口规则和当前能否修改，用问号悬浮提示，不在页面常驻一行说明 -->
+                                        <controls:HintIcon
+                                            x:Name="PortEditorHintIcon"
+                                            VerticalAlignment="Center" />
                                         <Button
                                             x:Name="SavePortButton"
                                             Click="SavePortButton_Click"
@@ -347,11 +376,6 @@
                                             Content="取消"
                                             Style="{StaticResource CardButtonStyle}" />
                                     </StackPanel>
-                                    <TextBlock
-                                        x:Name="PortEditorHintText"
-                                        FontSize="12"
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        Text="修改端口前需要先停止服务。保存时会检查端口是否被占用。" />
                                 </StackPanel>
                             </Grid>
                         </StackPanel>

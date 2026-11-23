@@ -4,7 +4,7 @@
 
 <h1 align="center">MyEnv 开发环境管理工具</h1>
 
-<p align="center">一个窗口，管理 Windows 上的常用开发服务与语言环境。</p>
+<p align="center">本地开发环境管理器，一键安装配置本地服务，多版本自由切换。</p>
 
 [中文](#中文) · [English](#english)
 
@@ -14,7 +14,7 @@
 
 ### 项目简介
 
-MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 **WinUI 3 + Windows App SDK** 构建。它把 Nginx、MySQL 等常用服务和 Java 等语言环境集中到一个窗口里：下载安装、启动停止、切换版本、查看日志、修改配置，都可以在同一个界面完成。
+MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 **WinUI 3 + Windows App SDK** 构建。用于管理本地开发工具，一键安装、卸载、配置，多版本管理、自由切换。
 
 这个项目也是一次 AI 主导开发的实践：从界面到核心逻辑主要由 AI 编写，作者负责需求定义、技术方案取舍和测试验收。
 
@@ -22,12 +22,14 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 **WinUI
 
 ### 主要功能
 
-- **安装与下载**：下载源切换、本地导入、后台安装、暂停 / 继续 / 取消、断点续传、大文件分段并发下载。
-- **服务管理**：启动与停止、端口占用检测、进程重命名、卸载、多实例并存；启动前会校验端口和配置。
-- **配置与日志**：Nginx 配置编辑器支持 include 文件、语法高亮、格式化、`nginx -t` 校验和保存并重载；日志查看器可调行数并自动刷新。
-- **MySQL**：以普通用户进程运行，不注册 Windows 服务；端口、连接范围和 root 密码按版本独立设置，密码使用 Windows DPAPI 加密保存。
+- **安装与下载**：下载源切换、本地导入、后台安装、暂停 / 继续 / 取消、断点续传、大文件分段并发下载；取消下载会同时清理该任务对应的缓存文件。进入安装页后可直接点击左侧菜单返回，不需要先点页面左上角。
+- **缓存保留**：可在设置中选择安装包缓存保留立刻删除 / 3 / 7 / 30 / 150 天或不删除；每次启动时在后台检查一次并清理过期缓存，不使用定时任务，不影响主界面启动。
+- **服务管理**：启动与停止、端口占用检测、进程重命名、卸载、多实例并存；启动前会校验端口和配置。MySQL / Redis 提供“常用配置”表单，可集中修改常用参数并在服务运行时自动重启验证。常用配置以独立窗口打开，可拖动、可调整大小；窗口变窄时管理按钮会自动换行。Redis 的 RDB 快照规则可逐条新增 / 删除，端口旁可直接检测占用。
+- **配置与日志**：配置编辑器支持 include 文件、语法高亮、格式化、`Ctrl+F` 查找、校验和保存；打开大文件时先显示内容，随后在后台完成语法着色，不阻塞窗口。MySQL 支持 `--validate-config`，Redis 保存后启动验证。日志查看器可调行数并自动刷新。
+- **MySQL**：以普通用户进程运行，不注册 Windows 服务；端口、连接范围和 root 密码按版本独立设置，密码使用 Windows DPAPI 加密保存。常用配置表单可修改端口、root 密码、最大连接数、最大数据包、时区、字符集与排序规则、慢查询日志。
+- **Redis**：使用 redis-windows 社区构建；支持启动停止、端口修改、配置编辑、日志查看，以及查看 / 修改 `requirepass` 密码（运行中即时生效）。可一键打开已连接当前实例的 redis-cli，也可在“常用配置”中修改端口（旁边可检测占用）、密码、最大内存、淘汰策略、AOF、可逐条增删的 RDB 快照规则、数据库数量、超时、最大客户端数和日志级别。
 - **语言环境**：安装 OpenJDK 后可切换当前使用的版本，写入当前用户的 `JAVA_HOME` 和 `PATH`，并检测系统级设置是否覆盖用户变量。
-- **外观与集成**：浅色 / 深色 / 跟随系统，Mica 与 Acrylic 窗口材质，系统托盘，全局快捷键，单实例运行。
+- **外观与集成**：浅色 / 深色 / 跟随系统，Mica 与 Acrylic 窗口材质，系统托盘，全局快捷键，单实例运行。主要功能说明收进小问号图标，鼠标悬停或键盘聚焦时显示，不占用界面空间。
 
 ### 快速开始
 
@@ -66,8 +68,8 @@ dotnet run --project MyEnv\MyEnv.csproj
 | 类别 | 组件 | 支持版本 | 状态与能力 |
 | --- | --- | --- | --- |
 | 服务 | Nginx | 1.30.6 / 1.28.3 | 可用：启动停止、端口修改、配置编辑、日志查看 |
-| 服务 | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | 可用：多实例、初始化设置、root 密码管理 |
-| 服务 | Redis | — | 菜单预留，暂不可用 |
+| 服务 | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | 可用：多实例、初始化设置、root 密码管理、常用配置表单 |
+| 服务 | Redis | 6.2.24 / 7.4.11 / 8.10.3 | 可用：启动停止、端口修改、密码管理、常用配置表单、redis-cli、配置编辑、日志查看 |
 | 语言 | Java（OpenJDK） | 21.0.2 / 17.0.2 | 可用：多版本安装、当前用户环境切换 |
 | 语言 | Python / Rust | — | 菜单预留，暂不可用 |
 
@@ -75,8 +77,9 @@ dotnet run --project MyEnv\MyEnv.csproj
 
 - **Nginx**：`nginx.org` 官方源。
 - **MySQL**：`cdn.mysql.com` 官方源（8.4.13 与 9.7.4 为 LTS，5.7.44 来自官方归档）。
+- **Redis**：`redis-windows` 社区维护的 GitHub Release（Redis 官方不提供 Windows 版本），下载经 `gh-proxy` 代理加速。
 - **Java**：OpenJDK（`jdk.java.net`）、Microsoft OpenJDK、Adoptium Temurin（GitHub）。
-- Nginx、MySQL 和 Java 都支持从本地已解压的目录导入。
+- Nginx、MySQL、Redis 和 Java 都支持从本地已解压的目录导入。
 
 ### 系统配置目录
 
@@ -101,22 +104,25 @@ MyEnvHome/
 | 路径 | 说明 |
 | --- | --- |
 | `config/` | 保存应用设置、已安装的服务与语言记录；MySQL 初始化草稿也放在这里。 |
-| `cache/` | 下载中的安装包和断点进度，重新安装同一版本时可继续下载。 |
+| `cache/` | 下载完成的安装包、下载中的文件和断点进度，重新安装同一版本时可继续下载；过期缓存会按“设置 → 缓存”的保留时间在启动时清理。 |
 | `logs/` | 应用运行日志 `app.log`。 |
-| `services/` | Nginx、MySQL 的安装目录，按组件和版本分层。MySQL 的 `data`、`my.ini`、错误日志等都在对应版本的安装目录内。 |
+| `services/` | Nginx、MySQL、Redis 的安装目录，按组件和版本分层。MySQL 的 `data`、`my.ini`、错误日志，以及 Redis 的 `redis.conf`、`data`、`logs` 都在对应版本的安装目录内。 |
 | `languages/` | Java 等语言环境的安装目录，按组件和版本分层。 |
 | `data-root.json` | 与 exe 同级；只有在设置中把数据根目录迁移到其他位置后才会生成。 |
 
 几点说明：
 
 - 备份或迁移时整体复制 `MyEnvHome` 即可保留全部状态；也可以在“设置 → 数据根目录”中迁移，并选择是否把 `MyEnv.exe` 一起移动。
+- 安装包缓存的保留时间在“设置 → 缓存”中调整。程序只在每次启动时后台检查一次，不常驻运行；删除缓存不会影响已安装的服务和配置，需要时可以重新下载。
 - 迁移数据根目录前需要停止正在运行的服务；失败时会保留原目录继续使用。
 - Java 环境切换会写入当前用户的 `JAVA_HOME` 和 `PATH`；如果系统级设置会覆盖用户变量，程序会请求管理员权限同步系统 `JAVA_HOME`。
 - MySQL 的 root 密码使用 Windows DPAPI 加密保存，不会以明文写入配置文件。
+- Redis 的密码按 Redis 自身机制保存在 `redis.conf` 的 `requirepass` 中（明文），请限制安装目录和配置文件的访问权限。
 
 ### 已知限制
 
-- 目前完整支持 Nginx、MySQL 和 Java；Redis、Python、Rust 仅为菜单预留。
+- 目前完整支持 Nginx、MySQL、Redis 和 Java；Python、Rust 仅为菜单预留。
+- Redis 使用社区维护的 `redis-windows` 构建，并非 Redis 官方 Windows 版本。
 - MySQL 8.4 / 9.7 要求安装路径只包含 ASCII 字符，中文路径下无法启动；5.7 不受此限制。
 - MySQL 官方 ZIP 不带 Visual C++ 运行库：5.7 需要 VC++ 2013，8.x / 9.x 需要 VC++ 2015-2022。
 - MySQL 以普通进程运行，不注册 Windows 服务，也不会开机自动启动。
@@ -147,7 +153,7 @@ README.md             中英双语文档
 
 ### Introduction
 
-MyEnv is a Windows desktop tool for managing local development environments, built with **WinUI 3 and the Windows App SDK**. It brings services such as Nginx and MySQL together with language runtimes such as Java into one window: install versions, start and stop services, switch environments, inspect logs, and edit configuration without leaving the app.
+MyEnv is a Windows desktop tool for managing local development environments, built with **WinUI 3 and the Windows App SDK**. It brings services such as Nginx and MySQL together with language runtimes such as Java into one window: one-click install and uninstall, multiple versions side by side, plus start and stop, environment switching, logs, and configuration editing without leaving the app.
 
 The project is also an experiment in AI-led development: most of the code, from the UI to the core logic, was written by AI, while the author defined requirements, made technical trade-offs, and handled testing and acceptance.
 
@@ -155,12 +161,14 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
 
 ### Highlights
 
-- **Install and download**: switch download sources, import locally, install in the background, pause / resume / cancel, resume interrupted downloads, and download large files over parallel connections.
-- **Service management**: start and stop, port conflict detection, process renaming, uninstall, and multiple instances; the port and configuration are validated before starting.
-- **Configuration and logs**: the Nginx configuration editor resolves `include` files and supports syntax highlighting, formatting, `nginx -t` validation, and save-and-reload; the log viewer offers selectable line counts and automatic refresh.
-- **MySQL**: runs as an ordinary user process and never registers a Windows service; port, connection scope, and root password are configured per version, and passwords are encrypted with Windows DPAPI.
+- **Install and download**: switch download sources, import locally, install in the background, pause / resume / cancel, resume interrupted downloads, and download large files over parallel connections; canceling a download also removes that task's cached files. On the installation page, the left navigation works directly, so you no longer need the page's back button first.
+- **Cache retention**: keep installer caches immediately deleted, for 3 / 7 / 30 / 150 days, or forever. Expired files are cleaned once in the background at startup, without a scheduled task or blocking the main window.
+- **Service management**: start and stop, port conflict detection, process renaming, uninstall, and multiple instances; the port and configuration are validated before starting. MySQL and Redis include a common configuration form that applies several everyday settings at once and automatically restarts the running service for validation. The form opens in its own draggable, resizable window, and management buttons wrap automatically when the window gets narrow. Redis RDB snapshot rules can be added or removed one at a time, and the port field has a built-in availability check.
+- **Configuration and logs**: the shared configuration editor supports syntax highlighting, formatting, `Ctrl+F` search, validation, and saving; large files appear immediately while syntax highlighting is completed in the background, so opening them no longer waits for a full highlight pass. Nginx also resolves `include` files and runs `nginx -t`. MySQL uses `--validate-config` where available, and Redis is validated on the next start. The log viewer offers selectable line counts and automatic refresh.
+- **MySQL**: runs as an ordinary user process and never registers a Windows service; port, connection scope, and root password are configured per version, and passwords are encrypted with Windows DPAPI. The common configuration form covers port, root password, max connections, max packet size, time zone, character set and collation, and the slow query log.
+- **Redis**: uses the community-maintained redis-windows build; supports start and stop, port editing, configuration editing, log viewing, and viewing / changing the `requirepass` password (applied immediately while running). You can open a redis-cli console already connected to the current instance, or use the common configuration form for the port (with an availability check), password, max memory, eviction policy, AOF, per-rule editable RDB snapshot rules, database count, timeout, max clients, and log level.
 - **Language environments**: install OpenJDK versions and switch the active one by writing the current user's `JAVA_HOME` and `PATH`, with detection of system-level settings that would shadow the user variables.
-- **Appearance and integration**: light / dark / follow-system modes, Mica and Acrylic materials, system tray, global hotkey, and single-instance behavior.
+- **Appearance and integration**: light / dark / follow-system modes, Mica and Acrylic materials, system tray, global hotkey, and single-instance behavior. Key feature explanations live in small question-mark icons and appear on hover or keyboard focus, keeping the interface uncluttered.
 
 ### Quick start
 
@@ -199,8 +207,8 @@ dotnet run --project MyEnv\MyEnv.csproj
 | Category | Component | Versions | Status and capabilities |
 | --- | --- | --- | --- |
 | Service | Nginx | 1.30.6 / 1.28.3 | Available: start and stop, port editing, configuration editor, logs |
-| Service | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | Available: multiple instances, initialization settings, root password management |
-| Service | Redis | — | Menu placeholder, not available yet |
+| Service | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | Available: multiple instances, initialization settings, root password management, common configuration form |
+| Service | Redis | 6.2.24 / 7.4.11 / 8.10.3 | Available: start and stop, port editing, password management, common configuration form, redis-cli, configuration editor, logs |
 | Language | Java (OpenJDK) | 21.0.2 / 17.0.2 | Available: multiple versions, active environment switching |
 | Language | Python / Rust | — | Menu placeholder, not available yet |
 
@@ -208,8 +216,9 @@ Download sources:
 
 - **Nginx**: the official `nginx.org` source.
 - **MySQL**: the official `cdn.mysql.com` source (8.4.13 and 9.7.4 are LTS builds; 5.7.44 comes from the official archives).
+- **Redis**: community-maintained GitHub releases from `redis-windows` (Redis does not publish an official Windows build), downloaded through the `gh-proxy` accelerator.
 - **Java**: OpenJDK (`jdk.java.net`), Microsoft OpenJDK, and Adoptium Temurin (GitHub).
-- Nginx, MySQL, and Java also support importing from an already-extracted local folder.
+- Nginx, MySQL, Redis, and Java also support importing from an already-extracted local folder.
 
 ### Data and configuration directories
 
@@ -234,22 +243,25 @@ MyEnvHome/
 | Path | Purpose |
 | --- | --- |
 | `config/` | Application settings plus installed service and language records; the encrypted MySQL setup draft is also kept here. |
-| `cache/` | In-progress installers and resume state, so the same version can continue downloading later. |
+| `cache/` | Downloaded installers, in-progress files, and resume state, so the same version can continue downloading later; expired entries are cleaned at startup according to Settings → Cache. |
 | `logs/` | Application log `app.log`. |
-| `services/` | Nginx and MySQL install directories, grouped by component and version. Every MySQL `data` directory, `my.ini`, and error log stays inside its version's install directory. |
+| `services/` | Nginx, MySQL, and Redis install directories, grouped by component and version. MySQL `data`, `my.ini`, and error logs, plus Redis `redis.conf`, `data`, and `logs`, stay inside the matching version's install directory. |
 | `languages/` | Java and other language runtime install directories, grouped by component and version. |
 | `data-root.json` | Sits next to the executable and is created only after the data root is moved elsewhere in Settings. |
 
 Notes:
 
 - Copying `MyEnvHome` is enough to back up or move the complete state. You can also migrate it from Settings → Data root and optionally move `MyEnv.exe` together with it.
+- Installer cache retention is configured under Settings → Cache. MyEnv checks once in the background at each startup and does not stay running for cleanup. Removing cached installers never affects installed services or configuration; they can simply be downloaded again.
 - Running services must be stopped before the data root is migrated; if migration fails, the original directory is kept and remains in use.
 - Switching Java environments writes the current user's `JAVA_HOME` and `PATH`; when a system-level setting would shadow them, MyEnv requests administrator rights to synchronize the system `JAVA_HOME`.
 - MySQL root passwords are encrypted with Windows DPAPI and never stored in plain text.
+- Redis passwords are stored in plain text in `redis.conf` (`requirepass`), following Redis's own mechanism; restrict access to the install directory and configuration file.
 
 ### Known limitations
 
-- Nginx, MySQL, and Java are fully supported; Redis, Python, and Rust are menu placeholders only.
+- Nginx, MySQL, Redis, and Java are fully supported; Python and Rust remain menu placeholders.
+- Redis uses the community-maintained `redis-windows` build rather than an official Redis Windows release.
 - MySQL 8.4 / 9.7 require an ASCII-only install path and cannot start from a Chinese path; 5.7 is unaffected.
 - The official MySQL ZIPs do not bundle the Visual C++ runtime: 5.7 needs VC++ 2013, while 8.x / 9.x need VC++ 2015-2022.
 - MySQL runs as an ordinary process, is not registered as a Windows service, and does not start at boot.

@@ -4,7 +4,7 @@
 
 ## 项目理解
 
-MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3 + Windows App SDK 2.5.1 开发，目标是免安装、自包含单文件 exe，帮助用户下载 / 导入、安装、启停、配置本机开发组件。当前已落地 Nginx、MySQL、Java 三条完整功能线；Redis、Python、Rust 仅保留菜单入口（`IsAvailable = false`）。
+MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3 + Windows App SDK 2.5.1 开发，目标是免安装、自包含单文件 exe，帮助用户下载 / 导入、安装、启停、配置本机开发组件。当前已落地 Nginx、MySQL、Redis、Java 四条完整功能线；Python、Rust 仅保留菜单入口（`IsAvailable = false`）。
 
 ## 技术架构
 
@@ -16,7 +16,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 数据：只配置一个“数据根目录”，默认 exe 同级 `MyEnvHome`；`config/cache/logs/services/languages` 固定派生。自定义根目录记录在 exe 同级 `data-root.json`（旧版 `MyEnvHome\data-root.json` 启动时自动升级并清理），避免出现第二个只剩指针的 `MyEnvHome`；切换时整树迁移，并可在用户确认后将 exe 一并迁移到新 `MyEnvHome` 的上级目录。
 - 模块化：服务 / 语言分别通过 `IServiceModule` / `ILanguageModule` 注册表分发，`ServiceManager` / `LanguageManager` 只做通用编排；MySQL 版本差异由 `IMySqlVersionPolicy` 按主版本处理；配置高亮、配置发现、格式化、配置编辑服务均走策略 / 注册表。
 - 提示：成功 / 警告 / 错误统一走主窗口顶层浮动 `InfoBar`（`Controls/ToastHost`），自动消失且不影响页面滚动；`ContentDialog` 只用于必须确认或填写的操作。
-- 运行模型：Nginx / MySQL 均为普通进程，不注册 Windows 服务、不写注册表 / 系统环境、不建计划任务 / 应用创建的防火墙规则 / 快捷方式；MySQL 数据、tmp、配置、日志、DPAPI 凭据全部位于安装目录内，删除目录即完成组件卸载（MyEnv 自身的安装记录、下载缓存、应用日志仍保留在数据根目录）。
+- 运行模型：Nginx / MySQL / Redis 均为普通进程，不注册 Windows 服务、不写注册表 / 系统环境、不建计划任务 / 应用创建的防火墙规则 / 快捷方式；MySQL 数据、tmp、配置、日志、DPAPI 凭据全部位于安装目录内，Redis 的 `redis.conf`、`data`、`logs` 也在安装目录内，删除目录即完成组件卸载（MyEnv 自身的安装记录、下载缓存、应用日志仍保留在数据根目录）。
 - Java 环境切换：默认只改 HKCU 的 `JAVA_HOME` / `PATH`；系统 PATH 通过 `%JAVA_HOME%` 抢占时提权同步系统 `JAVA_HOME`，UAC 取消则整次失败；系统 PATH 写死其他 Java 路径时只写用户变量并警告。
 
 ## 核心模块
@@ -43,14 +43,17 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Core/SystemEnvironment` | HKCU / HKLM 环境变量读写、`WM_SETTINGCHANGE` 广播、提权子进程命令 |
 | `Services/DownloadService` | HTTP 下载：分段并发（最多 8 连接）、暂停/续传、`.part` + `.part.json`、停滞重连与退避重试、单连接回退 |
 | `Services/DownloadCache` | 按源 URL 的 SHA256 前 10 位区分缓存文件 |
+| `Services/ArchiveCacheMaintenance` | 启动时按保留策略在后台清理下载缓存（安装包、`.part`、进度文件），并删除空的组件缓存目录；不使用定时任务 |
 | `Services/InstallJobManager`、`Models/InstallJob` | 后台安装任务：独立于页面生命周期，按“组件 + 版本”保存进度，支持同组件多版本并发、逐任务暂停/继续/取消 |
 | `Services/ServiceManager` | 服务安装/卸载的通用编排（版本核对、端口分配带并发预约、模块分发） |
 | `Services/NginxService` | Nginx 启动、停止、端口检测、配置校验/保存、日志、中文目录启动、进程重命名 |
-| `Modules/IServiceModule`、`ServiceModuleRegistry` | 服务模块抽象与注册表：Nginx、MySQL 各自封装安装、启停、配置、卸载 |
+| `Modules/IServiceModule`、`ServiceModuleRegistry` | 服务模块抽象与注册表：Nginx、MySQL、Redis 各自封装安装、启停、配置、卸载 |
 | `Modules/ILanguageModule`、`LanguageModuleRegistry` | 语言模块抽象与注册表：Java 安装、卸载、环境激活 |
 | `Modules/MySql/IMySqlVersionPolicy` | MySQL 5.7 / 8.x / 9.x 的配置、认证插件与校验命令差异 |
-| `Services/MySqlService` | MySQL 安装初始化、普通进程启停、端口/配置、安装目录内 tmpdir、root 密码与连接范围、DPAPI 凭据、日志 |
+| `Services/MySqlService` | MySQL 安装初始化、普通进程启停、端口/配置、常用配置表单读写与应用、安装目录内 tmpdir、root 密码与连接范围、DPAPI 凭据、日志 |
 | `Services/MySqlSetupDraftStore`、`Models/MySqlSetupDraft` | MySQL 初始化设置按版本持久化（端口、连接范围、DPAPI 密码、保存时间）；卸载时按版本清除 |
+| `Services/RedisService` | Redis 安装收尾（生成 / 修补 `redis.conf`、建 `logs` / `data`）、普通进程启停、端口、`requirepass` 查看与修改、常用配置表单读写与应用、redis-cli 启动、日志路径解析、配置保存（`IConfigService`） |
+| `Modules/RedisServiceModule` | Redis 服务模块：安装收尾、启停、配置、端口、密码、日志、卸载全部委托 `RedisService` |
 | `Core/ComponentIcon` | 组件图标统一入口：优先 Assets 下的官网 favicon，缺失时回退字体图标 |
 | `Services/PortService` | 端口可用性检查（Bind + 系统监听表双重判断） |
 | `Services/LanguageManager` | 语言安装/卸载的通用编排（版本核对、模块分发） |
@@ -63,6 +66,72 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Dialogs/*` | 配置编辑窗口、本地导入确认、日志查看器、MySQL 安装设置、root 密码、生成密码确认 |
 | `ViewModels/*` | 版本列表项、安装进度、配置文件列表项、菜单设置项 |
 | `MainWindow` | 导航、标题栏、托盘、快捷键、关闭行为、主题协调 |
+
+## 最新变更（第三十四轮，2026-11-22）
+
+- **安装页可直接点左侧菜单返回**：主窗口导航从 `NavigationView.SelectionChanged` 改为 `ItemInvoked`。点击已经选中的菜单项（安装页会把选中项同步为对应组件）时 `SelectionChanged` 不触发，`ItemInvoked` 仍会触发，因此无需再点安装页左上角返回；设置齿轮仍是独立按钮，不受影响。
+- **Redis RDB 快照规则改为逐条编辑**：删除 `RedisRdbSavePreset` 枚举，新增 `RedisRdbSaveRule { Seconds, Changes }` 与 `RedisCommonSettings.RdbSaveRules`。`RedisConfigValues` 新增默认规则、解析、序列化和无序比较：没有 `save` 行时返回 Redis 编译时默认的 `3600 1 / 300 100 / 60 10000`（保证刚安装完展示实际生效规则），兼容一行多对和 `save ""`；列表为空保存时写入 `save ""` 关闭快照。服务层按列表逐条校验（正整数、最多 64 条、禁止重复），保存时只在规则真正变化时重写全部 `save` 行。
+- **Redis 常用配置窗口调整**：窗口加宽到 920×820（最小 720×600）；端口与访问密码放在同一行，端口右侧新增“检测”按钮，可识别“当前运行实例正在使用该端口”、端口可用或已被其他进程占用（展示占用进程）；RDB 规则区占满整行，每行是“秒数 + 秒内至少 + 键数 + 个键发生变化 + 删除”，支持单条新增 / 删除，无规则时提示将写入 `save ""`。
+- **配置文件打开提速**：去掉 `LoadFileAsync` 中同步 `UpdateLayout` + 全文着色的阻塞路径，改为首帧后低优先级着色；正则匹配移到 `Task.Run`，合并相邻同色区间，UI 线程复用同一个 `ITextRange` 并保持 `BatchDisplayUpdates/ApplyDisplayUpdates`。应用颜色前重新读取文本，若计算期间内容变化则丢弃旧结果并重新排队，避免把颜色写到错误位置。`_isHighlightComputing` 与 `_isApplyingHighlight` 分离，计算期间用户输入仍能正常同步草稿。
+- **MySQL 初始化设置错误提示**：`ErrorText` 从对话框最底部移到版本 / 说明下方，并在显示时 `StartBringIntoView()`；窗口高度不足时不会再只露出一半。
+- **MySQL 更换安装目录按钮状态**：`MySqlAsciiPathDialog` 的“继续安装”默认禁用，必须为当前选择提供有效位置后才启用（自定义目录 / 迁移 MyEnvHome）；文件夹选择后立即校验并显示具体路径的非 ASCII 错误，错误提示同样移到顶部并滚入视野。“仍然使用当前目录”始终可继续。
+- **验证**：Debug x64 编译 0 错误（35 条既有 MVVMTK0045 AOT 警告）。9 项界面交互需人工确认。
+
+## 最新变更（第三十三轮，2026-11-20）
+
+- **Redis 常用配置增加端口**：`RedisCommonSettings` 新增 `Port`；`LoadCommonSettingsAsync` 先用安装记录端口兜底，再由 `redis.conf` 里的 `port` 覆盖；`SaveCommonSettingsAsync` 单独处理端口改动（占用检测、写入 `port`、校验写盘结果、同步安装记录），服务运行中改端口会先停止、写配置、再启动验证，失败时连端口元数据一起回滚。
+- **常用配置改为独立窗口**：MySQL / Redis 常用配置从 `ContentDialog` 改为 `Window`，复用配置编辑器的自定义标题栏，整块标题栏可拖动，窗口可调整大小、有最小尺寸；保存 / 取消通过 `TaskCompletionSource` 在窗口关闭后返回结果，`MainWindow.OnClosed` 会调用两个窗口的 `CloseAll()`。旧 `*CommonConfigDialog` 已备份到 `.trash` 并删除。
+- **提示统一为小问号**：常用配置窗口的字段说明、保存 / 重启行为说明全部改为 `HintIcon`；顶部不再重复密码明文 / 留空语义，只保留字段旁提示。设置页的缓存保留说明、退出时停止服务说明、数据根目录说明、程序位置动态说明，以及服务页端口编辑提示，都从常驻 `TextBlock` 收进小问号。
+- **管理按钮自适应**：服务页管理操作从横向 `StackPanel` 改为自定义 `Controls/WrapPanel`，窗口变窄时按钮自动换行；“常用配置”移动到“修改配置文件”之前。端口输入框的最小 / 最大值改由 `AppConstants.MinTcpPort` / `MaxTcpPort` 赋值。
+- **配置编辑器首次高亮**：`LoadFileAsync` 在设置文本后先 `UpdateLayout`，再同步执行 `ApplyHighlight`，让内容第一次绘制时已带颜色；只有模板尚未就绪导致同步着色未完成时，才退回原有的低优先级排队重试。
+- **验证**：Debug x64 编译 0 错误（35 条既有 MVVMTK0045 AOT 警告）。窗口拖动 / 缩放、按钮换行、Redis 端口的真实启停与回滚、首次打开配置是否还闪烁需人工确认。
+
+## 最新变更（第三十二轮，2026-11-20）
+
+- **缓存保留策略**：设置页新增“缓存”分区，安装包保留时间可选立刻删除 / 3 天 / 7 天 / 30 天 / 150 天 / 不删除，默认 30 天（避免老用户升级后缓存被一次性清空）。`AppSettings.ArchiveRetention` 持久化，`NormalizeSettings` 对非法枚举回退默认值。
+- **启动清理**：`ArchiveCacheMaintenance` 在 `MainWindow.RootGrid.Loaded` 后只触发一次，通过 `Task.Run` 扫描 `<数据根目录>\cache`，不阻塞 UI、不使用定时任务。删除最后修改时间早于截止时间的安装包、`.part` 和进度文件，再自底向上删除空的组件目录；只有真正删除文件时才弹提示。“立刻删除”的截止时间取主窗口创建时刻，避免误删本次启动后新下载的文件。已安装服务与配置文件不受影响。
+- **配置编辑器搜索**：`ConfigEditorWindow` 新增可折叠搜索栏，快捷键 `Ctrl+F`，也提供“搜索”按钮。支持大小写不敏感查找、循环查找、Enter / Shift+Enter 前后跳转、Esc 关闭，显示“第几项/共几项”或“无结果”；命中后选中文本并滚动到可见位置。编辑区没有加载文件时禁用搜索。
+- **redis-cli**：服务页 Redis 显示“redis-cli”按钮，先确认服务运行且 `PING` 返回 `PONG`，再以独立控制台窗口启动客户端并自动带上 `-h` / `-p`。密码只通过 `REDISCLI_AUTH` 环境变量传给客户端，不出现在命令行；关闭控制台不会停止 redis-server。
+- **MySQL / Redis 常用配置表单**：服务页新增“常用配置”（仅 MySQL、Redis 显示），原有“修改端口”“root 密码”“Redis 密码”“修改配置文件”全部保留。
+  - MySQL：端口、root 密码（单行明文，留空=不修改）、最大连接数、最大数据包、默认时区、服务器字符集、排序规则、慢查询开关与阈值。
+  - Redis：最大内存与淘汰策略、AOF、RDB 快照预设、数据库数量、客户端空闲超时、最大客户端数、日志级别、访问密码（单行明文，留空保存=清除密码）。
+  - 保存流程：先用同一份规则校验输入；仅修改 Redis 密码时走在线 `CONFIG SET`，无需重启；其它改动在服务运行时先停止、写配置、再启动验证；MySQL 8/9 还会先执行 `--validate-config`。启动或改密失败会还原原配置、恢复端口元数据，并尽量重启到原来的运行状态，避免留下半应用状态。
+  - 配置解析遵循组件原生语义：MySQL 按 `[mysqld]` 最后一项生效、选项名 `-` 与 `_` 等价；Redis 按指令最后一次生效，`save` 多行按预设集合比较。配置里缺失的项只显示常见默认值，用户不修改就不会写回，避免无意改变隐式默认行为。
+- **验证**：Debug x64 编译 0 错误（35 条既有 MVVMTK0045 AOT 警告）。缓存清理的真实文件删除、MySQL / Redis 实际重启与改密、redis-cli 控制台窗口需在真实安装实例上人工确认。
+
+## 最新变更（第三十一轮，2026-11-18）
+
+- 取消下载现在会删除该任务对应下载源的缓存：安装包、`.part` 断点和 `.part.json` 进度文件。`InstallJobManager` 注入 `AppRepository` 以获得缓存根目录，新增 `DeleteCachedDownload` 统一调用 `DownloadCache.GetArchivePath` + `ArchiveInstaller.DeleteCachedArchive`。
+- 运行中取消：先中断网络请求，等下载流释放后再在 `OperationCanceledException` 分支删除缓存，避免文件仍被占用；暂停 / 失败状态的取消没有文件占用，立即删除并移除任务记录。
+- 明确区分“取消”和“关闭 / 移除”：`Cancel` 删除缓存；`Dismiss` 只移除任务记录、保留缓存。安装页暂停 / 失败 / 已完成进度行的“关闭”和下载页失败任务的“移除”都调用 `Dismiss`，暂停任务在下载页的“取消”仍走 `Cancel`。
+- 修复取消与安装收尾的竞态：安装器已经返回时不会再抛取消异常，原逻辑直接 `return` 会让任务永远停在“运行中”；现在失败结果按取消收尾并删缓存，成功结果说明取消来得太晚，仍按成功处理。
+- README 中英文“安装与下载”补充“取消下载会同时清理该任务对应的缓存文件”。
+- 验证：Debug x64 编译 0 错误（35 条既有 MVVMTK0045 警告）；取消后缓存文件是否实际消失需人工确认。
+
+## 最新变更（第三十轮，2026-11-18）
+
+- Redis 下载源从 GitHub Release 直链改为 `gh-proxy` 代理：来源声明 `Proxy = DownloadProxies.GhProxy`，版本清单里仍保留 GitHub 原始地址；安装时由 `DownloadSource.ResolveDownloadUrl` 自动拼接成 `https://gh-proxy.org/https://github.com/...`。来源 Id 仍是 `redis-windows`，已有安装记录和任务恢复不受影响。
+- 新增 `Models/DownloadProxy.cs`：`DownloadProxy` 保存代理显示名和前缀，`Wrap` 负责拼接原始地址；`DownloadProxies.GhProxy` 对应 `https://gh-proxy.org/`。以后接入其他代理站或给其他 GitHub 源加速时，复用这套配置即可；来源声明了 `Proxy` 后，地址和显示名会自动同步，不需要两处手改。
+- `DownloadSource` 的显示名改为“名称 + 可选代理”结构：新增 `Name` 与 `Proxy`，`DisplayName` 自动计算，直连时显示名称本身，走代理时显示“名称 · 代理名”。Redis 下拉项现在显示 `redis-windows · gh-proxy`，`Provider` 改为 `GitHub`，GitHub 图标 `Assets/github.svg` 保留。其他来源的 `DisplayName` 初始化同步改为 `Name`，显示结果不变；Adoptium 的 `Provider` 同步从 `GitHub · adoptium` 统一为 `GitHub`，避免与名称重复。
+- Redis 来源说明补充“通过 gh-proxy 代理加速下载”；README 中英文下载来源说明同步更新。
+- 验证：Debug x64 编译 0 错误；本轮开发环境的外网代理未启用，按本地规则未改用直连，gh-proxy 地址未做实网请求验证。
+
+## 最新变更（第二十九轮，2026-11-12）
+
+- 新增 Redis 完整功能线（此前只有菜单占位）：`ComponentCatalog.Redis` 改为 `IsAvailable = true`，`SuggestedPortStart = 6379`，`ExecutableRelativePath = "redis-server.exe"`，`ConfigIsGenerated = true`。
+- 下载源：Redis 官方不提供 Windows 版本，唯一来源为社区仓库 `redis-windows/redis-windows`，来源 Id `redis-windows`、显示名 `redis-windows`、图标 `Assets/github.svg`、类型 `GitHub`。支持 `8.10.3`（推荐）/ `7.4.11` / `6.2.24`，全部使用 `Redis-<版本>-Windows-x64-msys2.zip` 直链。
+- 新增 `Services/RedisService`（实现 `IConfigService`）：
+  - 安装收尾 `PrepareInstallAsync`：创建 `logs` / `data`；`redis.conf` 不存在时生成默认配置，已存在则只补缺失 / 为空的 `logfile`、`dir`，并强制 `daemonize no`（需要前台进程才能按安装目录匹配并停止），被改写时返回警告。
+  - 启动：`redis-server.exe redis.conf`（工作目录 = 安装目录），缺少日志 / 数据目录时通过命令行 `--logfile` / `--dir` 兜底；TCP 探测 + `redis-cli PING` 返回 `PONG` 才算就绪；启动前把配置端口同步回安装记录。
+  - 停止：先用 `redis-cli SHUTDOWN` 优雅退出，超时再按“进程名 + 主模块路径位于安装目录”强杀进程树，不影响其他实例。
+  - 端口：停止状态下改 `redis.conf`，写盘后重新解析校验，失败还原。
+  - 密码：读取 `requirepass`（明文，符合 Redis 原生语义）；修改时先写配置，运行中再用 `CONFIG SET requirepass` 即时生效，失败还原配置，成功后用新密码 `PING` 验证；旧密码与认证均通过 `REDISCLI_AUTH` 环境变量传递，不出现在命令行。允许空密码（即取消密码）。
+  - 日志：解析配置里的 `logfile`，相对路径以安装目录为基准，默认 `logs/redis.log`；配置编辑保存后统一 CRLF、去 BOM，停止状态下同步端口。
+- 新增 `Modules/RedisServiceModule` 并在 `AppHost` 注册；`LocalVersionDetector` 增加 Redis 策略（`--version` 输出 `Redis server v=x.y.z`），`ConfigFormatter` 增加 Redis 策略（trim 行尾、压缩连续空行、保留注释与指令顺序），`InstallPage` 本地导入提示补充 Redis 说明。
+- 服务页：新增“Redis 密码”按钮（仅 Redis 显示），可查看并复制当前密码；修改时可选填当前密码、新密码（留空即清除）与确认；密码校验上限 128 字符、禁止控制字符。文件版本 / 可执行文件名 / 修改进程名仍仅 Nginx 显示。
+- 老用户菜单迁移：`AppSettings` 新增 `MenuCatalogVersion`，`AppConstants.MenuCatalogVersion = 2`；`NormalizeSettings` 升级时把 Redis 加入 `EnabledServiceIds`，迁移后立即写盘，保证只执行一次。
+- README 中英文补充 Redis 功能、版本表、`services/` 数据说明、密码明文说明与“社区构建、非官方 Windows 版本”的已知限制。
+- 验证：Debug x64 编译 0 错误，无 Redis 相关警告。本轮开发环境的外网代理未启用，按本地规则未直连，因此 Redis ZIP 的实际目录结构、`redis-server --version` 输出格式、真实启停 / 密码 / 日志链路需用户首次安装验证。
 
 ## 最新变更（第二十八轮，2026-11-07）
 
@@ -149,11 +218,12 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 
 - 基础框架：无边框主窗口、NavigationView、主题（浅色 / 深色 / 跟随系统）/ 材质（云母 / 亚克力）、设置即时生效、侧栏与内容双向联动、托盘、全局快捷键、单实例唤醒、可选的“退出时停止所有服务”、默认菜单按组件 `IsAvailable` 生成；设置入口为面板底部 32×32 齿轮按钮，下载菜单位于语言分组之后。
 - 数据目录：单一根目录 + 固定 `MyEnvHome` + 整树迁移（同盘移动重试、跨盘复制、失败回滚）；旧布局首次启动自动迁移并可重试。指针位于 exe 同级，因此不会产生第二个 `MyEnvHome`；迁移时可选择让 exe 在退出后自动搬到新位置并重启，单文件发布版可用。
-- 安装体系：`InstallJobManager` 按“组件 + 版本”后台并发安装，离开页面不中断，支持暂停 / 续传 / 取消；多下载源（Nginx 官方；Java OpenJDK / Microsoft / Adoptium；MySQL 仅官方 CDN）；本地导入先检测版本，可选“复制到安装目录”或“直接使用原目录”；下载后核对程序文件版本；分段并发下载（最多 8 连接）+ `.part` 续传 + 停滞重试 + 单连接回退。
+- 安装体系：`InstallJobManager` 按“组件 + 版本”后台并发安装，离开页面不中断，支持暂停 / 续传 / 取消（取消会删除该任务的下载缓存，“关闭 / 移除”保留缓存）；多下载源（Nginx 官方；Java OpenJDK / Microsoft / Adoptium；MySQL 仅官方 CDN；Redis 社区构建经 gh-proxy）；本地导入先检测版本，可选“复制到安装目录”或“直接使用原目录”；下载后核对程序文件版本；分段并发下载（最多 8 连接）+ `.part` 续传 + 停滞重试 + 单连接回退。
 - Nginx：安装、启停、端口修改与冲突进程识别、配置编辑（include 递归发现、格式化、`nginx -t` + reload）、错误 / 访问日志、卸载、中文安装目录启动、进程重命名。
 - MySQL：支持 5.7.44 / 8.4.13 / 9.7.4；初始化设置按版本草稿（端口、连接范围、DPAPI 密码）；端口留空自动分配，安装完成后版本行显示实际端口；root 密码查看 / 仅保存 / 同步修改；逐行解析 `my.ini`；启动时增量监控错误日志并快速失败；配置读取时归一化编码；非 ASCII 路径提前提示；多实例 `mysqlx` 与端口冲突处理；连接命令带 `-P`。
+- Redis：支持 6.2.24 / 7.4.11 / 8.10.3（`redis-windows` 社区 Windows 构建，下载经 `gh-proxy` 代理）；安装时生成或修补 `redis.conf` 并创建 `logs` / `data`；启停、端口修改、“Redis 密码”查看 / 修改 / 清除、配置编辑（保存并重启）、日志查看、打开安装目录、卸载；`redis-cli PING` 判定启动就绪，`SHUTDOWN` 优雅停止；日志与数据默认以相对路径写在安装目录内。
 - Java：多源安装、本地导入、用户级环境切换（必要时提权同步系统 `JAVA_HOME`）、当前版本标记、卸载恢复环境变量。
-- 配置编辑器：独立窗口；`RichEditBox` + 按组件策略高亮；include 文件发现与“未加载”徽标；格式化；保存并重载（Nginx）/ 保存并重启（MySQL）；每文件草稿、光标与撤销历史；纯文本复制粘贴；滚动位置保持；自定义滚动条。
+- 配置编辑器：独立窗口；`RichEditBox` + 按组件策略高亮；include 文件发现与“未加载”徽标；格式化；保存并重载（Nginx）/ 保存并重启（MySQL、Redis）；每文件草稿、光标与撤销历史；纯文本复制粘贴；滚动位置保持；自定义滚动条。
 - 日志查看器：独立窗口、自动刷新、向上翻看时保持滚动位置。
 - 提示与图标：`ToastHost` 浮动提示、`HintIcon`、组件 favicon（缺失回退字体图标）；应用图标为压暗后的浅蓝绿渐变圆角方形 + 深青 `>_`，标题栏、任务栏、托盘与 exe 共用。
 - 版本校验与展示：服务页显示程序文件版本、MySQL 初始化服务器版本与带端口的连接命令。
@@ -180,8 +250,17 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - MySQL 启动是否成功以错误日志为准、TCP 探测为辅：`ready for connections` 给出实际端口，端口一致才算成功；日志持续有新增时不触发快速失败，避免误判 InnoDB 崩溃恢复。
 - 配置编辑器抽象 `IConfigService`：Nginx 多文件 + `nginx -t` + 重载；MySQL 单文件 + “保存并重启”，8.x / 9.x 保存后先 `--validate-config`，失败自动还原。
 - MySQL 只保留官方 CDN 一个下载源：8.4.13 / 9.7.4 用 GA 直链，5.7.44 用官方 archives；没有可信第三方源。
+- Redis 官方不提供 Windows 版本，唯一来源是社区仓库 `redis-windows/redis-windows`；界面明确标注“社区维护的 Windows 构建”，不冒充官方支持。GitHub Release 直链在部分网络环境经常不通，Redis 下载统一走 `gh-proxy` 代理，来源显示名带代理后缀。
+- 下载代理采用独立模型：`DownloadSource.Name` 只放来源自身名称，`Proxy` 描述代理站，`DisplayName` 自动追加“ · 代理名”，`ResolveDownloadUrl` 自动给原始地址套代理前缀。这样新增 GitHub 源时只需指定 `Proxy`，新增代理站只需在 `DownloadProxies` 增加配置，界面名称和实际下载地址不会各写各的。
+- Redis 密码沿用原生 `requirepass` 明文存放在 `redis.conf`，不用 DPAPI：外部客户端和 `redis-cli` 都必须直接读取该配置；`CONFIG SET requirepass` 能让运行中的实例立即生效，但配置文件仍是唯一持久化来源，所以先写文件、再改运行实例，失败还原文件。
+- Redis 的 `logfile` / `dir` 默认写成相对安装目录的 `./logs/redis.log` / `./data`，启动时工作目录设为安装目录：数据根目录迁移或 exe 迁移后绝对路径不会失效。
+- Redis 安装收尾强制 `daemonize no`：Windows 构建以前台进程运行才能按“进程名 + 主模块路径”绑定安装目录并可靠停止；用户配置里的 `daemonize yes` 会被改写并给出警告。
+- Redis 启动是否成功以 `redis-cli PING` 返回 `PONG` 为准，不只看进程和 TCP 端口；停止优先 `SHUTDOWN`，超时才按安装目录强杀，避免误伤其他实例。
+- Redis 密码认证通过 `REDISCLI_AUTH` 环境变量传递，不出现在命令行；允许空密码表示取消密码，上限 128 字符并禁止控制字符。
+- 新增服务组件要同步提升 `MenuCatalogVersion`：老用户 `EnabledServiceIds` 是持久化列表，只改 `IsAvailable` 不会自动出现在菜单里；迁移后立即写盘，避免每次启动重复追加。
 - Nginx 中文路径用“安装目录作为工作目录 + 相对 `-p .` / `-c conf/nginx.conf`”解决；限制只存在于中文绝对 `-p` 参数，不要再用 junction。
 - 下载缓存按 URL 哈希区分；缓存清理必须同时删 `.part.json` / `.part.json.tmp`。
+- “取消”与“关闭 / 移除”语义分离：取消表示用户放弃这次下载，必须清掉安装包和断点缓存；关闭进度区域或移除失败任务只是收起界面，保留下载缓存供续传或重新下载，避免误删。运行中取消必须等下载流退出后再删文件。
 - 托盘图标用嵌入资源，保证单文件发布后可用。
 - 设置分两类：下拉框 / 勾选 / 排序 / 目录选择 / 颜色圆点后立即写入并应用；文本输入（应用名、快捷键）需点“应用”确认。
 - 设置入口使用 `PaneFooter` 中的独立按钮，而不是 `FooterMenuItems`：NavigationView 整行菜单的悬停高亮无法只作用于图标，独立按钮才能做到“只有设置按钮变色”；悬停 / 按下背景必须用自定义模板分层，不能依赖默认 Button 模板的主题资源。自定义模板的 `Normal` 状态必须显式把悬停 / 按下层透明度归零（并恢复按钮整体不透明度），否则鼠标移出后高亮可能残留，按钮看起来一直“亮着”。设置页选中态的强调色底放在按钮外层的 `Border` 上，按钮模板只负责交互反馈，避免相互覆盖。
@@ -263,7 +342,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 配置 include 解析必须先去掉 `#` 注释且只认行首（允许缩进），否则指令值里的 `include` 会被误判；通配符展开前只对第一个通配符之前的目录调用 `Path.GetFullPath`。
 - Nginx 相对 include 的基准是主配置文件所在目录（`conf_prefix`），不是 `-p` 安装目录；`include mime.types;` 解析到 `conf/mime.types`。
 - “只改行首缩进”的格式化在已对齐文件上看不出变化，必须同时规范化行内空白、压缩连续空行。
-- 打开文件后无高亮 / 卡顿的根因是首次着色早于布局完成；用低优先级排队 + `BatchDisplayUpdates/ApplyDisplayUpdates`，并保留滚动偏移。
+- 配置编辑器首次着色不能在 `SetText` 后同步 `UpdateLayout()` + 全文着色：第三十三轮这样做消除了“先黑后绿”，但把打开文件卡在首帧之前；第三十四轮已改为首帧后低优先级着色。正则匹配放 `Task.Run`，UI 线程只复用单个 `ITextRange` 写颜色，应用前重新读取文本确认未变化；`_isApplyingHighlight` 只包住短暂时格式写入，后台计算用独立标记，避免吞掉用户输入的 `TextChanged`。
 - 文件列表 `Clear()` 重建会丢选中并闪烁；改为就地合并（复用对象、更新 `IsLoaded`、移动 / 插入 / 删除）。
 - 配置草稿在列表重建 / 重新读盘时丢失：切换前先 `CaptureCurrentFileState`，`LoadFileAsync` 优先恢复 `_drafts`；保存单个文件只更新该文件的 `BaselineText`。
 
@@ -280,6 +359,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 官网压缩包通常多一层版本目录（`nginx-1.30.6\`、`jdk-21.0.2\`），本地导入必须选包含可执行文件的根目录；复制用 staging 再整体 `Directory.Move`，拒绝源=目标、目标在源内。
 - 本地导入若用 `Directory.Move` 直接移动会破坏用户文件；必须复制，失败清理 staging。
 - MySQL 下载地址不能凭规律猜：`archives/mysql-8.4/...8.4.13...zip` 实测 404，GA 包在 `Downloads/MySQL-8.4/...`；新增版本必须实际请求确认。
+- GitHub Release 直链在部分网络环境经常不通，可用 `gh-proxy.org` 这类前缀代理（把原始地址直接拼在代理域名后）。代理地址本身仍是合法的 HTTPS URL；下载缓存按完整 URL 哈希，换源后会生成新的缓存文件，不会误用旧直链的 `.part`。
 
 ### Java 环境
 - “Java 切换后 cmd 版本不变”不是写入失败，而是 Windows 进程 PATH 永远“系统在前、用户在后”；必须同时读 HKLM 的 `Path` / `JAVA_HOME` 并展开 `%JAVA_HOME%` 才能还原真实优先级。
@@ -312,6 +392,17 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - DPAPI 加密失败只能丢弃密码字段并记录警告，绝不能把明文写进 `mysql-setup-drafts.json`。
 - 数据目录必须固定在安装目录的 `data` 下，`my.ini` 也不能把日志 / 数据 / 临时文件写到安装目录外，否则“删目录即卸载”不成立；Windows 版 mysqld 未配置 `tmpdir` 时会使用 `TMPDIR` → `TEMP` → `TMP` → `C:\Windows\Temp`，因此生成的配置必须显式写安装目录内的 `tmpdir`。卸载只允许删除“服务安装根目录”内的路径。
 
+### Redis
+- redis-windows 的 ZIP 实际目录结构本轮未能联网实测（代理未启用）：`ArchiveInstaller` 只会剥掉唯一顶层文件夹，因此要求包根或唯一顶层目录下直接存在 `redis-server.exe`；若包内多套一层，安装会报“未找到 redis-server.exe”，需要按真实结构调整。
+- Windows 构建带 msys2 运行时依赖 dll，必须整目录安装，不能只保留 `redis-server.exe` / `redis-cli.exe`。
+- 不配置 `logfile` 时 Redis 日志只输出到 stdout，应用内日志窗口会一直是空的；安装收尾必须补齐 `logfile`。`dir` 缺失时 `dump.rdb` 会落在工作目录，需显式写 `./data`。
+- Redis 配置与 MySQL 一样是“后面同名指令覆盖前面”，读取必须按行取最后一次出现的值，不能只改第一处；值可能带双引号，需要去引号并处理转义。
+- 修改端口不能依赖 `CONFIG SET port`：Redis 不支持运行时切换监听端口，必须停止实例、改配置再启动；因此端口修改限定在停止状态。
+- `redis-cli -a <密码>` 会把密码暴露在进程命令行，统一改用 `REDISCLI_AUTH` 环境变量。
+- 启动就绪不能只看 TCP 端口：Redis 监听后仍可能因配置错误拒绝命令，必须 `PING` 得到 `PONG`；密码错误时 `PING` 返回 `NOAUTH`，可据此报出“密码不匹配”。
+- `daemonize yes` 会让进程脱离应用的管理关系，Windows 构建上还可能直接启动失败；安装收尾统一强制 `daemonize no`。
+- Redis 版本检测执行 `redis-server --version`，输出形如 `Redis server v=8.10.3 sha=...`，正则必须匹配 `v=` 前缀，不能套用 Nginx / Java 的格式。
+
 ### 数据迁移 / 其他
 - 运行中的 exe 不能被 `File.Move` 覆盖；必须等进程退出后由外部进程移动。辅助进程必须等待父进程真正消失再重试移动，并在移动后启动新 exe；只移动文件不重启，用户会以为程序“消失”了。
 - 辅助脚本由 PowerShell 5.1 执行：`.ps1` 必须写成 UTF-8 with BOM，否则中文注释会按 ANSI 解析报错；路径不要拼进脚本，全部通过环境变量传递，避免中文路径和引号转义问题。
@@ -334,7 +425,6 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 
 ## 待办事项
 
-- 实现 Redis 服务管理（安装、启停、配置、日志、卸载）。
 - 实现 Python、Rust 多版本环境管理。
 - 下载校验：为每个版本提供 SHA256 并校验下载文件。
 - 可选：下载中心保留已完成 / 已取消任务的历史（当前只展示运行中、暂停和失败）。
@@ -345,6 +435,14 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 不处理：防火墙入站提示（用户明确保持现状；若以后要消除，优先改为仅监听 `127.0.0.1`）。
 
 ## 待人工验证
+
+- 第三十四轮（导航 / Redis 规则 / 打开速度 / MySQL 对话框）：进入安装页后直接点击左侧当前组件菜单，确认立即回到该组件主页；刚安装完 Redis 打开常用配置，确认端口、密码在第一行、端口检测可用，RDB 区默认展示 `3600 1 / 300 100 / 60 10000` 三行，单条新增 / 删除并保存后 `redis.conf` 的 `save` 行为符合预期（全部删除时应写入 `save ""`）；确认重复规则与空输入会被拦截；打开较大的 Nginx / MySQL / Redis 配置文件，确认打开明显变快且高亮仍然出现；MySQL 初始化设置输入 `123456`，确认密码长度提示完整显示；更换 MySQL 安装目录未选目录时“继续安装”为灰色，选择含中文的父目录后立即出现带路径的提示且按钮保持灰色。
+
+- 第三十三轮（常用配置窗口 / 提示 / 换行 / 高亮）：打开 MySQL 与 Redis 的“常用配置”，确认窗口可拖动、可缩放，标题栏拖动不误触按钮；把窗口缩窄后确认管理按钮自动换行且不被裁掉，并确认“常用配置”排在“修改配置文件”之前；在 Redis 常用配置中修改端口，分别验证停止状态保存、运行中自动停止→启动→监听新端口，以及端口被占用 / 新配置启动失败时能还原原端口并恢复运行；确认所有字段说明只在小问号中显示，顶部没有重复的密码说明；打开任意配置文件，确认打开速度正常且高亮能正常出现（第三十四轮已改为后台着色，不再要求首帧即带颜色）。
+- 第三十二轮（缓存 / 搜索 / redis-cli / 常用配置）：把“缓存”改为“立刻删除”并重启，确认 `MyEnvHome\cache` 下旧安装包、`.part` 和进度文件被清理、已安装服务不受影响，且主界面启动不被阻塞；在 Nginx / MySQL / Redis 配置编辑器中按 `Ctrl+F`，确认大小写不敏感、循环查找、Enter / Shift+Enter 与 Esc 行为；Redis 运行中点击“redis-cli”，确认控制台自动连接、任务管理器命令行中没有密码明文、关闭控制台不影响服务；分别修改 MySQL / Redis 常用配置，确认运行中的服务会重启并生效、仅改 Redis 密码可在线生效、输入非法值（如错误端口、非法字符集）会被拦截；导入实例缺少旧密码时修改 MySQL 密码应给出明确提示；修改过程中让新配置启动失败，确认旧配置被还原且服务恢复原来的运行状态。
+- 第三十一轮（取消清缓存）：下载中 / 已暂停时分别点“取消”，确认 `MyEnvHome\cache\<组件>\` 下该地址对应的安装包、`.part`、`.part.json` 全部消失；暂停 / 失败进度行点“关闭”、下载页失败任务点“移除”后确认缓存仍在；运行中取消后确认任务不再显示、重新安装会从头下载。
+- 第三十轮（Redis gh-proxy）：网络可用时安装 Redis 任一版本，确认下载实际走 `https://gh-proxy.org/...`、下载页 / 安装记录来源名为 `redis-windows · gh-proxy`，并确认下载器分段 / 断点续传对代理站工作正常；若代理站不可用，只需替换 `DownloadProxies.GhProxy.BaseUrl`。
+- 第二十九轮（Redis）：用 `redis-windows` 源安装 8.10.3 / 7.4.11 / 6.2.24，确认 ZIP 解压后的 `redis-server.exe` 位置能被 `ArchiveInstaller` 识别、安装记录版本与 `redis-server --version` 一致；启动后 `logs/redis.log` 有内容且日志窗口可看；改端口后重启监听新端口；设置 / 查看 / 清除密码后 `redis-cli` 用新密码可连、重启后仍生效；配置编辑器保存后重启生效；卸载后安装目录（含 `data` / `logs` / `redis.conf`）被删除；同时安装多版本时启停互不影响。
 
 - 第二十七轮：安装 MySQL 后确认 `my.ini` 含 `tmpdir="<安装目录>/tmp"`、`tmp` 目录存在，执行排序 / 临时表操作时在 `%TEMP%` 和 `C:\Windows\Temp` 中不再出现该实例的新文件；用旧版本安装目录启动，确认缺少 `tmpdir` 时自动补一行且自定义 `tmpdir` 不被覆盖；卸载后确认 `config/mysql-setup-drafts.json` 中该版本记录消失、加密 root 密码不再保留。
 - 第二十六轮：在 MySQL 中文路径流程勾选同步迁移并开始下载后，切到下载页确认顶部提示写明组件和版本、说明 exe 要等任务完成；暂停任务确认提示追加“已暂停”；同时启动另一个安装后确认后续文案；安装失败 / 取消后确认提示仍在且说明退出后迁移；设置页发起的迁移不应在下载页出现该提示。

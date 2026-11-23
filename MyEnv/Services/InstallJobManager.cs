@@ -12,14 +12,19 @@ namespace MyEnv.Services;
 /// </summary>
 public sealed class InstallJobManager
 {
+    private readonly AppRepository _repository;
     private readonly ServiceManager _serviceManager;
     private readonly LanguageManager _languageManager;
 
     // 只由 UI 线程访问：任务都从界面按钮启动，状态变更也在 UI 线程回调。
     private readonly Dictionary<string, InstallJob> _jobs = new(StringComparer.OrdinalIgnoreCase);
 
-    public InstallJobManager(ServiceManager serviceManager, LanguageManager languageManager)
+    public InstallJobManager(
+        AppRepository repository,
+        ServiceManager serviceManager,
+        LanguageManager languageManager)
     {
+        _repository = repository;
         _serviceManager = serviceManager;
         _languageManager = languageManager;
     }
@@ -125,7 +130,12 @@ public sealed class InstallJobManager
         Run(job);
     }
 
-    /// <summary>取消任务；暂停中的任务直接移除，不保留进度界面。</summary>
+    /// <summary>
+    /// 取消下载任务，并删除该任务对应下载源的缓存（安装包、.part 断点和进度文件）。
+    /// 运行中的任务先中断网络请求，等下载流释放后再删除；
+    /// 暂停 / 失败的任务没有文件占用，立即删除并移除记录。
+    /// 只想关闭进度区域、保留缓存时请使用 <see cref="Dismiss"/>。
+    /// </summary>
     public void Cancel(InstallJob job)
     {
         if (job.State == InstallJobState.Running)
@@ -140,11 +150,12 @@ public sealed class InstallJobManager
             _jobs.Remove(BuildKey(job.ComponentId, job.VersionNumber));
             job.State = InstallJobState.Canceled;
             job.Progress = new InstallProgressInfo(InstallPhase.Paused, "已取消。");
+            DeleteCachedDownload(job);
             RaiseState(job);
         }
     }
 
-    /// <summary>用户关闭了失败 / 暂停的进度区域，删除任务记录。</summary>
+    /// <summary>关闭失败 / 暂停任务的进度区域，只移除任务记录，保留下载缓存。</summary>
     public void Dismiss(InstallJob job) =>
         _jobs.Remove(BuildKey(job.ComponentId, job.VersionNumber));
 
@@ -189,7 +200,16 @@ public sealed class InstallJobManager
 
             if (job.CancelRequested)
             {
-                return;
+                // 取消请求与安装收尾同时到达时，安装器可能已经正常返回、不会再抛取消异常。
+                // 失败结果按取消收尾；成功结果说明取消来得太晚，仍按成功处理，避免任务卡在“运行中”。
+                if (!result.Success)
+                {
+                    job.Progress = new InstallProgressInfo(InstallPhase.Paused, "已取消。");
+                    job.State = InstallJobState.Canceled;
+                    _jobs.Remove(BuildKey(job.ComponentId, job.VersionNumber));
+                    DeleteCachedDownload(job);
+                    return;
+                }
             }
 
             if (result.Success)
@@ -217,9 +237,11 @@ public sealed class InstallJobManager
         }
         catch (OperationCanceledException)
         {
+            // 用户点了“取消”：下载流已经退出，这时才能安全删除 .part / 安装包。
             job.Progress = new InstallProgressInfo(InstallPhase.Paused, "已取消。");
             job.State = InstallJobState.Canceled;
             _jobs.Remove(BuildKey(job.ComponentId, job.VersionNumber));
+            DeleteCachedDownload(job);
         }
         catch (Exception ex)
         {
@@ -250,6 +272,34 @@ public sealed class InstallJobManager
         }
 
         shell.DispatcherQueue.TryEnqueue(() => App.ShowToast(message, severity));
+    }
+
+    /// <summary>
+    /// 删除一次下载安装对应的缓存文件。
+    /// 本地导入没有下载缓存，直接跳过；删除失败只记警告，不能影响取消操作本身。
+    /// </summary>
+    private void DeleteCachedDownload(InstallJob job)
+    {
+        if (job.Source.Kind != InstallSourceKind.Download)
+        {
+            return;
+        }
+
+        try
+        {
+            var archivePath = DownloadCache.GetArchivePath(
+                _repository.CacheDirectory,
+                job.Definition,
+                job.Version,
+                job.Source.Location);
+
+            ArchiveInstaller.DeleteCachedArchive(archivePath);
+            AppLog.Info($"已清理取消下载的缓存：{archivePath}");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"清理取消下载的缓存失败：{ex.Message}");
+        }
     }
 
     private static string BuildKey(string componentId, string version) =>

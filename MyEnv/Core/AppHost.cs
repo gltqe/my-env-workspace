@@ -21,6 +21,8 @@ public sealed class AppHost
 
     public MySqlService MySqlService { get; }
 
+    public RedisService RedisService { get; }
+
     public ServiceManager ServiceManager { get; }
 
     public JavaEnvironmentService JavaEnvironmentService { get; }
@@ -42,6 +44,7 @@ public sealed class AppHost
         DownloadService downloadService,
         NginxService nginxService,
         MySqlService mySqlService,
+        RedisService redisService,
         ServiceManager serviceManager,
         JavaEnvironmentService javaEnvironmentService,
         LanguageManager languageManager,
@@ -54,6 +57,7 @@ public sealed class AppHost
         DownloadService = downloadService;
         NginxService = nginxService;
         MySqlService = mySqlService;
+        RedisService = redisService;
         ServiceManager = serviceManager;
         JavaEnvironmentService = javaEnvironmentService;
         LanguageManager = languageManager;
@@ -76,6 +80,7 @@ public sealed class AppHost
         var downloadService = new DownloadService();
         var nginxService = new NginxService(repository, portService);
         var mySqlService = new MySqlService(repository, portService);
+        var redisService = new RedisService(repository, portService);
 
         // 安装页草稿同时被安装对话框和 MySQL 模块使用：模块卸载时会清除对应版本的草稿，
         // 所以要在创建模块之前先建好。
@@ -85,7 +90,8 @@ public sealed class AppHost
         var serviceModules = new ServiceModuleRegistry(
         [
             new NginxServiceModule(nginxService),
-            new MySqlServiceModule(mySqlService, mySqlSetupDrafts)
+            new MySqlServiceModule(mySqlService, mySqlSetupDrafts),
+            new RedisServiceModule(redisService)
         ]);
         var serviceManager = new ServiceManager(
             repository,
@@ -100,7 +106,7 @@ public sealed class AppHost
         ]);
         var languageManager = new LanguageManager(repository, downloadService, languageModules);
 
-        var installJobManager = new InstallJobManager(serviceManager, languageManager);
+        var installJobManager = new InstallJobManager(repository, serviceManager, languageManager);
         var dataRootManager = new DataRootManager(
             repository,
             serviceManager,
@@ -113,6 +119,7 @@ public sealed class AppHost
             downloadService,
             nginxService,
             mySqlService,
+            redisService,
             serviceManager,
             javaEnvironmentService,
             languageManager,

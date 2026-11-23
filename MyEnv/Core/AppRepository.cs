@@ -56,7 +56,23 @@ public sealed class AppRepository
         AppLog.LogDirectory = LogDirectory;
 
         Settings = JsonFile.Load<AppSettings>(SettingsFilePath) ?? new AppSettings();
+        var catalogVersionBeforeNormalize = Settings.MenuCatalogVersion;
         NormalizeSettings();
+
+        // 组件菜单清单升级后立即写回，保证迁移只执行一次：
+        // 否则用户关闭 Redis 菜单后，下次启动又会被旧版本号重新打开。
+        if (Settings.MenuCatalogVersion != catalogVersionBeforeNormalize)
+        {
+            try
+            {
+                JsonFile.Save(SettingsFilePath, Settings);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"保存组件菜单迁移结果失败：{ex.Message}");
+            }
+        }
+
         ApplyRuntimeDirectories();
 
         InstalledServices.Clear();
@@ -358,6 +374,22 @@ public sealed class AppRepository
             ? AppConstants.DefaultAppName
             : Settings.AppName.Trim();
 
+        // 旧版本设置里没有 MenuCatalogVersion，按 0 处理。升到当前版本时，
+        // 把此后新增且已经可用的服务加入菜单；用户之后手动关闭不会被重置。
+        if (Settings.MenuCatalogVersion < AppConstants.MenuCatalogVersion)
+        {
+            Settings.EnabledServiceIds ??= [];
+            if (ComponentCatalog.Redis.IsAvailable &&
+                !Settings.EnabledServiceIds.Contains(
+                    ComponentCatalog.RedisId,
+                    StringComparer.OrdinalIgnoreCase))
+            {
+                Settings.EnabledServiceIds.Add(ComponentCatalog.RedisId);
+            }
+
+            Settings.MenuCatalogVersion = AppConstants.MenuCatalogVersion;
+        }
+
         Settings.EnabledServiceIds = NormalizeIdList(
             Settings.EnabledServiceIds,
             ComponentCatalog.Services.Where(item => item.IsAvailable).Select(item => item.Id));
@@ -369,6 +401,12 @@ public sealed class AppRepository
             Settings.ServiceOrder, ComponentCatalog.Services.Select(item => item.Id));
         Settings.LanguageOrder = NormalizeOrder(
             Settings.LanguageOrder, ComponentCatalog.Languages.Select(item => item.Id));
+
+        // 配置文件可能被手动修改成不存在的枚举值，回退到默认保留时间。
+        if (!Enum.IsDefined(Settings.ArchiveRetention))
+        {
+            Settings.ArchiveRetention = ArchiveRetentionPolicy.Keep30Days;
+        }
     }
 
     /// <summary>

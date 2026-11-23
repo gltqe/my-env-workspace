@@ -14,8 +14,11 @@ public static class ComponentCatalog
     public const string RustId = "rust";
 
     // 下载源 Id：安装记录、缓存和界面恢复都靠它区分来源。
+    // 显示名约定：Name 只写来源自身名称；需要走代理时设置 Proxy，
+    // DisplayName 会自动变成“名称 · 代理名”（例如 redis-windows · gh-proxy）。
     public const string NginxOfficialSourceId = "nginx-official";
     public const string MysqlOfficialSourceId = "mysql-official";
+    public const string RedisWindowsSourceId = "redis-windows";
     public const string JavaOfficialSourceId = "java-official";
     public const string JavaMicrosoftSourceId = "java-microsoft";
     public const string JavaAdoptiumSourceId = "java-adoptium";
@@ -39,7 +42,7 @@ public static class ComponentCatalog
             new DownloadSource
             {
                 Id = NginxOfficialSourceId,
-                DisplayName = "官方源",
+                Name = "官方源",
                 Provider = "nginx.org",
                 Description = "Nginx 官网发布，稳定可靠，推荐优先使用。",
                 IconGlyph = "\uE774",
@@ -89,7 +92,7 @@ public static class ComponentCatalog
             new DownloadSource
             {
                 Id = MysqlOfficialSourceId,
-                DisplayName = "MySQL 官方源",
+                Name = "MySQL 官方源",
                 Provider = "cdn.mysql.com",
                 Description = "MySQL 官方 CDN。8.4.13 与 9.7.4 为 LTS 版本，5.7.44 来自官方归档。",
                 IconGlyph = "\uE8F1",
@@ -128,11 +131,59 @@ public static class ComponentCatalog
         Id = RedisId,
         Kind = ComponentKind.Service,
         DisplayName = "Redis",
-        Description = "高性能内存键值缓存（即将支持）",
+        Description = "高性能内存键值缓存（社区维护的 Windows 构建）",
         Glyph = "\uE945",
         IconSource = "Assets/redis.ico",
-        IsAvailable = false,
-        DownloadPageUrl = "https://redis.io/"
+        IsAvailable = true,
+        SuggestedPortStart = 6379,
+        ExecutableRelativePath = "redis-server.exe",
+        ConfigRelativePath = "redis.conf",
+        // redis-windows 的压缩包可能不带 redis.conf；本地导入的旧目录也可能没有，
+        // 安装收尾会按需生成一份最小可用配置。
+        ConfigIsGenerated = true,
+        DownloadPageUrl = "https://github.com/redis-windows/redis-windows",
+        DownloadSources =
+        [
+            // Redis 官方只维护 Linux 版本，Windows 用户依赖社区构建；
+            // 这里统一从 redis-windows 仓库的 GitHub Release 下载 x64 包。
+            // GitHub 直链在部分网络环境经常不通，因此统一走 gh-proxy 代理：
+            // 来源名称显示为“redis-windows · gh-proxy”，图标仍保留 GitHub。
+            new DownloadSource
+            {
+                Id = RedisWindowsSourceId,
+                Name = "redis-windows",
+                Proxy = DownloadProxies.GhProxy,
+                Provider = "GitHub",
+                Description = "Redis 官方不提供 Windows 版本，此处使用社区维护的 Windows x64 构建，并通过 gh-proxy 代理加速下载。",
+                IconGlyph = "\uE774",
+                IconSource = "Assets/github.svg",
+                Type = DownloadSourceType.GitHub,
+                HomePageUrl = "https://github.com/redis-windows/redis-windows",
+                IsDefault = true,
+                Versions =
+                [
+                    new SupportedVersion
+                    {
+                        Version = "8.10.3",
+                        DownloadUrl = "https://github.com/redis-windows/redis-windows/releases/download/8.10.3/Redis-8.10.3-Windows-x64-msys2.zip",
+                        FileName = "Redis-8.10.3-Windows-x64-msys2.zip",
+                        IsRecommended = true
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "7.4.11",
+                        DownloadUrl = "https://github.com/redis-windows/redis-windows/releases/download/7.4.11/Redis-7.4.11-Windows-x64-msys2.zip",
+                        FileName = "Redis-7.4.11-Windows-x64-msys2.zip"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "6.2.24",
+                        DownloadUrl = "https://github.com/redis-windows/redis-windows/releases/download/6.2.24/Redis-6.2.24-Windows-x64-msys2.zip",
+                        FileName = "Redis-6.2.24-Windows-x64-msys2.zip"
+                    }
+                ]
+            }
+        ]
     };
 
     public static readonly ComponentDefinition Java = new()
@@ -152,7 +203,7 @@ public static class ComponentCatalog
             new DownloadSource
             {
                 Id = JavaOfficialSourceId,
-                DisplayName = "OpenJDK",
+                Name = "OpenJDK",
                 Provider = "jdk.java.net",
                 Description = "OpenJDK 官方参考实现，未附加厂商补丁。",
                 IconGlyph = "\uE774",
@@ -181,7 +232,7 @@ public static class ComponentCatalog
             new DownloadSource
             {
                 Id = JavaMicrosoftSourceId,
-                DisplayName = "Microsoft OpenJDK",
+                Name = "Microsoft OpenJDK",
                 Provider = "Microsoft",
                 Description = "微软构建的 OpenJDK，与 Windows 集成较好。",
                 IconGlyph = "\uE753",
@@ -202,8 +253,8 @@ public static class ComponentCatalog
             new DownloadSource
             {
                 Id = JavaAdoptiumSourceId,
-                DisplayName = "Adoptium Temurin",
-                Provider = "GitHub · adoptium",
+                Name = "Adoptium Temurin",
+                Provider = "GitHub",
                 Description = "Eclipse Adoptium 的 Temurin 构建，社区维护。",
                 IconGlyph = "\uE943",
                 IconSource = "Assets/github.svg",

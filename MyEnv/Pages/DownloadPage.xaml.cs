@@ -194,7 +194,7 @@ public sealed partial class DownloadPage : Page
             return;
         }
 
-        // 失败任务没有可取消的下载，“取消”即移除这条记录。
+        // 失败任务没有可继续的下载，“移除”只删除任务记录，保留下载缓存供重新下载续传。
         if (item.Job.State == InstallJobState.Failed)
         {
             _host.InstallJobManager.Dismiss(item.Job);

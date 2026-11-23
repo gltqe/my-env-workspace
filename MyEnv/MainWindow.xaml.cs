@@ -31,6 +31,10 @@ public sealed partial class MainWindow : Window
     private readonly HotkeyService _hotkeyService = new();
     private readonly WindowMessageRouter _windowMessageRouter = new();
 
+    // 记录创建主窗口的时刻，作为“立刻删除”策略的截止时间。
+    // 使用固定时刻而不是清理时的当前时间，避免把本次启动后刚下载的文件误删。
+    private readonly DateTime _startupTimeUtc = DateTime.UtcNow;
+
     private System.Drawing.Icon? _trayDrawingIcon;
     private Stream? _trayIconStream;
     private HotkeySetting? _appliedHotkey;
@@ -68,12 +72,55 @@ public sealed partial class MainWindow : Window
         _host.Repository.InstalledServicesChanged += OnInstalledComponentsChanged;
         _host.Repository.InstalledLanguagesChanged += OnInstalledComponentsChanged;
         _host.InstallJobManager.JobStateChanged += OnInstallJobStateChanged;
-        Navigation.SelectionChanged += OnNavigationSelectionChanged;
+        // 用 ItemInvoked 而不是 SelectionChanged：点击已经选中的菜单项时仍会触发 ItemInvoked，
+        // 这样才能从安装页直接点左侧菜单返回对应的主菜单页面。
+        Navigation.ItemInvoked += OnNavigationItemInvoked;
         ContentFrame.Navigated += OnContentFrameNavigated;
         AppWindow.Closing += OnAppWindowClosing;
         Closed += OnClosed;
 
+        // 缓存清理必须等窗口真正显示后再开始，且只在后台执行一次。
+        // 这里不使用定时器，也没有任何必须等待的 UI 操作。
+        RootGrid.Loaded += OnRootGridLoadedForArchiveCleanup;
+
         SelectTag(OverviewTag);
+    }
+
+    /// <summary>
+    /// 启动后的缓存清理入口：窗口加载完成后触发一次，随后立即取消订阅。
+    /// 整个清理过程在后台线程完成，主界面可以正常使用。
+    /// </summary>
+    private void OnRootGridLoadedForArchiveCleanup(object sender, RoutedEventArgs e)
+    {
+        RootGrid.Loaded -= OnRootGridLoadedForArchiveCleanup;
+        _ = CleanupArchiveCacheAsync();
+    }
+
+    private async Task CleanupArchiveCacheAsync()
+    {
+        try
+        {
+            var settings = _host.Repository.Settings;
+            var result = await ArchiveCacheMaintenance.CleanupAsync(
+                _host.Repository.CacheDirectory,
+                settings.ArchiveRetention,
+                _startupTimeUtc);
+
+            if (result.DeletedFileCount == 0)
+            {
+                return;
+            }
+
+            var message =
+                $"已清理 {result.DeletedFileCount} 个过期安装包缓存，" +
+                $"释放 {FormatHelper.FormatBytes(result.FreedBytes)}。";
+            DispatcherQueue.TryEnqueue(() => ShowToast(message));
+        }
+        catch (Exception ex)
+        {
+            // 清理失败不能影响应用启动，只记录日志。
+            AppLog.Warn($"启动时清理安装包缓存失败：{ex.Message}");
+        }
     }
 
     /// <summary>供页面调用的全局快捷键验证入口。验证成功后再写入设置，失败则保留旧快捷键。</summary>
@@ -279,14 +326,19 @@ public sealed partial class MainWindow : Window
         return group;
     }
 
-    private void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    /// <summary>
+    /// 用户在左侧菜单点击 / 选择某一项时导航。
+    /// 与 SelectionChanged 不同，即使点击的是当前已选中的项（例如安装页对应的组件），
+    /// ItemInvoked 也会触发，因此可以直接从安装页回到该组件的主页面。
+    /// </summary>
+    private void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
         if (_suppressSelectionChange)
         {
             return;
         }
 
-        if (args.SelectedItemContainer is NavigationViewItem item)
+        if (args.InvokedItemContainer is NavigationViewItem item)
         {
             NavigateToItem(item);
         }
@@ -883,15 +935,17 @@ public sealed partial class MainWindow : Window
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
-        // 日志查看器、配置编辑等独立窗口随主窗口一起关闭，否则进程会被残留在后台。
+        // 日志查看器、配置编辑、常用配置等独立窗口随主窗口一起关闭，否则进程会被残留在后台。
         LogViewerWindow.CloseAll();
         ConfigEditorWindow.CloseAll();
+        MySqlCommonConfigWindow.CloseAll();
+        RedisCommonConfigWindow.CloseAll();
 
         _host.Repository.SettingsChanged -= OnSettingsChanged;
         _host.Repository.InstalledServicesChanged -= OnInstalledComponentsChanged;
         _host.Repository.InstalledLanguagesChanged -= OnInstalledComponentsChanged;
         _host.InstallJobManager.JobStateChanged -= OnInstallJobStateChanged;
-        Navigation.SelectionChanged -= OnNavigationSelectionChanged;
+        Navigation.ItemInvoked -= OnNavigationItemInvoked;
         ContentFrame.Navigated -= OnContentFrameNavigated;
         AppWindow.Closing -= OnAppWindowClosing;
 

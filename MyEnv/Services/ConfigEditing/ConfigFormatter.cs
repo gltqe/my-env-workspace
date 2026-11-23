@@ -24,6 +24,8 @@ public static class ConfigFormatterRegistry
 
     private static readonly IConfigFormatter MySql = new MySqlConfigFormatter();
 
+    private static readonly IConfigFormatter Redis = new RedisConfigFormatter();
+
     private static readonly IConfigFormatter PlainText = new PlainTextConfigFormatter();
 
     public static IConfigFormatter Resolve(string? componentId) =>
@@ -31,6 +33,7 @@ public static class ConfigFormatterRegistry
         {
             ComponentCatalog.NginxId => Nginx,
             ComponentCatalog.MysqlId => MySql,
+            ComponentCatalog.RedisId => Redis,
             _ => PlainText
         };
 }
@@ -289,6 +292,50 @@ public sealed class MySqlConfigFormatter : IConfigFormatter
 
     private static bool IsSectionHeader(string line) =>
         line.Length >= 2 && line[0] == '[' && line[^1] == ']';
+}
+
+/// <summary>
+/// Redis 配置（redis.conf）格式化：
+/// 每一行是“指令 + 空格 + 参数”，没有层级结构，因此只做安全整理：
+/// 去掉行首行尾空白、压缩连续空行，注释和指令顺序保持原样。
+/// </summary>
+public sealed class RedisConfigFormatter : IConfigFormatter
+{
+    public string DisplayName => "Redis";
+
+    public string Format(string content)
+    {
+        if (string.IsNullOrEmpty(content))
+        {
+            return content;
+        }
+
+        var normalized = content.Replace("\r\n", "\n").Replace('\r', '\n');
+        var lines = normalized.Split('\n');
+        var formattedLines = new List<string>(lines.Length);
+        var previousBlank = false;
+
+        foreach (var rawLine in lines)
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0)
+            {
+                if (formattedLines.Count == 0 || previousBlank)
+                {
+                    continue;
+                }
+
+                formattedLines.Add(string.Empty);
+                previousBlank = true;
+                continue;
+            }
+
+            previousBlank = false;
+            formattedLines.Add(line);
+        }
+
+        return string.Join('\n', formattedLines);
+    }
 }
 
 /// <summary>没有专用规则时原样返回，避免改坏未知格式的配置。</summary>

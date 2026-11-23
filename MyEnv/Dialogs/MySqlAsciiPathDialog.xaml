@@ -17,6 +17,17 @@
             x:Name="IntroText"
             TextWrapping="Wrap" />
 
+        <!--
+            路径校验错误放在顶部：窗口高度不足时底部内容可能被裁掉，
+            放在顶部并配合 StartBringIntoView 可以保证提示完整可见。
+        -->
+        <TextBlock
+            x:Name="ErrorText"
+            FontSize="12"
+            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+            TextWrapping="Wrap"
+            Visibility="Collapsed" />
+
         <Border
             Padding="12"
             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
@@ -107,12 +118,5 @@
             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
             Text="MySQL 8.4 / 9.7 无法从包含中文的目录运行，选择此项仍会开始安装，但初始化阶段可能失败并提示路径问题。"
             TextWrapping="Wrap" />
-
-        <TextBlock
-            x:Name="ErrorText"
-            FontSize="12"
-            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-            TextWrapping="Wrap"
-            Visibility="Collapsed" />
     </StackPanel>
 </ContentDialog>

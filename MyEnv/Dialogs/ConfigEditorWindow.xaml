@@ -206,6 +206,7 @@
             <Grid Grid.Column="1" RowSpacing="10">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
@@ -241,6 +242,13 @@
                             IsActive="False"
                             Visibility="Collapsed" />
                         <Button
+                            x:Name="SearchButton"
+                            Click="SearchButton_Click"
+                            Content="搜索"
+                            IsEnabled="False"
+                            Style="{StaticResource CardButtonStyle}"
+                            ToolTipService.ToolTip="搜索当前配置（Ctrl+F）" />
+                        <Button
                             x:Name="FormatButton"
                             Click="FormatButton_Click"
                             Content="格式化"
@@ -265,13 +273,75 @@
                 </Grid>
 
                 <!--
+                    搜索栏默认折叠；Ctrl+F 或工具栏“搜索”按钮展开。
+                    Enter 下一个、Shift+Enter 上一个、Esc 关闭并回到编辑器。
+                -->
+                <Border
+                    x:Name="SearchBar"
+                    Grid.Row="1"
+                    Padding="8,6"
+                    Background="{ThemeResource LayerFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Visibility="Collapsed">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox
+                            x:Name="SearchTextBox"
+                            KeyDown="SearchTextBox_KeyDown"
+                            PlaceholderText="在当前文件中搜索（Ctrl+F）"
+                            TextChanged="SearchTextBox_TextChanged" />
+                        <TextBlock
+                            x:Name="SearchResultText"
+                            Grid.Column="1"
+                            MinWidth="52"
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextAlignment="Center" />
+                        <Button
+                            Grid.Column="2"
+                            MinWidth="32"
+                            Click="SearchPrevious_Click"
+                            Style="{StaticResource CardButtonStyle}"
+                            ToolTipService.ToolTip="上一个（Shift+Enter）">
+                            <FontIcon FontSize="12" Glyph="&#xE70E;" />
+                        </Button>
+                        <Button
+                            Grid.Column="3"
+                            MinWidth="32"
+                            Click="SearchNext_Click"
+                            Style="{StaticResource CardButtonStyle}"
+                            ToolTipService.ToolTip="下一个（Enter）">
+                            <FontIcon FontSize="12" Glyph="&#xE70D;" />
+                        </Button>
+                        <Button
+                            Grid.Column="4"
+                            MinWidth="32"
+                            Click="CloseSearch_Click"
+                            Style="{StaticResource CardButtonStyle}"
+                            ToolTipService.ToolTip="关闭搜索（Esc）">
+                            <FontIcon FontSize="12" Glyph="&#xE711;" />
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <!--
                     必须用 PreviewKeyDown：RichEditBox 会先在自己内部处理 Ctrl+Z 等快捷键，
                     KeyDown 事件收不到这些按键。SelectionFlyout 设为 null 是为了去掉
                     组件自带的粗体 / 斜体 / 下划线富文本浮层，右键菜单改用纯文本菜单。
                 -->
                 <RichEditBox
                     x:Name="ConfigEditor"
-                    Grid.Row="1"
+                    Grid.Row="2"
                     IsEnabled="False"
                     Paste="ConfigEditor_Paste"
                     PointerPressed="ConfigEditor_PointerPressed"
@@ -284,7 +354,7 @@
                 <!-- 底部只保留完整文件路径；未保存状态用左侧文件列表中的圆点表示。 -->
                 <TextBlock
                     x:Name="FilePathText"
-                    Grid.Row="2"
+                    Grid.Row="3"
                     FontSize="11"
                     Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                     TextTrimming="CharacterEllipsis" />

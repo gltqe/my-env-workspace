@@ -21,6 +21,9 @@ using Windows.Graphics;
 using Windows.System;
 using Windows.UI.Core;
 
+// 高亮区间记录颜色类型；这里显式起别名，避免 Windows.UI 与 Microsoft.UI 的 Colors 同名冲突。
+using Color = Windows.UI.Color;
+
 // Windows.System 中也有同名的 DispatcherQueueTimer，这里显式指定使用 UI 线程的版本。
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
@@ -70,7 +73,16 @@ public sealed partial class ConfigEditorWindow : Window
     private bool _isRestoringUndo;
     private bool _isSelectionActive;
     private bool _isHighlightPending = true;
+
+    // 语法规则匹配在后台线程进行；这个标记防止同一时间启动多次计算。
+    // 它与 _isApplyingHighlight 分开：后者只包住真正写字符格式的短暂时段，
+    // 用于忽略 RichEditBox 因格式变化自己触发的 TextChanged。
+    private bool _isHighlightComputing;
+
     private bool _isEditorSyncScheduled;
+
+    /// <summary>窗口是否已关闭；异步着色返回后据此避免访问已释放的控件。</summary>
+    private bool _isClosed;
 
     public ConfigEditorWindow(InstalledService service, IConfigService configService)
     {
@@ -264,6 +276,7 @@ public sealed partial class ConfigEditorWindow : Window
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
+        _isClosed = true;
         _highlightTimer.Stop();
         _highlightTimer.Tick -= OnHighlightTimerTick;
         _undoSnapshotTimer.Stop();
@@ -421,6 +434,7 @@ public sealed partial class ConfigEditorWindow : Window
         CurrentFileText.Text = "未找到配置文件";
         CurrentFileHintText.Text = "请检查安装目录中的主配置文件是否存在。";
         FilePathText.Text = string.Empty;
+        CloseSearchBar(focusEditor: false);
         SetFileActionsEnabled(false);
         UpdateDirtyState();
         ShowStatus("没有找到可编辑的配置文件，请确认安装是否完整。", InfoBarSeverity.Error);
@@ -457,6 +471,7 @@ public sealed partial class ConfigEditorWindow : Window
             _isEditorLoaded = false;
             _isHighlightPending = false;
             _isSelectionActive = false;
+            SearchResultText.Text = string.Empty;
 
             // 关闭 RichEditBox 自带的撤销栈：语法着色会写入大量格式修改，
             // 自带撤销容易表现为“按 Ctrl+Z 没反应”。Ctrl+Z 改由下方自定义快照实现。
@@ -490,9 +505,10 @@ public sealed partial class ConfigEditorWindow : Window
             UpdateDirtyState();
             ConfigEditor.Focus(FocusState.Programmatic);
 
-            // 首次打开时控件模板可能还没有完成布局，立即着色会静默失败。
-            // 等这一轮布局结束后再着色，既能看到高亮，也避免在 SetText 后同步扫描全文造成卡顿。
-            QueueHighlightAfterLayout();
+            // 先让文件内容完成首次绘制，再在低优先级回调里着色。
+            // 之前在这里同步 UpdateLayout + 全文着色，会阻塞打开速度；
+            // 语法颜色晚一帧出现，但打开文件不再等待全文正则匹配和格式写入。
+            QueueHighlightAfterLoad();
             return true;
         }
         catch (Exception ex)
@@ -774,29 +790,43 @@ public sealed partial class ConfigEditorWindow : Window
             return;
         }
 
-        ApplyHighlight();
+        _ = ApplyHighlightAsync();
     }
 
     /// <summary>
-    /// 等当前布局完成后再着色。RichEditBox 的文档在模板尚未布局时设置字符格式不会生效，
-    /// 之前一打开文件就看不到高亮，就是因为首次着色发生得太早。
+    /// 打开文件后不阻塞首帧：只登记待着色标记，交给下一轮低优先级回调。
+    /// 正则匹配和字符格式写入都在那之后进行，文件内容可以先显示出来。
+    /// </summary>
+    private void QueueHighlightAfterLoad()
+    {
+        _isHighlightPending = true;
+
+        // 只查找并应用滚动条样式（不强制布局），尽量在首帧前完成，避免滚动条样式闪烁；
+        // 模板尚未创建时查找会返回 null，低优先级回调里还会再试一次。
+        ApplyFullLengthScrollViewerStyle();
+        QueueHighlightAfterLayout();
+    }
+
+    /// <summary>
+    /// 等当前这一轮界面工作结束后再着色。
+    /// 这里不再调用 UpdateLayout 强制同步布局：那会阻塞打开文件；
+    /// 低优先级回调本身就在布局和首帧之后执行，足够让 RichEditBox 接受字符格式。
     /// </summary>
     private void QueueHighlightAfterLayout()
     {
         _isHighlightPending = true;
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
-            if (!_isEditorLoaded || _currentItem is null)
+            if (_isClosed || !_isEditorLoaded || _currentItem is null)
             {
                 return;
             }
 
             ApplyFullLengthScrollViewerStyle();
-            ConfigEditor.UpdateLayout();
 
             if (!_isSelectionActive && _isHighlightPending)
             {
-                ApplyHighlight();
+                _ = ApplyHighlightAsync();
             }
         });
     }
@@ -881,6 +911,12 @@ public sealed partial class ConfigEditorWindow : Window
                 DuplicateSelectedLines();
                 break;
 
+            // Ctrl+F 打开当前文件的搜索栏；再次按下时聚焦并全选已有搜索词。
+            case VirtualKey.F:
+                e.Handled = true;
+                OpenSearchBar();
+                break;
+
             case VirtualKey.C:
                 e.Handled = CopySelectionToClipboard(cut: false);
                 break;
@@ -896,6 +932,171 @@ public sealed partial class ConfigEditorWindow : Window
                 SynchronizeEditorText(closeGroup: true);
                 break;
         }
+    }
+
+    // ------------------------------------------------------------ 搜索
+
+    private void SearchButton_Click(object sender, RoutedEventArgs e) => OpenSearchBar();
+
+    /// <summary>展开搜索栏并聚焦搜索框；如果已经展开，则只全选搜索词。</summary>
+    private void OpenSearchBar()
+    {
+        if (!_isEditorLoaded)
+        {
+            return;
+        }
+
+        SearchBar.Visibility = Visibility.Visible;
+        SearchTextBox.Focus(FocusState.Programmatic);
+        SearchTextBox.SelectAll();
+    }
+
+    private void CloseSearch_Click(object sender, RoutedEventArgs e) => CloseSearchBar();
+
+    /// <summary>关闭搜索栏并清空结果计数；可选地把焦点还给编辑器。</summary>
+    private void CloseSearchBar(bool focusEditor = true)
+    {
+        SearchBar.Visibility = Visibility.Collapsed;
+        SearchResultText.Text = string.Empty;
+
+        if (focusEditor && _isEditorLoaded)
+        {
+            ConfigEditor.Focus(FocusState.Programmatic);
+        }
+    }
+
+    private void SearchPrevious_Click(object sender, RoutedEventArgs e) =>
+        SearchFromEditor(forward: false, useSelectionEnd: false);
+
+    private void SearchNext_Click(object sender, RoutedEventArgs e) =>
+        SearchFromEditor(forward: true, useSelectionEnd: true);
+
+    /// <summary>
+    /// 搜索框里的内容变化时，从当前选区起点向后查找，
+    /// 这样连续输入时结果会停留在同一处附近，而不是每次都跳到文件开头。
+    /// </summary>
+    private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_isEditorLoaded || SearchBar.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        SearchFromEditor(forward: true, useSelectionEnd: false);
+    }
+
+    /// <summary>Enter 下一个、Shift+Enter 上一个、Esc 关闭搜索并回到编辑器。</summary>
+    private void SearchTextBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (!_isEditorLoaded)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case VirtualKey.Enter:
+                e.Handled = true;
+                var shiftState = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
+                var isShiftDown = (shiftState & CoreVirtualKeyStates.Down) != 0;
+                SearchFromEditor(forward: !isShiftDown, useSelectionEnd: !isShiftDown);
+                break;
+
+            case VirtualKey.Escape:
+                e.Handled = true;
+                CloseSearchBar();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// 在当前文件中查找搜索词并选中命中位置。
+    /// forward 控制方向；useSelectionEnd 为 true 时从选区末尾继续（用于“下一个”），
+    /// 否则从选区开头查找（用于输入变化和“上一个”）。
+    /// </summary>
+    private void SearchFromEditor(bool forward, bool useSelectionEnd)
+    {
+        if (!_isEditorLoaded)
+        {
+            return;
+        }
+
+        var query = NormalizeNewLines(SearchTextBox.Text);
+        if (query.Length == 0)
+        {
+            SearchResultText.Text = string.Empty;
+            return;
+        }
+
+        var text = GetEditorText();
+        var matches = FindAllMatches(text, query);
+        if (matches.Count == 0)
+        {
+            SearchResultText.Text = "无结果";
+            return;
+        }
+
+        var selection = ConfigEditor.Document.Selection;
+        var anchor = forward
+            ? (useSelectionEnd ? selection.EndPosition : selection.StartPosition)
+            : selection.StartPosition;
+
+        int matchIndex;
+        if (forward)
+        {
+            matchIndex = matches.FindIndex(position => position >= anchor);
+            if (matchIndex < 0)
+            {
+                // 已经搜索到文件末尾，回到第一个结果。
+                matchIndex = 0;
+            }
+        }
+        else
+        {
+            matchIndex = matches.FindLastIndex(position => position < anchor);
+            if (matchIndex < 0)
+            {
+                // 已经搜索到文件开头，回到最后一个结果。
+                matchIndex = matches.Count - 1;
+            }
+        }
+
+        var start = matches[matchIndex];
+        selection.SetRange(start, start + query.Length);
+
+        try
+        {
+            // 把命中位置滚动到可视区域；搜索框保持焦点，方便继续输入或按 Enter。
+            selection.ScrollIntoView(PointOptions.None);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"滚动到搜索命中位置失败：{ex.Message}");
+        }
+
+        SearchResultText.Text = $"{matchIndex + 1}/{matches.Count}";
+    }
+
+    /// <summary>忽略大小写查找所有不重叠的命中位置。</summary>
+    private static List<int> FindAllMatches(string text, string query)
+    {
+        var matches = new List<int>();
+        var startIndex = 0;
+
+        while (startIndex <= text.Length - query.Length)
+        {
+            var found = text.IndexOf(query, startIndex, StringComparison.OrdinalIgnoreCase);
+            if (found < 0)
+            {
+                break;
+            }
+
+            matches.Add(found);
+            // 至少前进一个字符，避免空搜索词导致死循环；空搜索词已在调用方排除。
+            startIndex = found + Math.Max(1, query.Length);
+        }
+
+        return matches;
     }
 
     /// <summary>
@@ -1194,12 +1395,22 @@ public sealed partial class ConfigEditorWindow : Window
     /// <summary>
     /// 按策略重新为全文着色。规则按顺序匹配，先命中的区间优先，
     /// 因此注释和字符串内部的关键字不会被二次着色。
+    ///
+    /// 优化点：
+    /// 1. 正则匹配放到后台线程，UI 线程只负责最后的字符格式写入；
+    /// 2. 相邻且颜色相同的区间会合并，减少对 ITextRange 的调用次数；
+    /// 3. 整个写入过程复用同一个 ITextRange，并通过 BatchDisplayUpdates 只触发一次重绘。
+    ///
     /// 着色只改变字体颜色，不改变文本；开始前记录滚动位置，结束后恢复，
     /// 避免输入后重新着色把正在阅读的位置拉回光标处。
     /// </summary>
-    private void ApplyHighlight()
+    private async Task ApplyHighlightAsync()
     {
-        if (!_isEditorLoaded || _isApplyingHighlight || !_isHighlightPending)
+        if (!_isEditorLoaded ||
+            _isClosed ||
+            _isApplyingHighlight ||
+            _isHighlightComputing ||
+            !_isHighlightPending)
         {
             return;
         }
@@ -1207,8 +1418,7 @@ public sealed partial class ConfigEditorWindow : Window
         string text;
         try
         {
-            ConfigEditor.Document.GetText(TextGetOptions.None, out var rawText);
-            text = ExtractEditorText(rawText);
+            text = GetEditorText();
         }
         catch (Exception ex)
         {
@@ -1238,103 +1448,193 @@ public sealed partial class ConfigEditorWindow : Window
             return;
         }
 
-        _isApplyingHighlight = true;
-        var scrollViewer = GetEditorScrollViewer();
-        var verticalOffset = scrollViewer?.VerticalOffset ?? 0;
-        var horizontalOffset = scrollViewer?.HorizontalOffset ?? 0;
-        var document = ConfigEditor.Document;
-        var highlightSucceeded = false;
-
+        _isHighlightComputing = true;
         try
         {
-            // 暂停显示更新：整篇重新着色只触发一次重绘，明显减少打开大文件时的卡顿。
-            document.BatchDisplayUpdates();
-
-            var defaultColor = ConfigEditor.Foreground is SolidColorBrush foreground
-                ? foreground.Color
-                : Colors.Black;
+            // 主题在后台计算开始前读取一次，保证同一批颜色使用同一套明暗配色。
             var isDark = RootGrid.ActualTheme == ElementTheme.Dark;
 
-            // 先把全文恢复成默认颜色，避免规则变化后残留旧的着色。
-            document.GetRange(0, text.Length).CharacterFormat.ForegroundColor = defaultColor;
-
-            // 用布尔数组标记已着色字符，重叠判断从 O(匹配数²) 降到 O(字符数)，
-            // 粘贴大段配置时不会因为区间比较而卡住界面。
-            var highlighted = new bool[text.Length];
-            foreach (var rule in _highlighter.Rules)
-            {
-                foreach (Match match in rule.Pattern.Matches(text))
-                {
-                    if (match.Length == 0)
-                    {
-                        continue;
-                    }
-
-                    var start = match.Index;
-                    var end = start + match.Length;
-
-                    var overlaps = false;
-                    for (var index = start; index < end; index++)
-                    {
-                        if (highlighted[index])
-                        {
-                            overlaps = true;
-                            break;
-                        }
-                    }
-
-                    // 已经被更高优先级规则覆盖的文本不再着色。
-                    if (overlaps)
-                    {
-                        continue;
-                    }
-
-                    document.GetRange(start, end).CharacterFormat.ForegroundColor =
-                        ConfigSyntaxPalette.GetColor(rule.Token, isDark);
-
-                    for (var index = start; index < end; index++)
-                    {
-                        highlighted[index] = true;
-                    }
-                }
-            }
-
-            highlightSucceeded = true;
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn($"配置语法高亮失败：{ex.Message}");
-        }
-        finally
-        {
+            List<HighlightRun> runs;
             try
             {
-                document.ApplyDisplayUpdates();
-
-                // 只有真正应用成功才记录，失败时保留 null 让下一次防抖 / 布局回调重试。
-                if (highlightSucceeded)
-                {
-                    _lastHighlightedText = text;
-                }
+                runs = await Task.Run(() => BuildHighlightRuns(text, isDark));
             }
             catch (Exception ex)
             {
-                AppLog.Warn($"应用语法高亮显示更新失败：{ex.Message}");
+                // 正则匹配也可能因超时等原因失败；记录后放弃本次着色，
+                // 不能让后台任务的异常变成未观察异常。
+                AppLog.Warn($"计算配置语法高亮失败：{ex.Message}");
+                return;
             }
 
-            _isApplyingHighlight = false;
-
-            // 只有当前文本仍然是刚刚着色的文本，才清除待处理标记；
-            // 如果着色期间用户又改了内容，保留标记让下一轮继续处理。
-            if (_currentState is null ||
-                string.Equals(_currentState.Text, text, StringComparison.Ordinal))
+            // 等待期间窗口可能已关闭，或用户切换了文件；这两种情况都直接放弃结果。
+            if (_isClosed || !_isEditorLoaded || _currentItem is null)
             {
-                _isHighlightPending = false;
+                return;
             }
 
-            RestoreEditorScroll(scrollViewer, horizontalOffset, verticalOffset);
+            // 计算期间用户可能继续输入。旧区间对应的字符位置已经不可靠，
+            // 必须用最新文本确认后才能写入颜色，否则会把颜色涂到错误的位置。
+            string currentText;
+            try
+            {
+                currentText = GetEditorText();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"读取编辑器文本失败：{ex.Message}");
+                return;
+            }
+
+            if (!string.Equals(currentText, text, StringComparison.Ordinal))
+            {
+                // 文本已变化：保留待处理标记，稍后按最新内容重新计算。
+                _isHighlightPending = true;
+                QueueHighlightAfterLayout();
+                return;
+            }
+
+            // 计算期间用户可能开始拖选 / 复制；这时不写入格式，
+            // 等选择结束后 SelectionChanged 会重新启动防抖定时器。
+            if (_isSelectionActive)
+            {
+                return;
+            }
+
+            var scrollViewer = GetEditorScrollViewer();
+            var verticalOffset = scrollViewer?.VerticalOffset ?? 0;
+            var horizontalOffset = scrollViewer?.HorizontalOffset ?? 0;
+            var document = ConfigEditor.Document;
+            var highlightSucceeded = false;
+
+            // 从这里开始到结束都是同步的 UI 线程操作，中间没有 await，
+            // 用户不可能在“确认文本”和“写入格式”之间插入修改。
+            _isApplyingHighlight = true;
+            try
+            {
+                // 暂停显示更新：整篇重新着色只触发一次重绘，明显减少重绘次数。
+                document.BatchDisplayUpdates();
+
+                var defaultColor = ConfigEditor.Foreground is SolidColorBrush foreground
+                    ? foreground.Color
+                    : Colors.Black;
+
+                // 复用同一个范围对象：先把全文恢复成默认颜色，避免规则变化后残留旧的着色，
+                // 然后逐个区间重新定位并写入颜色。
+                var range = document.GetRange(0, 0);
+                range.SetRange(0, text.Length);
+                range.CharacterFormat.ForegroundColor = defaultColor;
+
+                foreach (var run in runs)
+                {
+                    range.SetRange(run.Start, run.End);
+                    range.CharacterFormat.ForegroundColor = run.Color;
+                }
+
+                highlightSucceeded = true;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"配置语法高亮失败：{ex.Message}");
+            }
+            finally
+            {
+                try
+                {
+                    document.ApplyDisplayUpdates();
+
+                    // 只有真正应用成功才记录，失败时保留 null 让下一次防抖 / 布局回调重试。
+                    if (highlightSucceeded)
+                    {
+                        _lastHighlightedText = text;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn($"应用语法高亮显示更新失败：{ex.Message}");
+                }
+
+                _isApplyingHighlight = false;
+
+                // 只有当前文本仍然是刚刚着色的文本，才清除待处理标记；
+                // 如果着色期间用户又改了内容，保留标记让下一轮继续处理。
+                if (_currentState is null ||
+                    string.Equals(_currentState.Text, text, StringComparison.Ordinal))
+                {
+                    _isHighlightPending = false;
+                }
+
+                RestoreEditorScroll(scrollViewer, horizontalOffset, verticalOffset);
+            }
+        }
+        finally
+        {
+            _isHighlightComputing = false;
         }
     }
+
+    /// <summary>在后台线程计算需要着色的区间；纯 CPU 工作，不访问任何 UI 控件。</summary>
+    private List<HighlightRun> BuildHighlightRuns(string text, bool isDark)
+    {
+        // 用布尔数组标记已着色字符，重叠判断从 O(匹配数²) 降到 O(字符数)，
+        // 粘贴大段配置时不会因为区间比较而卡住界面。
+        var highlighted = new bool[text.Length];
+        var runs = new List<HighlightRun>();
+
+        foreach (var rule in _highlighter.Rules)
+        {
+            foreach (Match match in rule.Pattern.Matches(text))
+            {
+                if (match.Length == 0)
+                {
+                    continue;
+                }
+
+                var start = match.Index;
+                var end = start + match.Length;
+
+                var overlaps = false;
+                for (var index = start; index < end; index++)
+                {
+                    if (highlighted[index])
+                    {
+                        overlaps = true;
+                        break;
+                    }
+                }
+
+                // 已经被更高优先级规则覆盖的文本不再着色。
+                if (overlaps)
+                {
+                    continue;
+                }
+
+                var color = ConfigSyntaxPalette.GetColor(rule.Token, isDark);
+
+                // 相邻且颜色相同的区间合并成一个范围，减少后面的格式写入次数。
+                if (runs.Count > 0 &&
+                    runs[^1].End == start &&
+                    runs[^1].Color == color)
+                {
+                    runs[^1] = runs[^1] with { End = end };
+                }
+                else
+                {
+                    runs.Add(new HighlightRun(start, end, color));
+                }
+
+                for (var index = start; index < end; index++)
+                {
+                    highlighted[index] = true;
+                }
+            }
+        }
+
+        return runs;
+    }
+
+    /// <summary>后台线程算出的一个着色区间；Start 包含、End 不包含。</summary>
+    private readonly record struct HighlightRun(int Start, int End, Color Color);
 
     private void RestoreEditorScroll(
         ScrollViewer? scrollViewer,
@@ -1460,7 +1760,7 @@ public sealed partial class ConfigEditorWindow : Window
         UpdateDirtyState();
 
         _isHighlightPending = true;
-        ApplyHighlight();
+        _ = ApplyHighlightAsync();
 
         // 格式化是原地调整，不应把用户正在阅读的位置拉回顶部。
         RestoreEditorScroll(scrollViewer, horizontalOffset, verticalOffset);
@@ -1600,6 +1900,7 @@ public sealed partial class ConfigEditorWindow : Window
 
     private void SetFileActionsEnabled(bool enabled)
     {
+        SearchButton.IsEnabled = enabled;
         FormatButton.IsEnabled = enabled;
         SaveButton.IsEnabled = enabled;
         SaveReloadButton.IsEnabled = enabled;

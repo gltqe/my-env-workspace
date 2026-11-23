@@ -32,8 +32,20 @@ public static class AppConstants
     public const string InstalledLanguagesFileName = "installed-languages.json";
     public const string RuntimeStateFileName = "runtime-state.json";
     public const string MySqlSetupDraftsFileName = "mysql-setup-drafts.json";
+
+    // 菜单组件清单版本：旧版本保存的设置里没有这个字段（按 0 处理）。
+    // 升到 2 时把当时新支持的 Redis 加入已启用服务列表；只迁移一次，
+    // 迁移后用户手动关闭 Redis 菜单不会被下次启动重新打开。
+    public const int MenuCatalogVersion = 2;
     public const string CacheFolderName = "cache";
     public const string LogsFolderName = "logs";
+
+    // 安装包缓存保留策略对应的天数。枚举本身只表达“保留多久”，
+    // 具体天数集中在这里，清理服务和设置页的文案都使用同一组数值。
+    public const int ArchiveRetentionThreeDays = 3;
+    public const int ArchiveRetentionSevenDays = 7;
+    public const int ArchiveRetentionThirtyDays = 30;
+    public const int ArchiveRetentionOneHundredFiftyDays = 150;
     public const string ServicesFolderName = "services";
     public const string LanguagesFolderName = "languages";
 
@@ -108,6 +120,17 @@ public static class AppConstants
     public const int MySqlPasswordMinLength = 8;
     public const int MySqlPasswordMaxLength = 128;
 
+    // 常用配置表单的默认值与校验范围。配置里没有写某一项时，界面显示这些默认值；
+    // 用户不修改就不会写回配置，因此不会改变 MySQL 自身的隐式默认行为。
+    public const int MySqlDefaultMaxConnections = 151;
+    public const int MySqlMaxConnectionsLimit = 100000;
+    public const string MySqlDefaultMaxAllowedPacket = "64M";
+    public const string MySqlDefaultCharacterSet = "utf8mb4";
+    public const double MySqlDefaultLongQueryTimeSeconds = 10;
+    public const int MySqlMaxAllowedPacketMinBytes = 1024;
+    public const long MySqlMaxAllowedPacketMaxBytes = 1024L * 1024 * 1024;
+    public const double MySqlLongQueryTimeMaxSeconds = 604800;
+
     // 用户没有填写密码时自动生成的随机密码长度与字符集。
     // 刻意去掉单引号、双引号、反斜杠等需要额外转义的字符，降低 SQL 转义出错的风险。
     public const int MySqlGeneratedPasswordLength = 16;
@@ -127,6 +150,51 @@ public static class AppConstants
     // 正常情况下 mysqld 会在几秒内开始输出 InnoDB 初始化日志；
     // 真正的大库崩溃恢复会持续写日志，因此不会误伤耗时较长的启动。
     public const int MySqlStartupNoProgressTimeoutMilliseconds = 20_000;
+
+    // ---------------- Redis ----------------
+    // Redis 官方不提供 Windows 版本，使用 redis-windows 社区构建。
+    // 压缩包解压后 redis-server.exe、redis-cli.exe、redis.conf 都在根目录。
+    public const string RedisExecutableFileName = "redis-server.exe";
+    public const string RedisClientFileName = "redis-cli.exe";
+    public const string RedisConfigFileName = "redis.conf";
+    public const string RedisLogsFolderName = "logs";
+    public const string RedisLogFileName = "redis.log";
+    public const string RedisDataFolderName = "data";
+
+    // 这些默认值会写进自动生成的配置，同时用于解析旧配置时判断相对路径。
+    public const string RedisDefaultBindAddress = "127.0.0.1";
+    public const string RedisDefaultLogRelativePath = "./logs/redis.log";
+    public const string RedisDefaultDataRelativePath = "./data";
+
+    // Redis 密码可以为空（表示不设置 requirepass）；上限避免生成超长配置行。
+    public const int RedisPasswordMaxLength = 128;
+
+    // redis-cli 从环境变量读取密码，避免密码出现在命令行和任务管理器中。
+    public const string RedisClientAuthEnvironmentVariable = "REDISCLI_AUTH";
+
+    // Redis 常用配置的默认值与校验范围。与 MySQL 一样，配置里缺失时只用于界面显示，
+    // 未修改就不会写回 redis.conf。
+    public const string RedisDefaultMaxMemory = "0";
+    public const int RedisDefaultDatabases = 16;
+    public const int RedisDefaultMaxClients = 10000;
+    public const int RedisMaxDatabasesLimit = 1_000_000;
+    public const int RedisMaxClientsLimit = 1_000_000;
+    public const int RedisTimeoutMaxSeconds = 2_147_483_647;
+
+    // RDB 快照规则（save 秒数 修改键数）的校验范围。
+    // 两个值都必须是正整数；规则数量设上限，避免误操作生成超长配置。
+    public const int RedisRdbSaveSecondsMax = 2_147_483_647;
+    public const int RedisRdbSaveChangesMax = 2_147_483_647;
+    public const int RedisRdbSaveRuleMaxCount = 64;
+
+    // Redis 启动很快，但首次加载较大的 RDB / AOF 可能稍慢。
+    public const int RedisStartTimeoutMilliseconds = 30_000;
+    public const int RedisStopTimeoutMilliseconds = 15_000;
+    public const int RedisClientTimeoutMilliseconds = 15_000;
+    public const int RedisStartupPollIntervalMilliseconds = 200;
+
+    // redis-server 准备接收连接时写入日志的关键字。
+    public const string RedisReadyLogMarker = "Ready to accept connections";
 
     // 可执行文件名统一使用这个扩展名；用户忘记输入时会自动补全。
     public const string ExecutableFileExtension = ".exe";
@@ -155,6 +223,20 @@ public static class AppConstants
     public const int ConfigEditorWindowHeight = 720;
     public const int ConfigEditorMinimumWidth = 900;
     public const int ConfigEditorMinimumHeight = 560;
+
+    // MySQL / Redis 常用配置窗口：比配置编辑器小，只容纳一张表单。
+    // 两个窗口共用同一组尺寸，保证打开位置和操作习惯一致。
+    public const int CommonConfigWindowWidth = 780;
+    public const int CommonConfigWindowHeight = 720;
+    public const int CommonConfigMinimumWidth = 600;
+    public const int CommonConfigMinimumHeight = 520;
+
+    // Redis 常用配置比 MySQL 多一组逐条编辑的 RDB 快照规则，使用更宽的窗口；
+    // 高度受限时内容区仍可滚动。
+    public const int RedisCommonConfigWindowWidth = 920;
+    public const int RedisCommonConfigWindowHeight = 820;
+    public const int RedisCommonConfigMinimumWidth = 720;
+    public const int RedisCommonConfigMinimumHeight = 600;
 
     // 版本检测：运行 nginx -v / java -version 并解析输出，超时后按检测失败处理
     public const int VersionDetectionTimeoutMilliseconds = 8000;

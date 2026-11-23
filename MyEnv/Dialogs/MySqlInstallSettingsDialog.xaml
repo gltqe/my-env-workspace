@@ -31,6 +31,16 @@
                 Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                 TextWrapping="Wrap"
                 Visibility="Collapsed" />
+            <!--
+                校验错误放在顶部：窗口高度不足时 ContentDialog 会裁掉内容底部，
+                原先放在最底部的错误提示只能露出一半。放在顶部可以保证始终完整可见。
+            -->
+            <TextBlock
+                x:Name="ErrorText"
+                FontSize="12"
+                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
         </StackPanel>
 
         <StackPanel Spacing="6">
@@ -93,12 +103,5 @@
                 Text="不修改时默认仅本机；选择“任意主机”后会额外创建 root@'%' 账号，请只在确实需要远程连接时使用。"
                 TextWrapping="Wrap" />
         </StackPanel>
-
-        <TextBlock
-            x:Name="ErrorText"
-            FontSize="12"
-            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-            TextWrapping="Wrap"
-            Visibility="Collapsed" />
     </StackPanel>
 </ContentDialog>

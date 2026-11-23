@@ -68,6 +68,12 @@
                         <TextBlock Text="目录" />
                     </StackPanel>
                 </ListViewItem>
+                <ListViewItem Tag="cache">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon FontSize="14" Glyph="&#xE74E;" />
+                        <TextBlock Text="缓存" />
+                    </StackPanel>
+                </ListViewItem>
                 <ListViewItem Tag="appearance">
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <FontIcon FontSize="14" Glyph="&#xE790;" />
@@ -138,16 +144,14 @@
                         </StackPanel>
 
                         <StackPanel Spacing="6">
-                            <TextBlock Style="{StaticResource MetaLabelStyle}" Text="退出应用时" />
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="退出应用时" />
+                                <controls:HintIcon Text="默认关闭：退出后服务继续保持运行。开启后，从托盘退出或关闭窗口退出时会先停止所有服务，再关闭应用。" />
+                            </StackPanel>
                             <CheckBox
                                 x:Name="StopServicesOnExitCheckBox"
                                 Click="StopServicesOnExitCheckBox_Click"
                                 Content="停止所有正在运行的服务" />
-                            <TextBlock
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="默认关闭：退出后服务继续保持运行。开启后，从托盘退出或关闭窗口退出时会先停止所有服务，再关闭应用。"
-                                TextWrapping="Wrap" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -168,7 +172,7 @@
                         <StackPanel Spacing="8">
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <TextBlock Style="{StaticResource MetaLabelStyle}" Text="数据根目录" />
-                                <controls:HintIcon Text="配置、缓存、日志、服务与语言环境都会统一存放在数据根目录中。迁移时可以选择同时移动 MyEnv.exe，让程序和数据始终位于同一个目录；迁移前请先停止正在运行的服务。" />
+                                <controls:HintIcon Text="配置、缓存、日志、服务与语言环境都会统一存放在数据根目录中。默认位置是 exe 所在目录下的 MyEnvHome。迁移到其他目录时，会在所选目录下新建 MyEnvHome，所有下载、安装、配置和日志内容都存放在这个目录里，方便整体备份或迁移。MyEnvHome 内的固定子目录：config（配置）、cache（缓存）、logs（日志）、services（服务）、languages（语言环境）。迁移时可以选择同时移动 MyEnv.exe，让程序和数据始终位于同一个目录；迁移前请先停止正在运行的服务。" />
                             </StackPanel>
 
                             <Grid ColumnSpacing="8">
@@ -210,16 +214,6 @@
                                     Visibility="Collapsed" />
                             </Grid>
 
-                            <TextBlock
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="默认位置：exe 所在目录下的 MyEnvHome。&#x0a;迁移到其他目录时，会在所选目录下新建 MyEnvHome，所有下载、安装、配置和日志内容都存放在这个目录里，方便整体备份或迁移。"
-                                TextWrapping="Wrap" />
-                            <TextBlock
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="MyEnvHome 内的固定子目录：config（配置）、cache（缓存）、logs（日志）、services（服务）、languages（语言环境）。"
-                                TextWrapping="Wrap" />
                         </StackPanel>
 
                         <!--
@@ -229,7 +223,8 @@
                         <StackPanel Spacing="8">
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <TextBlock Style="{StaticResource MetaLabelStyle}" Text="程序位置" />
-                                <controls:HintIcon Text="MyEnv.exe 当前所在的位置。程序与 MyEnvHome 位于同一个目录时，备份或搬走整个文件夹即可。" />
+                                <!-- 内容随是否单文件发布、是否已与数据同目录而动态变化 -->
+                                <controls:HintIcon x:Name="ExecutableLocationHintIcon" />
                             </StackPanel>
 
                             <Grid ColumnSpacing="8">
@@ -255,11 +250,6 @@
                                     Style="{StaticResource CardButtonStyle}" />
                             </Grid>
 
-                            <TextBlock
-                                x:Name="ExecutableLocationHint"
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                TextWrapping="Wrap" />
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" Spacing="0">
@@ -268,6 +258,36 @@
                             <HyperlinkButton Click="OpenLogDirectory_Click" Content="日志目录" />
                             <HyperlinkButton Click="OpenServicesDirectory_Click" Content="服务目录" />
                             <HyperlinkButton Click="OpenLanguagesDirectory_Click" Content="语言目录" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 缓存 -->
+                <Border
+                    x:Name="CacheSection"
+                    Tag="cache"
+                    Style="{StaticResource CardStyle}"
+                    Tapped="Section_Tapped">
+                    <StackPanel Spacing="16">
+                        <TextBlock
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Text="缓存" />
+
+                        <StackPanel Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="安装包保留时间" />
+                                <controls:HintIcon Text="每次启动应用时在后台检查一次，不需要让应用保持运行，也不会使用定时任务。超过保留时间的下载安装包、未完成下载的断点文件会被删除；已安装的服务和配置不受影响。" />
+                            </StackPanel>
+                            <ComboBox
+                                x:Name="ArchiveRetentionComboBox"
+                                MinWidth="240"
+                                HorizontalAlignment="Left"
+                                SelectionChanged="ArchiveRetentionComboBox_SelectionChanged" />
+                            <HyperlinkButton
+                                Padding="0,4,0,0"
+                                Click="OpenCacheDirectory_Click"
+                                Content="打开缓存目录" />
                         </StackPanel>
                     </StackPanel>
                 </Border>

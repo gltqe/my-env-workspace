@@ -46,7 +46,15 @@ public sealed partial class SettingsPage : Page
             ?? throw new InvalidOperationException("应用尚未完成初始化。");
 
         // 顺序必须与第二侧栏的列表项顺序一致。
-        _sections = [GeneralSection, DirectoriesSection, AppearanceSection, HotkeySection, MenuSection];
+        _sections =
+        [
+            GeneralSection,
+            DirectoriesSection,
+            CacheSection,
+            AppearanceSection,
+            HotkeySection,
+            MenuSection
+        ];
 
         ServiceMenuItemsControl.ItemsSource = ServiceMenuItems;
         LanguageMenuItemsControl.ItemsSource = LanguageMenuItems;
@@ -102,6 +110,29 @@ public sealed partial class SettingsPage : Page
             new SettingOption<BackdropKind>(BackdropKind.Mica, "云母"),
             new SettingOption<BackdropKind>(BackdropKind.Acrylic, "亚克力")
         };
+
+        // 选项顺序和文案与需求保持一致；具体天数由枚举映射，不在这里参与计算。
+        ArchiveRetentionComboBox.ItemsSource = new[]
+        {
+            new SettingOption<ArchiveRetentionPolicy>(
+                ArchiveRetentionPolicy.DeleteImmediately,
+                "立刻删除"),
+            new SettingOption<ArchiveRetentionPolicy>(
+                ArchiveRetentionPolicy.Keep3Days,
+                $"{AppConstants.ArchiveRetentionThreeDays} 天"),
+            new SettingOption<ArchiveRetentionPolicy>(
+                ArchiveRetentionPolicy.Keep7Days,
+                $"{AppConstants.ArchiveRetentionSevenDays} 天"),
+            new SettingOption<ArchiveRetentionPolicy>(
+                ArchiveRetentionPolicy.Keep30Days,
+                $"{AppConstants.ArchiveRetentionThirtyDays} 天"),
+            new SettingOption<ArchiveRetentionPolicy>(
+                ArchiveRetentionPolicy.Keep150Days,
+                $"{AppConstants.ArchiveRetentionOneHundredFiftyDays} 天"),
+            new SettingOption<ArchiveRetentionPolicy>(
+                ArchiveRetentionPolicy.Never,
+                "不删除")
+        };
     }
 
     /// <summary>把当前设置加载到界面。加载期间屏蔽控件事件，避免误写配置。</summary>
@@ -117,6 +148,8 @@ public sealed partial class SettingsPage : Page
             StopServicesOnExitCheckBox.IsChecked = settings.StopServicesOnExit;
             ThemeComboBox.SelectedItem = FindOption(ThemeComboBox, settings.Theme);
             BackdropComboBox.SelectedItem = FindOption(BackdropComboBox, settings.Backdrop);
+            ArchiveRetentionComboBox.SelectedItem =
+                FindOption(ArchiveRetentionComboBox, settings.ArchiveRetention);
 
             HotkeyRecorderControl.SetSetting(settings.ToggleWindowHotkey);
 
@@ -170,7 +203,7 @@ public sealed partial class SettingsPage : Page
             hint = $"无法计算程序位置：{ex.Message}";
         }
 
-        ExecutableLocationHint.Text = hint;
+        ExecutableLocationHintIcon.Text = hint;
         RelocateExecutableButton.IsEnabled = canRelocate && !_isChangingDataRoot;
     }
 
@@ -603,6 +636,32 @@ public sealed partial class SettingsPage : Page
         }
 
         settings.Backdrop = option.Value;
+        SaveSettingsOrReport();
+    }
+
+    // ---------------------------------------------------------------- 缓存
+
+    /// <summary>
+    /// 安装包保留时间属于选项类设置，修改后立即保存。
+    /// 清理动作只在下次启动时执行，因此这里不需要立即扫描缓存。
+    /// </summary>
+    private void ArchiveRetentionComboBox_SelectionChanged(
+        object sender,
+        SelectionChangedEventArgs e)
+    {
+        if (_isLoading ||
+            ArchiveRetentionComboBox.SelectedItem is not SettingOption<ArchiveRetentionPolicy> option)
+        {
+            return;
+        }
+
+        var settings = _host.Repository.Settings;
+        if (settings.ArchiveRetention == option.Value)
+        {
+            return;
+        }
+
+        settings.ArchiveRetention = option.Value;
         SaveSettingsOrReport();
     }
 

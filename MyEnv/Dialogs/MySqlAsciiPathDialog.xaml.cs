@@ -52,6 +52,10 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
         CustomDirectoryRadioButton.IsChecked = true;
         InitializeExecutableChoice();
         UpdateChoicePanels();
+
+        // 默认选中“更换安装目录”，但此时还没有选择父目录：
+        // 主按钮先保持禁用，避免用户没选目录就点“继续安装”。
+        RefreshValidationState();
     }
 
     /// <summary>用户选择的处理方式。</summary>
@@ -76,6 +80,63 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
         }
 
         UpdateChoicePanels();
+        HideError();
+
+        // 切换选项后同步“继续安装”是否可用：
+        // 未选择目录、路径非纯英文或目标已存在时按钮保持灰色。
+        RefreshValidationState();
+    }
+
+    /// <summary>
+    /// 根据当前选择刷新主按钮的可用状态。
+    /// “更换安装目录”和“迁移 MyEnvHome”都需要先选出有效位置；
+    /// “仍然使用当前目录”不需要额外输入，始终可以继续。
+    /// </summary>
+    private void RefreshValidationState()
+    {
+        if (CustomDirectoryRadioButton.IsChecked == true)
+        {
+            var isValid = TryBuildCustomInstallPath(out _, out var error);
+            IsPrimaryButtonEnabled = isValid;
+
+            // 还没选择目录时，面板里的说明已经足够，不额外报错；
+            // 一旦选过目录且不合格，就把具体原因（例如包含中文）显示出来。
+            if (_selectedInstallParent is not null)
+            {
+                if (isValid)
+                {
+                    HideError();
+                }
+                else
+                {
+                    ShowError(error);
+                }
+            }
+
+            return;
+        }
+
+        if (MigrateDataRootRadioButton.IsChecked == true)
+        {
+            var isValid = TryValidateSelectedDataRoot(out _, out var error);
+            IsPrimaryButtonEnabled = isValid;
+
+            if (_selectedDataRoot is not null)
+            {
+                if (isValid)
+                {
+                    HideError();
+                }
+                else
+                {
+                    ShowError(error);
+                }
+            }
+
+            return;
+        }
+
+        IsPrimaryButtonEnabled = true;
         HideError();
     }
 
@@ -105,12 +166,14 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
         {
             CustomInstallPathText.Text = $"安装目录：{target}";
             HideError();
+            RefreshValidationState();
             return;
         }
 
         // 选择阶段就给出反馈，避免用户点“继续安装”后才发现路径仍然不可用。
         CustomInstallPathText.Text = $"安装目录：{folder}{Path.DirectorySeparatorChar}{_version}";
         ShowError(error);
+        RefreshValidationState();
     }
 
     private async void ChooseDataRootButton_Click(object sender, RoutedEventArgs e)
@@ -128,12 +191,14 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
             NewDataRootText.Text = $"新的 MyEnvHome：{target}";
             UpdateExecutableChoice(target);
             HideError();
+            RefreshValidationState();
             return;
         }
 
         NewDataRootText.Text = $"新的 MyEnvHome：{TryDescribeResolvedDataRoot(folder)}";
         ResetExecutableChoice();
         ShowError(error);
+        RefreshValidationState();
     }
 
     /// <summary>选择有效的数据根目录后，再按目标位置初始化“同步迁移 exe”选项。</summary>
@@ -298,7 +363,7 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
 
         if (!MySqlService.IsAsciiPath(target))
         {
-            error = "安装目录仍然包含中文或其他非 ASCII 字符，请重新选择纯英文路径。";
+            error = $"安装目录仍然包含中文或其他非 ASCII 字符：{target}。请重新选择纯英文路径。";
             return false;
         }
 
@@ -344,7 +409,7 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
 
         if (!MySqlService.IsAsciiPath(target))
         {
-            error = "MyEnvHome 的完整路径仍然包含中文或其他非 ASCII 字符，请重新选择纯英文路径。";
+            error = $"MyEnvHome 的完整路径仍然包含中文或其他非 ASCII 字符：{target}。请重新选择纯英文路径。";
             return false;
         }
 
@@ -399,6 +464,10 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
     {
         ErrorText.Text = message;
         ErrorText.Visibility = Visibility.Visible;
+
+        // 对话框内容较长时，用户可能正停留在下方选择目录；
+        // 主动把顶部错误提示滚入视野，保证完整显示。
+        ErrorText.StartBringIntoView();
     }
 
     private void HideError()

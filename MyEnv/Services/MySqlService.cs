@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -48,6 +49,15 @@ public sealed class MySqlService : IConfigService
     private static readonly Regex ServerVersionRegex = new(
         @"VERSION\(\)\s*(?<version>\d+\.\d+\.\d+)",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    // 常用配置表单读写的 [mysqld] 选项名。集中定义，避免写入和解析两处拼错。
+    private const string MaxConnectionsOption = "max_connections";
+    private const string MaxAllowedPacketOption = "max_allowed_packet";
+    private const string CharacterSetOption = "character-set-server";
+    private const string CollationOption = "collation-server";
+    private const string DefaultTimeZoneOption = "default-time-zone";
+    private const string SlowQueryLogOption = "slow_query_log";
+    private const string LongQueryTimeOption = "long_query_time";
 
     private readonly AppRepository _repository;
     private readonly PortService _portService;
@@ -462,6 +472,706 @@ public sealed class MySqlService : IConfigService
             }
 
             return OperationResult.Fail($"修改端口失败：{ex.Message}");
+        }
+    }
+
+    // ------------------------------------------------------------ 常用配置表单
+
+    /// <summary>
+    /// 读取常用配置表单的初始值。
+    /// my.ini 中缺失的项返回 MySQL 的常见默认值，用户不修改就不会写回配置；
+    /// root 密码来自本机加密凭据，读取失败（例如本地导入的实例）时显示为空。
+    /// </summary>
+    public async Task<(MySqlCommonSettings Settings, string? Error)> LoadCommonSettingsAsync(
+        InstalledService service)
+    {
+        var settings = new MySqlCommonSettings
+        {
+            Port = service.Port,
+            RootPassword = ReadStoredCredential(service) ?? string.Empty
+        };
+
+        var configPath = GetConfigPath(service);
+        if (!File.Exists(configPath))
+        {
+            return (settings, "未找到 my.ini，请先重新安装或恢复配置文件。");
+        }
+
+        try
+        {
+            var content = await ReadConfigContentAsync(configPath);
+            ApplyParsedSettings(settings, content, service);
+            return (settings, null);
+        }
+        catch (Exception ex)
+        {
+            return (settings, $"读取 MySQL 配置失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 保存常用配置表单。流程与“保存并重启”一致，但会把所有失败都收回来：
+    /// 1. 先校验输入，避免把明显错误的值写进 my.ini；
+    /// 2. 服务运行时先停止，写入配置并通过 --validate-config 校验；
+    /// 3. 原来在运行，或本次需要改密码时，自动启动服务验证新配置；
+    /// 4. 启动或改密码失败时还原旧配置并尽量恢复到原来的运行状态。
+    /// 密码留空表示不修改；修改密码使用本机凭据里的旧密码。
+    /// </summary>
+    public async Task<OperationResult> SaveCommonSettingsAsync(
+        InstalledService service,
+        MySqlCommonSettings settings)
+    {
+        if (ValidateCommonSettings(settings) is string validationError)
+        {
+            return OperationResult.Fail(validationError);
+        }
+
+        var configPath = GetConfigPath(service);
+        if (!File.Exists(configPath))
+        {
+            return OperationResult.Fail("未找到 my.ini，请先重新安装或恢复配置文件。");
+        }
+
+        // MySQL 的密码不能通过配置清空，所以空输入框统一表示“不修改”。
+        // 只有真正输入了不同的新密码，才需要检查账号范围和后续的改密流程。
+        var storedPassword = ReadStoredCredential(service) ?? string.Empty;
+        var passwordChanged = !string.IsNullOrEmpty(settings.RootPassword) &&
+                              !string.Equals(settings.RootPassword, storedPassword, StringComparison.Ordinal);
+
+        if (passwordChanged &&
+            service.MySqlRootAccessScope == MySqlRootAccessScope.Unknown)
+        {
+            return OperationResult.Fail(
+                "这个实例的 root 账号范围未知（通常是本地导入的实例），无法安全地只修改密码。" +
+                "请先使用“修改密码”功能，选择允许的连接范围并设置密码。");
+        }
+
+        string originalContent;
+        try
+        {
+            originalContent = await ReadConfigContentAsync(configPath);
+        }
+        catch (Exception ex)
+        {
+            return OperationResult.Fail($"读取 MySQL 配置失败：{ex.Message}");
+        }
+
+        var original = new MySqlCommonSettings
+        {
+            Port = service.Port,
+            RootPassword = storedPassword
+        };
+        ApplyParsedSettings(original, originalContent, service);
+
+        var portChanged = settings.Port != original.Port;
+
+        if (portChanged)
+        {
+            if (!_portService.IsPortAvailable(settings.Port))
+            {
+                var owners = await _portService.GetPortOwnersAsync(settings.Port);
+                return OperationResult.Fail(
+                    $"端口 {settings.Port} 已被占用，请更换端口。" +
+                    Environment.NewLine + PortService.DescribeOwners(owners));
+            }
+        }
+
+        var changes = BuildCommonSettingsChanges(settings, original);
+        if (changes.Count == 0 && !portChanged)
+        {
+            if (!passwordChanged)
+            {
+                return OperationResult.Ok("配置未发生变化。");
+            }
+
+            var passwordOnlyResult = await ChangeRootPasswordAsync(
+                service,
+                null,
+                settings.RootPassword,
+                service.MySqlRootAccessScope);
+            return passwordOnlyResult.Success
+                ? OperationResult.Ok(
+                    passwordOnlyResult.Message + Environment.NewLine + "其他配置未发生变化。")
+                : passwordOnlyResult;
+        }
+
+        var wasRunning = await IsRunningAsync(service);
+        var startedForPassword = false;
+
+        if (wasRunning)
+        {
+            var stopResult = await StopAsync(service);
+            if (!stopResult.Success)
+            {
+                return OperationResult.Fail(
+                    "修改常用配置需要先停止服务，但停止失败。" +
+                    Environment.NewLine + stopResult.Message);
+            }
+        }
+
+        var updatedContent = ApplyServerOptionsInConfig(originalContent, changes);
+        if (portChanged)
+        {
+            // 端口同时要更新 [client] 段，沿用现有“修改端口”的处理方式。
+            updatedContent = ReplacePortInConfig(updatedContent, settings.Port);
+        }
+
+        try
+        {
+            await WriteConfigAsync(configPath, updatedContent);
+
+            var validation = await ValidateConfigIfSupportedAsync(service);
+            if (!validation.Success)
+            {
+                await RestoreConfigAndStateAsync(service, configPath, originalContent, original.Port, wasRunning);
+                return OperationResult.Fail(
+                    "新配置没有通过 MySQL 校验，已还原原配置。" +
+                    Environment.NewLine + validation.Message);
+            }
+
+            if (portChanged)
+            {
+                service.Port = settings.Port;
+                _repository.UpdateInstalledService(service);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"保存 MySQL 常用配置失败：{configPath}", ex);
+            await RestoreConfigAndStateAsync(service, configPath, originalContent, original.Port, wasRunning);
+            return OperationResult.Fail($"保存 MySQL 常用配置失败：{ex.Message}");
+        }
+
+        // 密码修改和启动验证都需要一个正在运行的实例。
+        if (wasRunning || passwordChanged)
+        {
+            startedForPassword = !wasRunning;
+            var startResult = await StartAsync(service);
+            if (!startResult.Success)
+            {
+                await RestoreConfigAndStateAsync(service, configPath, originalContent, original.Port, wasRunning);
+                return OperationResult.Fail(
+                    "新配置已写入，但服务无法启动，已还原原配置。" +
+                    Environment.NewLine + startResult.Message);
+            }
+        }
+
+        if (passwordChanged)
+        {
+            var passwordResult = await ChangeRootPasswordAsync(
+                service,
+                null,
+                settings.RootPassword,
+                service.MySqlRootAccessScope);
+            if (!passwordResult.Success)
+            {
+                await RestoreConfigAndStateAsync(service, configPath, originalContent, original.Port, wasRunning);
+                return OperationResult.Fail(
+                    "root 密码修改失败，常用配置已一并还原。" +
+                    Environment.NewLine + passwordResult.Message);
+            }
+        }
+
+        if (startedForPassword)
+        {
+            await StopAsync(service);
+        }
+
+        var summary = BuildCommonSettingsSummary(settings, changes.Count, portChanged, passwordChanged);
+        var stateText = wasRunning
+            ? " 服务已按新配置重启。"
+            : startedForPassword
+                ? " 密码已更新，服务已恢复为停止状态。"
+                : " 服务当前未运行，启动后生效。";
+        return OperationResult.Ok(summary + stateText);
+    }
+
+    /// <summary>把界面上的值转换成 my.ini 需要改动的选项；只包含真正变化的项。</summary>
+    private static Dictionary<string, string?> BuildCommonSettingsChanges(
+        MySqlCommonSettings settings,
+        MySqlCommonSettings original)
+    {
+        var changes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+
+        if (settings.MaxConnections != original.MaxConnections)
+        {
+            changes[MaxConnectionsOption] = settings.MaxConnections.ToString(CultureInfo.InvariantCulture);
+        }
+
+        // 配置文件里不能出现 "64 M" 这种带空格的写法，保存前统一去掉空白。
+        var packet = NormalizeSizeText(settings.MaxAllowedPacket);
+        if (!string.Equals(packet, NormalizeSizeText(original.MaxAllowedPacket), StringComparison.OrdinalIgnoreCase))
+        {
+            changes[MaxAllowedPacketOption] = packet;
+        }
+
+        var characterSet = settings.CharacterSet.Trim();
+        if (!string.Equals(characterSet, original.CharacterSet.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            changes[CharacterSetOption] = characterSet;
+        }
+
+        var collation = settings.Collation.Trim();
+        if (!string.Equals(collation, original.Collation.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            changes[CollationOption] = collation;
+        }
+
+        var timeZone = settings.DefaultTimeZone.Trim();
+        if (!string.Equals(timeZone, original.DefaultTimeZone.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            // 空字符串表示删除 default-time-zone，让 MySQL 回到使用系统时区。
+            changes[DefaultTimeZoneOption] = timeZone.Length == 0 ? null : timeZone;
+        }
+
+        if (settings.SlowQueryLog != original.SlowQueryLog)
+        {
+            changes[SlowQueryLogOption] = settings.SlowQueryLog ? "1" : "0";
+        }
+
+        if (Math.Abs(settings.LongQueryTimeSeconds - original.LongQueryTimeSeconds) > 0.0001)
+        {
+            changes[LongQueryTimeOption] =
+                settings.LongQueryTimeSeconds.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        return changes;
+    }
+
+    /// <summary>构造“保存成功”的提示，只列出用户实际改动的类别。</summary>
+    private static string BuildCommonSettingsSummary(
+        MySqlCommonSettings settings,
+        int parameterCount,
+        bool portChanged,
+        bool passwordChanged)
+    {
+        var parts = new List<string>();
+        if (portChanged)
+        {
+            parts.Add($"端口 {settings.Port}");
+        }
+
+        if (parameterCount > 0)
+        {
+            parts.Add("常用参数");
+        }
+
+        if (passwordChanged)
+        {
+            parts.Add("root 密码");
+        }
+
+        return $"已保存{string.Join("、", parts)}。";
+    }
+
+    /// <summary>校验常用配置表单；返回 null 表示通过。对话框在关闭前也会调用，避免无效值被提交。</summary>
+    public static string? ValidateCommonSettings(MySqlCommonSettings settings)
+    {
+        if (settings.Port is < 1 or > 65535)
+        {
+            return "端口必须在 1 到 65535 之间。";
+        }
+
+        if (settings.MaxConnections is < 1 or > AppConstants.MySqlMaxConnectionsLimit)
+        {
+            return $"最大连接数必须在 1 到 {AppConstants.MySqlMaxConnectionsLimit} 之间。";
+        }
+
+        if (!TryParseByteSize(settings.MaxAllowedPacket, out var packetBytes))
+        {
+            return "最大数据包格式不正确。可以填写 64M、512M 或纯数字（单位字节）。";
+        }
+
+        if (packetBytes is < AppConstants.MySqlMaxAllowedPacketMinBytes or > AppConstants.MySqlMaxAllowedPacketMaxBytes)
+        {
+            return $"最大数据包必须在 1KB 到 1GB 之间，当前填写的是 {settings.MaxAllowedPacket.Trim()}。";
+        }
+
+        if (!IsValidIdentifier(settings.CharacterSet))
+        {
+            return "字符集只能包含字母、数字和下划线，例如 utf8mb4。";
+        }
+
+        if (!IsValidIdentifier(settings.Collation))
+        {
+            return "排序规则只能包含字母、数字和下划线，例如 utf8mb4_0900_ai_ci。";
+        }
+
+        if (!IsValidTimeZone(settings.DefaultTimeZone))
+        {
+            return "时区格式不正确。可以留空（使用系统时区）、填写 +08:00 这样的偏移，或 SYSTEM。";
+        }
+
+        if (settings.LongQueryTimeSeconds < 0 ||
+            settings.LongQueryTimeSeconds > AppConstants.MySqlLongQueryTimeMaxSeconds)
+        {
+            return $"慢查询阈值必须在 0 到 {AppConstants.MySqlLongQueryTimeMaxSeconds} 秒之间。";
+        }
+
+        if (!string.IsNullOrEmpty(settings.RootPassword))
+        {
+            return ValidatePassword(settings.RootPassword);
+        }
+
+        return null;
+    }
+
+    private static bool IsValidIdentifier(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        return value.All(character =>
+            character is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '_');
+    }
+
+    /// <summary>
+    /// 校验 default-time-zone 的常用写法：空、SYSTEM、+08:00 偏移、Asia/Shanghai 这样的名称。
+    /// 命名时区需要服务器提前导入时区表，否则启动校验会给出更明确的错误。
+    /// </summary>
+    private static bool IsValidTimeZone(string? value)
+    {
+        var text = value?.Trim() ?? string.Empty;
+        if (text.Length == 0 || string.Equals(text, "SYSTEM", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (text[0] is '+' or '-')
+        {
+            return Regex.IsMatch(text, @"^[+-](0\d|1[0-3]):[0-5]\d$|^[+-]14:00$");
+        }
+
+        return Regex.IsMatch(text, @"^[A-Za-z_]+(/[A-Za-z_]+)?$");
+    }
+
+    /// <summary>
+    /// 把 64M、512M、1048576 这样的写法换算成字节数。
+    /// 支持 K / M / G 后缀（不区分大小写，可带 B），与 MySQL 的配置写法一致。
+    /// </summary>
+    public static bool TryParseByteSize(string? text, out long bytes)
+    {
+        bytes = 0;
+        var value = text?.Trim() ?? string.Empty;
+        if (value.Length == 0)
+        {
+            return false;
+        }
+
+        var multiplier = 1L;
+        if (value.EndsWith("KB", StringComparison.OrdinalIgnoreCase))
+        {
+            multiplier = 1024L;
+            value = value[..^2].TrimEnd();
+        }
+        else if (value.EndsWith("MB", StringComparison.OrdinalIgnoreCase))
+        {
+            multiplier = 1024L * 1024;
+            value = value[..^2].TrimEnd();
+        }
+        else if (value.EndsWith("GB", StringComparison.OrdinalIgnoreCase))
+        {
+            multiplier = 1024L * 1024 * 1024;
+            value = value[..^2].TrimEnd();
+        }
+        else
+        {
+            var suffix = char.ToUpperInvariant(value[^1]);
+            if (suffix is 'K' or 'M' or 'G')
+            {
+                multiplier = suffix switch
+                {
+                    'K' => 1024L,
+                    'M' => 1024L * 1024,
+                    _ => 1024L * 1024 * 1024
+                };
+                value = value[..^1].TrimEnd();
+            }
+            else if (suffix == 'B')
+            {
+                value = value[..^1].TrimEnd();
+            }
+        }
+
+        if (!decimal.TryParse(
+                value,
+                NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture,
+                out var number) ||
+            number <= 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            bytes = checked((long)(number * multiplier));
+            return true;
+        }
+        catch (OverflowException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>把 my.ini 中的值填入表单对象；缺失项保留模型里的默认值。</summary>
+    private static void ApplyParsedSettings(
+        MySqlCommonSettings settings,
+        string content,
+        InstalledService service)
+    {
+        settings.Port = TryGetServerPort(content, out var port) ? port : service.Port;
+
+        if (TryGetServerOption(content, MaxConnectionsOption, out var maxConnections) &&
+            int.TryParse(maxConnections, NumberStyles.Integer, CultureInfo.InvariantCulture, out var connections) &&
+            connections is >= 1 and <= AppConstants.MySqlMaxConnectionsLimit)
+        {
+            settings.MaxConnections = connections;
+        }
+
+        if (TryGetServerOption(content, MaxAllowedPacketOption, out var packet) &&
+            packet.Length > 0)
+        {
+            settings.MaxAllowedPacket = packet;
+        }
+
+        if (TryGetServerOption(content, CharacterSetOption, out var characterSet) &&
+            IsValidIdentifier(characterSet))
+        {
+            settings.CharacterSet = characterSet;
+        }
+
+        if (TryGetServerOption(content, CollationOption, out var collation) &&
+            IsValidIdentifier(collation))
+        {
+            settings.Collation = collation;
+        }
+        else
+        {
+            // my.ini 没写排序规则时，实际生效的是版本策略里的服务器默认排序规则。
+            settings.Collation = MySqlVersionPolicyRegistry.Resolve(service.Version).ServerCollation;
+        }
+
+        if (TryGetServerOption(content, DefaultTimeZoneOption, out var timeZone))
+        {
+            settings.DefaultTimeZone = timeZone;
+        }
+
+        if (TryGetServerOption(content, SlowQueryLogOption, out var slowQueryLog))
+        {
+            settings.SlowQueryLog = IsTruthy(slowQueryLog);
+        }
+
+        if (TryGetServerOption(content, LongQueryTimeOption, out var longQueryTime) &&
+            double.TryParse(
+                longQueryTime,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out var seconds) &&
+            seconds >= 0)
+        {
+            settings.LongQueryTimeSeconds = seconds;
+        }
+
+        // 读取到异常值时保留界面默认值，用户看到后可以直接改成合法值。
+        if (settings.MaxAllowedPacket.Length == 0)
+        {
+            settings.MaxAllowedPacket = AppConstants.MySqlDefaultMaxAllowedPacket;
+        }
+
+        if (settings.CharacterSet.Length == 0)
+        {
+            settings.CharacterSet = AppConstants.MySqlDefaultCharacterSet;
+        }
+    }
+
+    private static bool IsTruthy(string value) =>
+        string.Equals(value, "1", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(value, "ON", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(value, "TRUE", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 读取 [mysqld] 段中某个选项的最后一次出现。
+    /// MySQL 对重复选项采用“后者覆盖前者”，并且选项名里的 - 和 _ 等价。
+    /// </summary>
+    public static bool TryGetServerOption(string content, string optionName, out string value)
+    {
+        value = string.Empty;
+        var target = NormalizeOptionName(optionName);
+        var inMySqldSection = false;
+        var found = false;
+
+        foreach (var rawLine in SplitConfigLines(content))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line.StartsWith('#') || line.StartsWith(';'))
+            {
+                continue;
+            }
+
+            if (line.StartsWith('[') && line.EndsWith(']'))
+            {
+                inMySqldSection = string.Equals(line, "[mysqld]", StringComparison.OrdinalIgnoreCase);
+                continue;
+            }
+
+            if (!inMySqldSection || !TrySplitOption(line, out var name, out var rawValue))
+            {
+                continue;
+            }
+
+            if (!string.Equals(NormalizeOptionName(name), target, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            value = Unquote(StripInlineComment(rawValue));
+            found = true;
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// 更新 [mysqld] 段中的若干选项：
+    /// 每个选项的所有旧行都会被删除，然后在段首插入一行新值；
+    /// 值为 null 表示删除该选项。其它配置行和注释保持原样。
+    /// </summary>
+    public static string ApplyServerOptionsInConfig(
+        string content,
+        IReadOnlyDictionary<string, string?> options)
+    {
+        if (options.Count == 0)
+        {
+            return content;
+        }
+
+        var normalizedOptions = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in options)
+        {
+            normalizedOptions[NormalizeOptionName(pair.Key)] = pair.Value;
+        }
+
+        var lines = SplitConfigLines(content);
+        var inMySqldSection = false;
+        var result = new List<string>(lines.Count + normalizedOptions.Count);
+
+        foreach (var line in lines)
+        {
+            var trimmed = line.Trim();
+            if (trimmed.StartsWith('[') && trimmed.EndsWith(']'))
+            {
+                inMySqldSection = string.Equals(trimmed, "[mysqld]", StringComparison.OrdinalIgnoreCase);
+                result.Add(line);
+                continue;
+            }
+
+            if (inMySqldSection &&
+                TrySplitOption(trimmed, out var name, out _) &&
+                normalizedOptions.ContainsKey(NormalizeOptionName(name)))
+            {
+                continue;
+            }
+
+            result.Add(line);
+        }
+
+        var additions = normalizedOptions
+            .Where(pair => pair.Value is not null)
+            .Select(pair => $"{pair.Key}={pair.Value}")
+            .ToList();
+
+        if (additions.Count > 0)
+        {
+            var sectionIndex = result.FindIndex(line =>
+                string.Equals(line.Trim(), "[mysqld]", StringComparison.OrdinalIgnoreCase));
+
+            if (sectionIndex >= 0)
+            {
+                result.InsertRange(sectionIndex + 1, additions);
+            }
+            else
+            {
+                result.InsertRange(0, ["[mysqld]", .. additions, string.Empty]);
+            }
+        }
+
+        return NormalizeLineEndings(string.Join('\n', result));
+    }
+
+    private static bool TrySplitOption(string line, out string name, out string value)
+    {
+        name = string.Empty;
+        value = string.Empty;
+        var separator = line.IndexOf('=');
+        if (separator <= 0)
+        {
+            return false;
+        }
+
+        name = line[..separator].Trim();
+        value = line[(separator + 1)..].Trim();
+        return name.Length > 0;
+    }
+
+    private static string NormalizeOptionName(string name) =>
+        name.Trim().Replace('_', '-');
+
+    /// <summary>去掉大小设置中的空白，例如把 “64 MB” 规范成 “64MB”。</summary>
+    private static string NormalizeSizeText(string value) =>
+        string.Concat(value.Where(character => !char.IsWhiteSpace(character)));
+
+    private static string StripInlineComment(string value)
+    {
+        var commentIndex = value.IndexOfAny(['#', ';']);
+        return commentIndex >= 0 ? value[..commentIndex].Trim() : value.Trim();
+    }
+
+    private static string Unquote(string value)
+    {
+        if (value.Length >= 2 &&
+            ((value[0] == '"' && value[^1] == '"') ||
+             (value[0] == '\'' && value[^1] == '\'')))
+        {
+            return value[1..^1];
+        }
+
+        return value;
+    }
+
+    /// <summary>
+    /// 配置写入或启动失败时，还原 my.ini 和端口元数据，并尽量恢复原来的运行状态：
+    /// 原来在运行就重新启动旧配置，原来已停止就不留下临时进程。
+    /// </summary>
+    private async Task RestoreConfigAndStateAsync(
+        InstalledService service,
+        string configPath,
+        string originalContent,
+        int originalPort,
+        bool wasRunning)
+    {
+        if (await IsRunningAsync(service))
+        {
+            await StopAsync(service);
+        }
+
+        await TryRestoreConfigAsync(configPath, originalContent);
+
+        if (service.Port != originalPort)
+        {
+            service.Port = originalPort;
+            _repository.UpdateInstalledService(service);
+        }
+
+        if (wasRunning)
+        {
+            var restart = await StartAsync(service);
+            if (!restart.Success)
+            {
+                AppLog.Warn($"还原 MySQL 配置后重新启动失败：{restart.Message}");
+            }
         }
     }
 

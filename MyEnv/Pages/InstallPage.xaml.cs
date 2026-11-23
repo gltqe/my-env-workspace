@@ -60,7 +60,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         {
             PageTitleText.Text = "安装新版本";
             PageSubtitleText.Text = "该组件暂未支持安装。";
-            App.ShowToast("当前版本只支持安装 Nginx、MySQL 和 Java。", InfoBarSeverity.Warning);
+            App.ShowToast("当前版本只支持安装 Nginx、MySQL、Redis 和 Java。", InfoBarSeverity.Warning);
             return;
         }
 
@@ -864,6 +864,11 @@ public sealed partial class InstallPage : Page, IComponentPage
             return common + "目录中没有 data 时会初始化并生成 my.ini；已有 data 则保留原数据与 root 密码。";
         }
 
+        if (string.Equals(definition.Id, ComponentCatalog.RedisId, StringComparison.OrdinalIgnoreCase))
+        {
+            return common + "目录中没有 redis.conf 时会生成一份默认配置；已有配置会保留，并写入分配的端口、日志和数据目录。";
+        }
+
         return definition.Kind == ComponentKind.Service
             ? common + "复制或直接使用时都会分配可用端口并写入配置文件。"
             : common + "导入后不会自动切换环境变量。";
@@ -911,7 +916,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         var selection = new InstallSourceSelection(
             InstallSourceKind.Download,
             source.DisplayName,
-            download.DownloadUrl,
+            source.ResolveDownloadUrl(download),
             SourceId: source.Id);
 
         _isStartingInstall = true;
@@ -1320,10 +1325,15 @@ public sealed partial class InstallPage : Page, IComponentPage
         {
             item.CanPauseResume = false;
             item.CanCancel = false;
+
+            // 运行中的“取消”会中断下载，并删除该任务对应的缓存。
+            _host.InstallJobManager.Cancel(job);
+            return;
         }
 
-        // 运行中的任务会走取消流程；暂停 / 失败的任务会被直接移除并隐藏进度。
-        _host.InstallJobManager.Cancel(job);
+        // 暂停 / 失败时按钮是“关闭”：只隐藏进度、保留断点缓存，方便下次继续或重新下载。
+        _host.InstallJobManager.Dismiss(job);
+        item.HideProgress();
     }
 
     // ------------------------------------------------------------ 安装完成后的切换提示

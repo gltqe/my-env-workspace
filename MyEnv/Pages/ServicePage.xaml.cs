@@ -40,6 +40,10 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
 
         VersionList.ItemsSource = _versions;
 
+        // 端口范围来自常量，和保存时的校验共用同一份定义。
+        PortNumberBox.Minimum = AppConstants.MinTcpPort;
+        PortNumberBox.Maximum = AppConstants.MaxTcpPort;
+
         _refreshTimer = DispatcherQueue.CreateTimer();
         _refreshTimer.Interval = TimeSpan.FromMilliseconds(AppConstants.ServicePageRefreshIntervalMilliseconds);
         _refreshTimer.Tick += async (_, _) => await RefreshStatusesAsync();
@@ -67,14 +71,19 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             ServiceIcon.Visibility = iconImage is null ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        // MySQL 的详情只保留对日常使用有意义的信息：
-        // 不显示可执行文件名、程序文件版本、root 连接范围、初始化服务器版本和连接命令。
+        // MySQL / Redis 的详情只保留对日常使用有意义的信息：
+        // 不显示可执行文件名、程序文件版本；密码入口按组件切换。
         // Nginx 仍然保留可执行文件名与程序文件版本（支持修改进程名、核对实际版本）。
         var isMySql = IsMySql;
-        RenameExecutableButton.Visibility = isMySql ? Visibility.Collapsed : Visibility.Visible;
+        var isRedis = IsRedis;
+        var isNginx = !isMySql && !isRedis;
+        RenameExecutableButton.Visibility = isNginx ? Visibility.Visible : Visibility.Collapsed;
         RootPasswordButton.Visibility = isMySql ? Visibility.Visible : Visibility.Collapsed;
-        ExecutableInfoPanel.Visibility = isMySql ? Visibility.Collapsed : Visibility.Visible;
-        FileVersionInfoPanel.Visibility = isMySql ? Visibility.Collapsed : Visibility.Visible;
+        RedisPasswordButton.Visibility = isRedis ? Visibility.Visible : Visibility.Collapsed;
+        OpenRedisCliButton.Visibility = isRedis ? Visibility.Visible : Visibility.Collapsed;
+        CommonConfigButton.Visibility = isMySql || isRedis ? Visibility.Visible : Visibility.Collapsed;
+        ExecutableInfoPanel.Visibility = isNginx ? Visibility.Visible : Visibility.Collapsed;
+        FileVersionInfoPanel.Visibility = isNginx ? Visibility.Visible : Visibility.Collapsed;
 
         LoadVersions();
         _refreshTimer.Start();
@@ -82,6 +91,12 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
 
     private bool IsMySql =>
         string.Equals(ComponentId, ComponentCatalog.MysqlId, StringComparison.OrdinalIgnoreCase);
+
+    private bool IsRedis =>
+        string.Equals(ComponentId, ComponentCatalog.RedisId, StringComparison.OrdinalIgnoreCase);
+
+    private bool IsNginx =>
+        string.Equals(ComponentId, ComponentCatalog.NginxId, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// 后台安装任务完成后由主窗口调用：重新读取已安装版本列表。
@@ -207,8 +222,8 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         UpdateDetailTexts();
         UpdateStatusVisuals(item.IsRunning);
 
-        // 文件版本异步读取：Nginx 运行版本命令。MySQL 详情不展示这一项，直接跳过。
-        if (!IsMySql)
+        // 文件版本异步读取：Nginx 运行版本命令。MySQL / Redis 详情不展示这一项，直接跳过。
+        if (IsNginx)
         {
             DetailFileVersionValue.Text = "读取中…";
             DetailFileVersionValue.Foreground = ResolveBrush("TextFillColorTertiaryBrush");
@@ -231,7 +246,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         DetailInstalledAtValue.Text = model.InstalledAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
         DetailPathValue.Text = model.InstallPath;
 
-        if (!IsMySql)
+        if (IsNginx)
         {
             DetailExecutableValue.Text = _host.NginxService.GetExecutableFileName(model);
         }
@@ -329,8 +344,11 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         // 只把按钮置灰会让用户不知道原因。
         RenameExecutableButton.IsEnabled = !_isBusy;
         RootPasswordButton.IsEnabled = !_isBusy;
+        RedisPasswordButton.IsEnabled = !_isBusy;
+        OpenRedisCliButton.IsEnabled = !_isBusy;
+        CommonConfigButton.IsEnabled = !_isBusy;
 
-        PortEditorHintText.Text = running
+        PortEditorHintIcon.Text = running
             ? "请先停止服务，再修改端口。"
             : "保存时会检查端口是否被占用。";
         SavePortButton.IsEnabled = !running && !_isBusy;
@@ -736,6 +754,277 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         await RefreshStatusesAsync();
     }
 
+    /// <summary>
+    /// “Redis 密码”入口：显示 redis.conf 中的 requirepass，并允许设置新密码。
+    /// 服务运行中会通过 redis-cli 同步修改内存中的密码，无需重启；
+    /// 新密码留空表示清除密码。
+    /// </summary>
+    private async void RedisPasswordButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedItem is null || _isBusy)
+        {
+            return;
+        }
+
+        var service = _selectedItem.Model;
+        var storedPassword = _host.RedisService.GetConfiguredPassword(service);
+
+        var layout = new StackPanel { Spacing = 12 };
+        layout.Children.Add(new TextBlock
+        {
+            Text = $"Redis {service.Version} · 端口 {service.Port}",
+            FontSize = 12,
+            Opacity = 0.7
+        });
+
+        if (!string.IsNullOrEmpty(storedPassword))
+        {
+            var passwordBox = new TextBox
+            {
+                Header = "当前密码（来自 redis.conf）",
+                Text = storedPassword,
+                IsReadOnly = true,
+                FontFamily = new FontFamily("Consolas"),
+                TextWrapping = TextWrapping.Wrap
+            };
+            layout.Children.Add(passwordBox);
+            layout.Children.Add(CreateCopyPasswordButton(storedPassword));
+        }
+        else
+        {
+            layout.Children.Add(new TextBlock
+            {
+                Text = "当前没有设置密码（redis.conf 中没有 requirepass）。"
+                       + "只要能访问该端口的本机程序都可以直接连接，建议设置密码。",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12,
+                Opacity = 0.7
+            });
+        }
+
+        var currentPasswordBox = new PasswordBox
+        {
+            Header = "当前密码（可选，留空则使用 redis.conf 中的密码）"
+        };
+        var newPasswordBox = new PasswordBox
+        {
+            Header = "新密码（留空表示清除密码）",
+            PlaceholderText = $"最多 {AppConstants.RedisPasswordMaxLength} 个字符"
+        };
+        var confirmPasswordBox = new PasswordBox
+        {
+            Header = "确认新密码"
+        };
+
+        layout.Children.Add(currentPasswordBox);
+        layout.Children.Add(newPasswordBox);
+        layout.Children.Add(confirmPasswordBox);
+
+        layout.Children.Add(new TextBlock
+        {
+            Text = "服务运行中：保存后立即生效，不需要重启。"
+                   + Environment.NewLine
+                   + "服务已停止：只写入 redis.conf，下次启动后生效。"
+                   + Environment.NewLine
+                   + "如果密码已在外部被修改，请填写“当前密码”后再保存。",
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+            Opacity = 0.7
+        });
+
+        var errorText = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+            Visibility = Visibility.Collapsed
+        };
+        if (Application.Current.Resources.TryGetValue(
+                "SystemFillColorCriticalBrush",
+                out var criticalBrush) &&
+            criticalBrush is Brush brush)
+        {
+            errorText.Foreground = brush;
+        }
+
+        layout.Children.Add(errorText);
+
+        var dialog = new ContentDialog
+        {
+            Title = "Redis 密码",
+            Content = layout,
+            PrimaryButtonText = "保存",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+
+        dialog.PrimaryButtonClick += (_, args) =>
+        {
+            var validationError = RedisService.ValidatePassword(newPasswordBox.Password);
+            if (validationError is null &&
+                !string.Equals(
+                    newPasswordBox.Password,
+                    confirmPasswordBox.Password,
+                    StringComparison.Ordinal))
+            {
+                validationError = "两次输入的新密码不一致。";
+            }
+
+            if (validationError is not null)
+            {
+                errorText.Text = validationError;
+                errorText.Visibility = Visibility.Visible;
+                args.Cancel = true;
+            }
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        RedisPasswordButton.IsEnabled = false;
+
+        try
+        {
+            var result = await _host.RedisService.ChangePasswordAsync(
+                service,
+                string.IsNullOrEmpty(currentPasswordBox.Password)
+                    ? null
+                    : currentPasswordBox.Password,
+                newPasswordBox.Password);
+
+            if (!result.Success)
+            {
+                App.ShowToast($"修改 Redis 密码失败：{result.Message}", InfoBarSeverity.Error);
+                return;
+            }
+
+            App.ShowToast(result.Message);
+        }
+        finally
+        {
+            _isBusy = false;
+            UpdateStatusVisuals(_selectedItem?.IsRunning ?? false);
+        }
+    }
+
+    /// <summary>
+    /// 打开 redis-cli 控制台并自动连接当前实例。
+    /// 客户端会使用独立控制台窗口；关闭窗口即可退出，不影响 redis-server。
+    /// </summary>
+    private async void OpenRedisCliButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedItem is null || _isBusy)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        UpdateStatusVisuals(_selectedItem.IsRunning);
+
+        try
+        {
+            var result = await _host.RedisService.LaunchClientAsync(_selectedItem.Model);
+            App.ShowToast(
+                result.Message,
+                result.Success ? InfoBarSeverity.Success : InfoBarSeverity.Error);
+        }
+        finally
+        {
+            _isBusy = false;
+            UpdateStatusVisuals(_selectedItem?.IsRunning ?? false);
+        }
+    }
+
+    /// <summary>
+    /// MySQL / Redis 的常用配置入口。
+    /// 独立窗口负责收集参数，保存动作放在页面里执行，这样关闭窗口后仍能显示结果提示，
+    /// 也能在服务自动重启后刷新左侧列表和详情里的运行状态、端口。
+    /// </summary>
+    private async void CommonConfigButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedItem is null || _isBusy)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        UpdateStatusVisuals(_selectedItem.IsRunning);
+
+        try
+        {
+            if (IsMySql)
+            {
+                await ShowMySqlCommonConfigAsync(_selectedItem);
+            }
+            else if (IsRedis)
+            {
+                await ShowRedisCommonConfigAsync(_selectedItem);
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+            UpdateStatusVisuals(_selectedItem?.IsRunning ?? false);
+        }
+
+        // 保存过程可能停止 / 启动服务，结束后统一刷新一次真实状态。
+        await RefreshStatusesAsync();
+    }
+
+    private async Task ShowMySqlCommonConfigAsync(ServiceVersionItem item)
+    {
+        var (settings, loadError) = await _host.MySqlService.LoadCommonSettingsAsync(item.Model);
+        if (loadError is not null)
+        {
+            App.ShowToast(loadError, InfoBarSeverity.Error);
+            return;
+        }
+
+        var updatedSettings = await MySqlCommonConfigWindow.ShowAsync(item.Model, settings);
+        if (updatedSettings is null)
+        {
+            return;
+        }
+
+        var result = await _host.MySqlService.SaveCommonSettingsAsync(item.Model, updatedSettings);
+        if (result.Success)
+        {
+            item.NotifyPortChanged();
+            UpdateDetailTexts();
+        }
+
+        App.ShowResult(result);
+    }
+
+    private async Task ShowRedisCommonConfigAsync(ServiceVersionItem item)
+    {
+        var (settings, loadError) = await _host.RedisService.LoadCommonSettingsAsync(item.Model);
+        if (loadError is not null)
+        {
+            App.ShowToast(loadError, InfoBarSeverity.Error);
+            return;
+        }
+
+        var updatedSettings = await RedisCommonConfigWindow.ShowAsync(item.Model, settings);
+        if (updatedSettings is null)
+        {
+            return;
+        }
+
+        var result = await _host.RedisService.SaveCommonSettingsAsync(item.Model, updatedSettings);
+        if (result.Success)
+        {
+            // Redis 常用配置里也能改端口，成功后同步左侧列表和详情的端口显示。
+            item.NotifyPortChanged();
+            UpdateDetailTexts();
+        }
+
+        App.ShowResult(result);
+    }
+
     /// <summary>校验新密码是否符合 MySQL 要求，以及两次输入是否一致。</summary>
     private static string? ValidateNewPassword(string newPassword, string confirmPassword)
     {
@@ -771,7 +1060,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             }
             catch (Exception ex)
             {
-                AppLog.Warn($"复制 MySQL root 密码失败：{ex.Message}");
+                AppLog.Warn($"复制密码失败：{ex.Message}");
                 App.ShowToast("复制失败，请手动选中密码后按 Ctrl+C。", InfoBarSeverity.Error);
             }
         };
@@ -840,7 +1129,10 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             : IsMySql
                 ? "卸载会先停止 MySQL（普通进程，不注册 Windows 服务），然后删除整个安装目录，"
                   + "包括 data 数据、my.ini 配置和加密保存的 root 密码。此操作无法撤销。"
-                : "卸载会先停止服务，然后删除安装目录和其中的配置。此操作无法撤销。";
+                : IsRedis
+                    ? "卸载会先停止 Redis（普通进程，不注册 Windows 服务），然后删除整个安装目录，"
+                      + "包括 redis.conf、data 持久化数据和 logs 日志。此操作无法撤销。"
+                    : "卸载会先停止服务，然后删除安装目录和其中的配置。此操作无法撤销。";
         var confirm = new ContentDialog
         {
             Title = $"卸载 {name} {item.Version}？",

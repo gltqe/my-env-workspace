@@ -36,6 +36,7 @@ public static class LocalVersionDetectorRegistry
     [
         new NginxLocalVersionDetector(),
         new MySqlLocalVersionDetector(),
+        new RedisLocalVersionDetector(),
         new JavaLocalVersionDetector()
     ];
 
@@ -241,6 +242,22 @@ internal sealed class MySqlLocalVersionDetector : ILocalVersionDetector
         Version.TryParse(normalized, out var version) && version.Revision == 0 && version.Build >= 0
             ? $"{version.Major}.{version.Minor}.{version.Build}"
             : normalized;
+}
+
+/// <summary>
+/// Redis：redis-server --version 输出例如 “Redis server v=7.4.11 sha=...”。
+/// 这里不启动服务器，只会打印版本后退出。
+/// </summary>
+internal sealed class RedisLocalVersionDetector : ProcessOutputVersionDetector
+{
+    public override string ComponentId => ComponentCatalog.RedisId;
+
+    protected override IReadOnlyList<string> Arguments => ["--version"];
+
+    protected override Regex VersionPattern { get; } =
+        new(
+            @"Redis server\s+v=(?<version>\d+(?:\.\d+)+)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
 }
 
 /// <summary>Java：java -version 会输出 openjdk version "21.0.2"。</summary>
