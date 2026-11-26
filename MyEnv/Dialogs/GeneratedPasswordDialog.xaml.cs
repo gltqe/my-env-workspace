@@ -6,19 +6,29 @@ using Windows.ApplicationModel.DataTransfer;
 namespace MyEnv.Dialogs;
 
 /// <summary>
-/// 自动生成 MySQL root 密码后的确认框。
+/// 自动生成数据库管理员密码后的确认框。
 /// 安装前必须把密码明确展示给用户：主按钮会先复制密码再继续，复制失败时保持弹窗打开，
 /// 避免用户既没有复制成功、又看不到密码。
 /// </summary>
 public sealed partial class GeneratedPasswordDialog : ContentDialog
 {
-    public GeneratedPasswordDialog(string version, string password)
+    /// <param name="productName">组件显示名，例如 MySQL、PostgreSQL。</param>
+    /// <param name="accountLabel">账号标签，例如 root、postgres。</param>
+    public GeneratedPasswordDialog(
+        string productName,
+        string version,
+        string password,
+        string accountLabel = "root")
     {
         InitializeComponent();
 
         Password = password;
-        HeadlineText.Text = $"MySQL {version} 将使用下面的 root 密码";
+        Title = $"{productName} {accountLabel} 密码已生成";
+        HeadlineText.Text = $"{productName} {version} 将使用下面的 {accountLabel} 密码";
         PasswordTextBox.Text = password;
+        SavedHintText.Text =
+            $"密码会加密保存在安装目录内，下次安装同一版本时自动恢复；"
+            + $"忘记后只能重新初始化数据目录，请妥善保存。";
     }
 
     public string Password { get; }
@@ -64,7 +74,7 @@ public sealed partial class GeneratedPasswordDialog : ContentDialog
         }
         catch (Exception ex)
         {
-            AppLog.Warn($"复制 MySQL root 密码失败：{ex.Message}");
+            AppLog.Warn($"复制数据库密码失败：{ex.Message}");
             error = "复制失败，请手动选中密码后按 Ctrl+C。";
             return false;
         }

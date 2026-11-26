@@ -12,6 +12,8 @@ public static class ConfigSyntaxHighlighterRegistry
 
     private static readonly IConfigSyntaxHighlighter MySql = new MySqlConfigHighlighter();
 
+    private static readonly IConfigSyntaxHighlighter PostgreSql = new PostgreSqlConfigHighlighter();
+
     private static readonly IConfigSyntaxHighlighter Redis = new RedisConfigHighlighter();
 
     private static readonly IConfigSyntaxHighlighter PlainText = new PlainTextConfigHighlighter();
@@ -21,6 +23,7 @@ public static class ConfigSyntaxHighlighterRegistry
         {
             ComponentCatalog.NginxId => Nginx,
             ComponentCatalog.MysqlId => MySql,
+            ComponentCatalog.PostgreSqlId => PostgreSql,
             ComponentCatalog.RedisId => Redis,
             _ => PlainText
         };

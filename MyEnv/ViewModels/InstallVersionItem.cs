@@ -42,19 +42,19 @@ public sealed partial class InstallVersionItem : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ButtonText))]
     [NotifyPropertyChangedFor(nameof(CanInstall))]
-    [NotifyPropertyChangedFor(nameof(CanEditMySqlSettings))]
+    [NotifyPropertyChangedFor(nameof(CanEditVersionSettings))]
     private bool _isInstalled;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ButtonText))]
     [NotifyPropertyChangedFor(nameof(CanInstall))]
-    [NotifyPropertyChangedFor(nameof(CanEditMySqlSettings))]
+    [NotifyPropertyChangedFor(nameof(CanEditVersionSettings))]
     private bool _isBusy;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ButtonText))]
     [NotifyPropertyChangedFor(nameof(CanInstall))]
-    [NotifyPropertyChangedFor(nameof(CanEditMySqlSettings))]
+    [NotifyPropertyChangedFor(nameof(CanEditVersionSettings))]
     private bool _isPaused;
 
     /// <summary>切换下载源后更新这一行对应的下载信息。</summary>
@@ -71,26 +71,26 @@ public sealed partial class InstallVersionItem : ObservableObject
         OnPropertyChanged(nameof(CanInstall));
     }
 
-    // ------------------------------------------------------------ MySQL 按版本设置
+    // ------------------------------------------------------------ 按版本设置（MySQL / PostgreSQL）
 
-    /// <summary>是否显示 MySQL 的“设置”按钮和设置摘要；非 MySQL 组件始终为 false。</summary>
+    /// <summary>是否显示该版本的“设置”按钮和设置摘要；不支持按版本设置的组件始终为 false。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanEditMySqlSettings))]
-    private bool _showMySqlSettings;
+    [NotifyPropertyChangedFor(nameof(CanEditVersionSettings))]
+    private bool _showVersionSettings;
 
     /// <summary>一行设置摘要，例如“端口 3306 · 仅本机 · root 密码已保存”。</summary>
     [ObservableProperty]
-    private string _mySqlSettingsSummary = string.Empty;
+    private string _versionSettingsSummary = string.Empty;
 
     /// <summary>
     /// 安装中 / 暂停 / 已安装时不允许修改该版本的设置：
     /// 安装任务的选项在启动时已经捕获，此时修改只会让人误以为会影响当前任务。
     /// </summary>
-    public bool CanEditMySqlSettings =>
-        ShowMySqlSettings && !IsInstalled && !IsBusy && !IsPaused;
+    public bool CanEditVersionSettings =>
+        ShowVersionSettings && !IsInstalled && !IsBusy && !IsPaused;
 
     /// <summary>
-    /// 按照该版本保存的设置刷新摘要。
+    /// 按照 MySQL 该版本保存的设置刷新摘要。
     /// draft 为 null 表示当前组件不是 MySQL，直接隐藏设置入口。
     /// installedPort 不为 null 表示该版本已经安装，摘要显示真实分配的端口，
     /// 而不是设置草稿里“端口自动分配”的描述。
@@ -99,37 +99,89 @@ public sealed partial class InstallVersionItem : ObservableObject
     {
         if (draft is null)
         {
-            ShowMySqlSettings = false;
-            MySqlSettingsSummary = string.Empty;
+            HideVersionSettings();
             return;
         }
 
-        ShowMySqlSettings = true;
-        var isInstalled = installedPort is >= AppConstants.MinTcpPort and <= AppConstants.MaxTcpPort;
-
+        var isInstalled = IsInstalledPort(installedPort);
         if (!draft.Exists)
         {
-            MySqlSettingsSummary = isInstalled
+            ShowSettingsSummary(isInstalled
                 ? $"已安装：端口 {installedPort} · 连接范围沿用原实例"
-                : "未设置：首次安装前会先确认端口和 root 密码";
+                : "未设置：首次安装前会先确认端口和 root 密码");
             return;
         }
 
         // 安装时留空端口会由安装器自动寻找空闲端口；安装完成后必须以安装记录里的
         // 实际端口为准，否则界面会一直显示“端口自动分配”。
-        var portText = isInstalled
-            ? draft.Port is null
-                ? $"端口 {installedPort}（自动分配）"
-                : $"端口 {installedPort}"
-            : draft.Port is int port
-                ? $"端口 {port}"
-                : "端口自动分配";
+        var portText = BuildPortText(draft.Port, installedPort, isInstalled);
         var scopeText = draft.RootAccessScope == MySqlRootAccessScope.AnyHost
             ? "允许任意主机"
             : "仅本机";
         var passwordText = draft.HasPassword ? "root 密码已保存" : "root 密码安装时生成";
         var prefix = isInstalled ? "已安装" : "已保存";
-        MySqlSettingsSummary = $"{prefix}：{portText} · {scopeText} · {passwordText}";
+        ShowSettingsSummary($"{prefix}：{portText} · {scopeText} · {passwordText}");
+    }
+
+    /// <summary>按照 PostgreSQL 该版本保存的初始化设置刷新摘要。</summary>
+    public void UpdatePostgreSqlSettings(
+        PostgreSqlSetupDraftSnapshot? draft,
+        int? installedPort = null,
+        string? installedSuperUserName = null)
+    {
+        if (draft is null)
+        {
+            HideVersionSettings();
+            return;
+        }
+
+        var isInstalled = IsInstalledPort(installedPort);
+
+        // 已安装实例的账号名以安装记录为准；常用配置里改名后摘要也能同步更新。
+        var accountName = isInstalled && !string.IsNullOrWhiteSpace(installedSuperUserName)
+            ? installedSuperUserName
+            : draft.SuperUserName;
+
+        if (!draft.Exists)
+        {
+            ShowSettingsSummary(isInstalled
+                ? $"已安装：超级用户 {accountName} · 端口 {installedPort} · 连接范围沿用原实例"
+                : "未设置：首次安装前会先确认端口、超级用户名和密码");
+            return;
+        }
+
+        var portText = BuildPortText(draft.Port, installedPort, isInstalled);
+        var scopeText = draft.AccessScope == PostgreSqlAccessScope.AnyHost
+            ? "允许任意主机"
+            : "仅本机";
+        var passwordText = draft.HasPassword ? "密码已保存" : "密码安装时生成";
+        var prefix = isInstalled ? "已安装" : "已保存";
+        ShowSettingsSummary(
+            $"{prefix}：超级用户 {accountName} · {portText} · {scopeText} · {passwordText}");
+    }
+
+    private static bool IsInstalledPort(int? installedPort) =>
+        installedPort is >= AppConstants.MinTcpPort and <= AppConstants.MaxTcpPort;
+
+    private static string BuildPortText(int? draftPort, int? installedPort, bool isInstalled) =>
+        isInstalled
+            ? draftPort is null
+                ? $"端口 {installedPort}（自动分配）"
+                : $"端口 {installedPort}"
+            : draftPort is int port
+                ? $"端口 {port}"
+                : "端口自动分配";
+
+    private void ShowSettingsSummary(string summary)
+    {
+        ShowVersionSettings = true;
+        VersionSettingsSummary = summary;
+    }
+
+    private void HideVersionSettings()
+    {
+        ShowVersionSettings = false;
+        VersionSettingsSummary = string.Empty;
     }
 
     // ------------------------------------------------------------ 安装进度

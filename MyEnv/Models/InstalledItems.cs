@@ -48,6 +48,27 @@ public sealed class InstalledService
     /// 旧记录或本地导入的已有实例可能为空，界面会提示“未记录”。
     /// </summary>
     public string MySqlActualVersion { get; set; } = string.Empty;
+
+    // ---------------- PostgreSQL 专用字段 ----------------
+    // 其他服务的安装记录不会用到这些字段，反序列化旧数据时它们保持默认值。
+
+    /// <summary>
+    /// 该实例的超级用户名。初始化时由 initdb 创建，之后可在常用配置中重命名。
+    /// 旧记录可能为空，此时按默认的 postgres 处理。
+    /// </summary>
+    public string PostgreSqlSuperUserName { get; set; } = string.Empty;
+
+    /// <summary>超级用户允许的连接来源。Unknown 表示本地导入的已有实例，未读取到原配置。</summary>
+    public PostgreSqlAccessScope PostgreSqlAccessScope { get; set; } = PostgreSqlAccessScope.Unknown;
+
+    /// <summary>是否在 data 目录中保存了用 DPAPI 加密的超级用户密码。</summary>
+    public bool HasStoredPostgreSqlPassword { get; set; }
+
+    /// <summary>
+    /// 初始化完成后从 SHOW server_version 读到的服务器实际版本。
+    /// 旧记录或本地导入的已有实例可能为空，界面会提示“未记录”。
+    /// </summary>
+    public string PostgreSqlActualVersion { get; set; } = string.Empty;
 }
 
 /// <summary>已安装的一个语言环境版本。</summary>

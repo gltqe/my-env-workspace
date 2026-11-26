@@ -36,6 +36,7 @@ public static class LocalVersionDetectorRegistry
     [
         new NginxLocalVersionDetector(),
         new MySqlLocalVersionDetector(),
+        new PostgreSqlLocalVersionDetector(),
         new RedisLocalVersionDetector(),
         new JavaLocalVersionDetector()
     ];
@@ -242,6 +243,22 @@ internal sealed class MySqlLocalVersionDetector : ILocalVersionDetector
         Version.TryParse(normalized, out var version) && version.Revision == 0 && version.Build >= 0
             ? $"{version.Major}.{version.Minor}.{version.Build}"
             : normalized;
+}
+
+/// <summary>
+/// PostgreSQL：postgres --version 输出例如 “postgres (PostgreSQL) 18.7”。
+/// 这里只查询版本，不读取或启动 data 目录，因此不会碰用户的数据库。
+/// </summary>
+internal sealed class PostgreSqlLocalVersionDetector : ProcessOutputVersionDetector
+{
+    public override string ComponentId => ComponentCatalog.PostgreSqlId;
+
+    protected override IReadOnlyList<string> Arguments => ["--version"];
+
+    protected override Regex VersionPattern { get; } =
+        new(
+            @"PostgreSQL\)\s*(?<version>\d+(?:\.\d+)+)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
 }
 
 /// <summary>

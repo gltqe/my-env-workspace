@@ -939,6 +939,7 @@ public sealed partial class MainWindow : Window
         LogViewerWindow.CloseAll();
         ConfigEditorWindow.CloseAll();
         MySqlCommonConfigWindow.CloseAll();
+        PostgreSqlCommonConfigWindow.CloseAll();
         RedisCommonConfigWindow.CloseAll();
 
         _host.Repository.SettingsChanged -= OnSettingsChanged;

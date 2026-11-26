@@ -3,7 +3,12 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     VerticalAlignment="Center"
-    IsTabStop="True">
+    IsTabStop="False">
+    <!--
+        显式关闭 Tab 焦点：HintIcon 通常是窗口里第一个可聚焦控件，
+        窗口打开时若自动获得焦点，会立刻弹出提示，形成“一打开就有一大段说明”的干扰。
+        提示只在鼠标悬浮时显示。
+    -->
     <!-- 使用 64px 帮助图标缩放到 14px 显示，高 DPI 下依然清晰 -->
     <Image
         Width="14"

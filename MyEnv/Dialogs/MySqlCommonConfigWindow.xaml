@@ -49,7 +49,7 @@
                         Text="MySQL" />
                     <controls:HintIcon
                         HorizontalAlignment="Right"
-                        Text="保存时会先校验配置；服务正在运行时会自动停止、应用配置并重新启动。任何一步失败都会还原原配置和原来的运行状态。"
+                        Text="保存后会自动重启服务使配置生效。"
                         VerticalAlignment="Center" />
                 </Grid>
 

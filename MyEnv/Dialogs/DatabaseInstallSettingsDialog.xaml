@@ -1,8 +1,7 @@
 <ContentDialog
-    x:Class="MyEnv.Dialogs.MySqlInstallSettingsDialog"
+    x:Class="MyEnv.Dialogs.DatabaseInstallSettingsDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="MySQL 初始化设置"
     CloseButtonText="取消"
     DefaultButton="Primary"
     PrimaryButtonClick="Dialog_PrimaryButtonClick"
@@ -33,7 +32,7 @@
                 Visibility="Collapsed" />
             <!--
                 校验错误放在顶部：窗口高度不足时 ContentDialog 会裁掉内容底部，
-                原先放在最底部的错误提示只能露出一半。放在顶部可以保证始终完整可见。
+                放在顶部可以保证始终完整可见。
             -->
             <TextBlock
                 x:Name="ErrorText"
@@ -67,20 +66,37 @@
         </StackPanel>
 
         <StackPanel
+            x:Name="SuperUserNamePanel"
+            Spacing="6"
+            Visibility="Collapsed">
+            <TextBlock
+                x:Name="SuperUserNameLabel"
+                Style="{StaticResource MetaLabelStyle}"
+                Text="超级用户名（可选）" />
+            <TextBox
+                x:Name="SuperUserNameTextBox"
+                MaxLength="63"
+                PlaceholderText="默认 postgres" />
+            <TextBlock
+                x:Name="SuperUserNameHintText"
+                FontSize="12"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap" />
+        </StackPanel>
+
+        <StackPanel
             x:Name="CredentialPanel"
             Spacing="10">
             <PasswordBox
                 x:Name="PasswordBox"
-                Header="root 密码（可选）"
                 PlaceholderText="留空则自动生成强密码" />
             <PasswordBox
                 x:Name="ConfirmPasswordBox"
-                Header="确认密码"
                 PlaceholderText="自动生成密码时可以留空" />
             <TextBlock
+                x:Name="PasswordHintText"
                 FontSize="12"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="留空时会在安装前生成 16 位随机密码并弹窗显示；密码使用 Windows DPAPI 加密保存在安装目录内，安装后可在服务页点击“查看 root 密码”。密码从未保存过时，忘记后只能重新初始化数据目录。"
                 TextWrapping="Wrap" />
         </StackPanel>
 
@@ -95,12 +111,14 @@
                 x:Name="ScopeRadioButtons"
                 MaxColumns="1">
                 <RadioButton Content="仅本机（localhost / 127.0.0.1）" />
-                <RadioButton Content="任意主机（root@'%'，允许远程连接）" />
+                <RadioButton
+                    x:Name="ScopeAnyHostRadioButton"
+                    Content="任意主机（允许远程连接）" />
             </RadioButtons>
             <TextBlock
+                x:Name="ScopeHintText"
                 FontSize="12"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="不修改时默认仅本机；选择“任意主机”后会额外创建 root@'%' 账号，请只在确实需要远程连接时使用。"
                 TextWrapping="Wrap" />
         </StackPanel>
     </StackPanel>

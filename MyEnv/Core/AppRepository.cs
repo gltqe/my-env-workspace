@@ -379,12 +379,26 @@ public sealed class AppRepository
         if (Settings.MenuCatalogVersion < AppConstants.MenuCatalogVersion)
         {
             Settings.EnabledServiceIds ??= [];
-            if (ComponentCatalog.Redis.IsAvailable &&
-                !Settings.EnabledServiceIds.Contains(
-                    ComponentCatalog.RedisId,
+            EnsureServiceEnabled(ComponentCatalog.PostgreSql);
+            EnsureServiceEnabled(ComponentCatalog.Redis);
+
+            // 新服务的菜单位置：PostgreSQL 排在 MySQL 后面、Redis 前面，
+            // 让数据库类组件保持相邻；老用户不需要手动调整顺序。
+            Settings.ServiceOrder ??= [];
+            if (!Settings.ServiceOrder.Contains(
+                    ComponentCatalog.PostgreSqlId,
                     StringComparer.OrdinalIgnoreCase))
             {
-                Settings.EnabledServiceIds.Add(ComponentCatalog.RedisId);
+                var redisIndex = Settings.ServiceOrder.FindIndex(item =>
+                    string.Equals(item, ComponentCatalog.RedisId, StringComparison.OrdinalIgnoreCase));
+                if (redisIndex >= 0)
+                {
+                    Settings.ServiceOrder.Insert(redisIndex, ComponentCatalog.PostgreSqlId);
+                }
+                else
+                {
+                    Settings.ServiceOrder.Add(ComponentCatalog.PostgreSqlId);
+                }
             }
 
             Settings.MenuCatalogVersion = AppConstants.MenuCatalogVersion;
@@ -401,6 +415,18 @@ public sealed class AppRepository
             Settings.ServiceOrder, ComponentCatalog.Services.Select(item => item.Id));
         Settings.LanguageOrder = NormalizeOrder(
             Settings.LanguageOrder, ComponentCatalog.Languages.Select(item => item.Id));
+
+        // 菜单迁移只负责“把新支持的服务补进列表”，是否可用仍以组件清单为准。
+        void EnsureServiceEnabled(ComponentDefinition definition)
+        {
+            if (definition.IsAvailable &&
+                !Settings.EnabledServiceIds.Contains(
+                    definition.Id,
+                    StringComparer.OrdinalIgnoreCase))
+            {
+                Settings.EnabledServiceIds.Add(definition.Id);
+            }
+        }
 
         // 配置文件可能被手动修改成不存在的枚举值，回退到默认保留时间。
         if (!Enum.IsDefined(Settings.ArchiveRetention))

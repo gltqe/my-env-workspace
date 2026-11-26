@@ -289,13 +289,13 @@
                                 “常用配置”放在“修改配置文件”前面，日常改几个参数时可以直接用表单。
                             -->
                             <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
-                                <!-- MySQL / Redis：把常用参数集中到一张表单里，一次保存并应用 -->
+                                <!-- MySQL / PostgreSQL / Redis：把常用参数集中到一张表单里，一次保存并应用 -->
                                 <Button
                                     x:Name="CommonConfigButton"
                                     Click="CommonConfigButton_Click"
                                     Content="常用配置"
                                     Style="{StaticResource CardButtonStyle}"
-                                    ToolTipService.ToolTip="快速修改 MySQL / Redis 的常用参数"
+                                    ToolTipService.ToolTip="快速修改 MySQL / PostgreSQL / Redis 的常用参数"
                                     Visibility="Collapsed" />
                                 <Button
                                     Click="EditConfigButton_Click"
@@ -315,7 +315,7 @@
                                     Content="修改进程名"
                                     Style="{StaticResource CardButtonStyle}"
                                     ToolTipService.ToolTip="重命名 nginx.exe，便于在任务管理器中区分多个实例" />
-                                <!-- MySQL：一个入口同时完成“查看已保存密码”和“更新密码记录 / 同步修改数据库密码” -->
+                                <!-- MySQL / PostgreSQL：一个入口同时完成“查看已保存密码”和“更新密码记录 / 同步修改数据库密码”，文案由页面按组件切换 -->
                                 <Button
                                     x:Name="RootPasswordButton"
                                     Click="RootPasswordButton_Click"

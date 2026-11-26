@@ -21,6 +21,8 @@ public sealed class AppHost
 
     public MySqlService MySqlService { get; }
 
+    public PostgreSqlService PostgreSqlService { get; }
+
     public RedisService RedisService { get; }
 
     public ServiceManager ServiceManager { get; }
@@ -31,6 +33,9 @@ public sealed class AppHost
 
     /// <summary>MySQL 按版本保存的初始化设置草稿。</summary>
     public MySqlSetupDraftStore MySqlSetupDrafts { get; }
+
+    /// <summary>PostgreSQL 按版本保存的初始化设置草稿。</summary>
+    public PostgreSqlSetupDraftStore PostgreSqlSetupDrafts { get; }
 
     /// <summary>后台安装任务调度器。任务生命周期独立于安装页，切换页面不会中断。</summary>
     public InstallJobManager InstallJobManager { get; }
@@ -44,11 +49,13 @@ public sealed class AppHost
         DownloadService downloadService,
         NginxService nginxService,
         MySqlService mySqlService,
+        PostgreSqlService postgreSqlService,
         RedisService redisService,
         ServiceManager serviceManager,
         JavaEnvironmentService javaEnvironmentService,
         LanguageManager languageManager,
         MySqlSetupDraftStore mySqlSetupDrafts,
+        PostgreSqlSetupDraftStore postgreSqlSetupDrafts,
         InstallJobManager installJobManager,
         DataRootManager dataRootManager)
     {
@@ -57,11 +64,13 @@ public sealed class AppHost
         DownloadService = downloadService;
         NginxService = nginxService;
         MySqlService = mySqlService;
+        PostgreSqlService = postgreSqlService;
         RedisService = redisService;
         ServiceManager = serviceManager;
         JavaEnvironmentService = javaEnvironmentService;
         LanguageManager = languageManager;
         MySqlSetupDrafts = mySqlSetupDrafts;
+        PostgreSqlSetupDrafts = postgreSqlSetupDrafts;
         InstallJobManager = installJobManager;
         DataRootManager = dataRootManager;
     }
@@ -80,17 +89,20 @@ public sealed class AppHost
         var downloadService = new DownloadService();
         var nginxService = new NginxService(repository, portService);
         var mySqlService = new MySqlService(repository, portService);
+        var postgreSqlService = new PostgreSqlService(repository, portService);
         var redisService = new RedisService(repository, portService);
 
-        // 安装页草稿同时被安装对话框和 MySQL 模块使用：模块卸载时会清除对应版本的草稿，
+        // 安装页草稿同时被安装对话框和服务模块使用：模块卸载时会清除对应版本的草稿，
         // 所以要在创建模块之前先建好。
         var mySqlSetupDrafts = new MySqlSetupDraftStore(repository);
+        var postgreSqlSetupDrafts = new PostgreSqlSetupDraftStore(repository);
 
         // 每个软件一个模块：ServiceManager 只依赖统一接口，新增软件时只需注册新模块。
         var serviceModules = new ServiceModuleRegistry(
         [
             new NginxServiceModule(nginxService),
             new MySqlServiceModule(mySqlService, mySqlSetupDrafts),
+            new PostgreSqlServiceModule(postgreSqlService, postgreSqlSetupDrafts),
             new RedisServiceModule(redisService)
         ]);
         var serviceManager = new ServiceManager(
@@ -119,11 +131,13 @@ public sealed class AppHost
             downloadService,
             nginxService,
             mySqlService,
+            postgreSqlService,
             redisService,
             serviceManager,
             javaEnvironmentService,
             languageManager,
             mySqlSetupDrafts,
+            postgreSqlSetupDrafts,
             installJobManager,
             dataRootManager);
         return Current;

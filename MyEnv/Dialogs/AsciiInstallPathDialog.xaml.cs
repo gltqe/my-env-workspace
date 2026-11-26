@@ -1,12 +1,11 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using MyEnv.Core;
-using MyEnv.Services;
 
 namespace MyEnv.Dialogs;
 
-/// <summary>MySQL 安装路径包含非 ASCII 字符时，用户选择的处理方式。</summary>
-public enum MySqlInstallPathChoice
+/// <summary>安装路径包含非 ASCII 字符时，用户选择的处理方式。</summary>
+public enum AsciiInstallPathChoice
 {
     /// <summary>换一个纯英文的安装目录。</summary>
     CustomDirectory,
@@ -19,12 +18,13 @@ public enum MySqlInstallPathChoice
 }
 
 /// <summary>
-/// MySQL 8.4 / 9.7 的默认安装目录包含中文时显示的处理对话框。
+/// MySQL / PostgreSQL 的默认安装目录包含中文时显示的处理对话框。
 /// 同时提供“更换安装目录”“迁移 MyEnvHome”“仍然用当前目录安装”三种选择，
 /// 用户不做任何路径调整也可以继续，程序不会因为路径问题强行阻止安装。
 /// </summary>
-public sealed partial class MySqlAsciiPathDialog : ContentDialog
+public sealed partial class AsciiInstallPathDialog : ContentDialog
 {
+    private readonly string _displayName;
     private readonly string _version;
     private readonly string _dataRoot;
 
@@ -32,7 +32,7 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
     private string? _selectedDataRoot;
     private string? _targetExecutable;
 
-    public MySqlAsciiPathDialog(
+    public AsciiInstallPathDialog(
         string displayName,
         string version,
         string defaultInstallPath,
@@ -40,14 +40,20 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
     {
         InitializeComponent();
 
+        _displayName = displayName;
         _version = version;
         _dataRoot = dataRoot;
 
+        Title = $"{displayName} 安装路径包含中文";
         IntroText.Text = $"{displayName} {version} 无法从包含中文或其他非 ASCII 字符的目录运行。"
                          + "当前默认安装目录不符合要求，你可以更换安装目录，或者把整个 MyEnvHome 迁移到英文路径。";
         DefaultInstallPathText.Text = defaultInstallPath;
+        CustomDirectoryRadioButton.Content = $"更换 {displayName} 安装目录（推荐）";
+        UseCurrentHintText.Text =
+            $"{displayName} {version} 无法从包含中文的目录运行，选择此项仍会开始安装，"
+            + "但初始化阶段可能失败并提示路径问题。";
 
-        // 默认选中推荐方案“更换 MySQL 安装目录”，用户需要主动选择纯英文的父目录。
+        // 默认选中推荐方案“更换安装目录”，用户需要主动选择纯英文的父目录。
         // 仍然保留“迁移整个 MyEnvHome”和“仍然使用当前目录”，不做强制阻断。
         CustomDirectoryRadioButton.IsChecked = true;
         InitializeExecutableChoice();
@@ -59,8 +65,8 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
     }
 
     /// <summary>用户选择的处理方式。</summary>
-    public MySqlInstallPathChoice Choice { get; private set; } =
-        MySqlInstallPathChoice.CustomDirectory;
+    public AsciiInstallPathChoice Choice { get; private set; } =
+        AsciiInstallPathChoice.CustomDirectory;
 
     /// <summary>自定义安装目录的最终路径（父目录 + 版本号）；其他选择时为 null。</summary>
     public string? CustomInstallDirectory { get; private set; }
@@ -295,7 +301,7 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
                 return;
             }
 
-            Choice = MySqlInstallPathChoice.CustomDirectory;
+            Choice = AsciiInstallPathChoice.CustomDirectory;
             CustomInstallDirectory = target;
             HideError();
             return;
@@ -325,18 +331,18 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
                 MoveExecutable = true;
             }
 
-            Choice = MySqlInstallPathChoice.MigrateDataRoot;
+            Choice = AsciiInstallPathChoice.MigrateDataRoot;
             NewDataRoot = target;
             HideError();
             return;
         }
 
-        Choice = MySqlInstallPathChoice.UseCurrentDirectory;
+        Choice = AsciiInstallPathChoice.UseCurrentDirectory;
         HideError();
     }
 
     /// <summary>
-    /// 把用户选择的父目录和版本号拼成最终安装目录，并检查路径是否符合 MySQL 的要求。
+    /// 把用户选择的父目录和版本号拼成最终安装目录，并检查路径是否符合数据库组件的要求。
     /// </summary>
     private bool TryBuildCustomInstallPath(out string target, out string error)
     {
@@ -361,7 +367,7 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
             return false;
         }
 
-        if (!MySqlService.IsAsciiPath(target))
+        if (!IsAsciiPath(target))
         {
             error = $"安装目录仍然包含中文或其他非 ASCII 字符：{target}。请重新选择纯英文路径。";
             return false;
@@ -407,7 +413,7 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
             return false;
         }
 
-        if (!MySqlService.IsAsciiPath(target))
+        if (!IsAsciiPath(target))
         {
             error = $"MyEnvHome 的完整路径仍然包含中文或其他非 ASCII 字符：{target}。请重新选择纯英文路径。";
             return false;
@@ -459,6 +465,10 @@ public sealed partial class MySqlAsciiPathDialog : ContentDialog
             return selectedDirectory;
         }
     }
+
+    /// <summary>数据库组件安装目录只允许 ASCII，避免 initdb / mysqld 丢失参数或无法创建文件。</summary>
+    private static bool IsAsciiPath(string path) =>
+        path.All(character => character <= 0x7F);
 
     private void ShowError(string message)
     {

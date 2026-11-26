@@ -55,7 +55,12 @@ public sealed class AppSettings
             .ToList();
 
     public List<string> ServiceOrder { get; set; } =
-        [ComponentCatalog.NginxId, ComponentCatalog.MysqlId, ComponentCatalog.RedisId];
+        [
+            ComponentCatalog.NginxId,
+            ComponentCatalog.MysqlId,
+            ComponentCatalog.PostgreSqlId,
+            ComponentCatalog.RedisId
+        ];
 
     public List<string> LanguageOrder { get; set; } =
         [ComponentCatalog.JavaId, ComponentCatalog.PythonId, ComponentCatalog.RustId];

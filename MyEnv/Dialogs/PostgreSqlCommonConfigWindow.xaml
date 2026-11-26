@@ -1,0 +1,214 @@
+<Window
+    x:Class="MyEnv.Dialogs.PostgreSqlCommonConfigWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:MyEnv.Controls"
+    Title="PostgreSQL 常用配置">
+    <Grid x:Name="RootGrid" Background="Transparent">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 自定义标题栏：整个区域可拖动窗口，系统的最小化 / 关闭按钮绘制在右侧 -->
+        <Grid
+            x:Name="TitleBarDragRegion"
+            Grid.Row="0"
+            Padding="16,0,152,0"
+            Background="Transparent">
+            <StackPanel
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="10"
+                IsHitTestVisible="False">
+                <Image Width="18" Height="18" Source="Assets/app.png" />
+                <TextBlock
+                    x:Name="TitleBarText"
+                    VerticalAlignment="Center"
+                    FontSize="12"
+                    FontWeight="SemiBold"
+                    Text="PostgreSQL 常用配置" />
+            </StackPanel>
+        </Grid>
+
+        <ScrollViewer
+            Grid.Row="1"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel
+                Margin="20,8,20,0"
+                Spacing="16">
+                <Grid>
+                    <TextBlock
+                        x:Name="ServiceText"
+                        VerticalAlignment="Center"
+                        FontSize="16"
+                        FontWeight="SemiBold"
+                        Text="PostgreSQL" />
+                    <controls:HintIcon
+                        HorizontalAlignment="Right"
+                        Text="保存后会自动重启服务使配置生效。postgresql.auto.conf 中已有的同名参数会一起更新，避免被覆盖。"
+                        VerticalAlignment="Center" />
+                </Grid>
+
+                <Border Style="{StaticResource CardStyle}">
+                    <Grid ColumnSpacing="16" RowSpacing="14">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="端口（port）" />
+                                <controls:HintIcon Text="同时更新 postgresql.auto.conf 中已有的端口。服务运行中保存时会先停止并重新启动。" />
+                            </StackPanel>
+                            <NumberBox
+                                x:Name="PortNumberBox"
+                                HorizontalAlignment="Stretch"
+                                SmallChange="1"
+                                SpinButtonPlacementMode="Hidden" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="超级用户名" />
+                                <controls:HintIcon Text="初始化时创建的管理员账号名。修改后会连接数据库真正重命名该角色，需要当前保存的密码。只能使用小写字母、数字和下划线，且不能以数字开头；不能使用 public 或 pg_ 开头的名称。" />
+                            </StackPanel>
+                            <TextBox
+                                x:Name="SuperUserNameTextBox"
+                                MaxLength="63"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="1" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="超级用户密码" />
+                                <controls:HintIcon Text="明文显示当前保存的密码，留空表示不修改。本地导入的实例或密码在外部被修改过时，请用服务页的密码入口同步。修改超级用户名时必须先有当前密码。" />
+                            </StackPanel>
+                            <TextBox
+                                x:Name="PostgresPasswordTextBox"
+                                FontFamily="Consolas"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="最大连接数（max_connections）" />
+                                <controls:HintIcon Text="PostgreSQL 同时允许的最大客户端连接数，默认 100。" />
+                            </StackPanel>
+                            <NumberBox
+                                x:Name="MaxConnectionsNumberBox"
+                                HorizontalAlignment="Stretch"
+                                SmallChange="1"
+                                SpinButtonPlacementMode="Hidden" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="2" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="共享缓冲区（shared_buffers）" />
+                                <controls:HintIcon Text="数据库服务器使用的共享内存缓存，支持 K / M / G 后缀，例如 128MB、1GB。" />
+                            </StackPanel>
+                            <TextBox
+                                x:Name="SharedBuffersTextBox"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="2" Grid.Column="1" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="排序内存（work_mem）" />
+                                <controls:HintIcon Text="每个排序或哈希操作可用的内存，支持 K / M / G 后缀，例如 4MB。" />
+                            </StackPanel>
+                            <TextBox
+                                x:Name="WorkMemTextBox"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="3" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="维护内存（maintenance_work_mem）" />
+                                <controls:HintIcon Text="VACUUM、CREATE INDEX 等维护操作可用的内存，例如 64MB。" />
+                            </StackPanel>
+                            <TextBox
+                                x:Name="MaintenanceWorkMemTextBox"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="3" Grid.Column="1" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="系统缓存估计（effective_cache_size）" />
+                                <controls:HintIcon Text="查询规划器对操作系统文件缓存规模的估计，例如 4GB。不会真正占用内存。" />
+                            </StackPanel>
+                            <TextBox
+                                x:Name="EffectiveCacheSizeTextBox"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="4" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="默认时区（timezone）" />
+                                <controls:HintIcon Text="可以留空使用系统时区，或填写 Asia/Shanghai、UTC 这样的名称。" />
+                            </StackPanel>
+                            <TextBox
+                                x:Name="TimeZoneTextBox"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="4" Grid.Column="1" Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="慢查询阈值（毫秒，log_min_duration_statement）" />
+                                <controls:HintIcon Text="-1 表示关闭；0 表示记录所有语句；大于 0 时记录执行时间超过该毫秒数的语句。" />
+                            </StackPanel>
+                            <NumberBox
+                                x:Name="LogMinDurationNumberBox"
+                                HorizontalAlignment="Stretch"
+                                SmallChange="100"
+                                SpinButtonPlacementMode="Hidden" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 底部操作区：错误信息直接显示，属于必须立刻看到的反馈，不做成问号 -->
+        <Grid
+            Grid.Row="2"
+            Margin="20,12,20,16"
+            ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock
+                x:Name="ErrorText"
+                VerticalAlignment="Center"
+                FontSize="12"
+                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
+
+            <StackPanel
+                Grid.Column="1"
+                Orientation="Horizontal"
+                Spacing="8">
+                <Button
+                    Click="CancelButton_Click"
+                    Content="取消"
+                    Style="{StaticResource CardButtonStyle}" />
+                <Button
+                    Click="SaveButton_Click"
+                    Content="保存并应用"
+                    Style="{StaticResource AccentButtonStyle}" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

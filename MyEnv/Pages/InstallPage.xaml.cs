@@ -60,7 +60,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         {
             PageTitleText.Text = "安装新版本";
             PageSubtitleText.Text = "该组件暂未支持安装。";
-            App.ShowToast("当前版本只支持安装 Nginx、MySQL、Redis 和 Java。", InfoBarSeverity.Warning);
+            App.ShowToast("当前版本只支持安装 Nginx、MySQL、PostgreSQL、Redis 和 Java。", InfoBarSeverity.Warning);
             return;
         }
 
@@ -187,7 +187,7 @@ public sealed partial class InstallPage : Page, IComponentPage
                 IsInstalled = _host.Repository.IsVersionInstalled(_definition.Id, version.Version)
             };
             item.SetDownload(FindDownload(_selectedSource, version.Version));
-            UpdateMySqlItemSettings(item);
+            UpdateItemSettings(item);
             _items.Add(item);
         }
 
@@ -213,16 +213,37 @@ public sealed partial class InstallPage : Page, IComponentPage
         _definition is not null &&
         string.Equals(_definition.Id, ComponentCatalog.MysqlId, StringComparison.OrdinalIgnoreCase);
 
-    // ------------------------------------------------------------ MySQL 安装设置（按版本）
+    private bool IsPostgreSql =>
+        _definition is not null &&
+        string.Equals(_definition.Id, ComponentCatalog.PostgreSqlId, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>数据库组件都需要确认安装路径和管理员密码，共用同一套安装设置流程。</summary>
+    private bool IsDatabase => IsMySql || IsPostgreSql;
+
+    /// <summary>当前数据库组件是否允许该安装路径。PostgreSQL 全部版本都要求 ASCII。</summary>
+    private bool IsPathSupportedForCurrentComponent(string version, string path) =>
+        IsPostgreSql
+            ? PostgreSqlService.IsPathSupported(version, path)
+            : MySqlService.IsPathSupported(version, path);
+
+    private string BuildUnsupportedPathMessageForCurrentComponent(string version, string path) =>
+        IsPostgreSql
+            ? PostgreSqlService.BuildUnsupportedPathMessage(version, path)
+            : MySqlService.BuildUnsupportedPathMessage(version, path);
+
+    private string CurrentDatabaseProductName =>
+        _definition?.DisplayName ?? (IsPostgreSql ? "PostgreSQL" : "MySQL");
+
+    // ------------------------------------------------------------ 数据库安装设置（按版本）
 
     /// <summary>
-    /// 确认 MySQL 的安装目录。
+    /// 确认 MySQL / PostgreSQL 的安装目录。
     /// 下载安装和复制导入时，如果默认安装目录包含中文，会让用户选择“更换目录 / 迁移 MyEnvHome / 仍然继续”，
     /// 不会强制阻断安装。返回值中的字符串是自定义安装目录，null 表示使用默认目录；
     /// ExecutableRelocationScheduled 表示已经安排“安装完成后退出并迁移 MyEnv.exe”。
     /// </summary>
     private async Task<(bool Proceed, string? InstallDirectory, bool ExecutableRelocationScheduled)>
-        ResolveMySqlInstallDirectoryAsync(SupportedVersion version)
+        ResolveDatabaseInstallDirectoryAsync(SupportedVersion version)
     {
         if (_definition is null)
         {
@@ -230,12 +251,12 @@ public sealed partial class InstallPage : Page, IComponentPage
         }
 
         var defaultInstallPath = _host.Repository.GetServiceInstallPath(_definition, version);
-        if (MySqlService.IsPathSupported(version.Version, defaultInstallPath))
+        if (IsPathSupportedForCurrentComponent(version.Version, defaultInstallPath))
         {
             return (true, null, false);
         }
 
-        var pathDialog = new MySqlAsciiPathDialog(
+        var pathDialog = new AsciiInstallPathDialog(
             _definition.DisplayName,
             version.Version,
             defaultInstallPath,
@@ -251,10 +272,10 @@ public sealed partial class InstallPage : Page, IComponentPage
 
         switch (pathDialog.Choice)
         {
-            case MySqlInstallPathChoice.CustomDirectory:
+            case AsciiInstallPathChoice.CustomDirectory:
                 return (true, pathDialog.CustomInstallDirectory, false);
 
-            case MySqlInstallPathChoice.MigrateDataRoot:
+            case AsciiInstallPathChoice.MigrateDataRoot:
                 var newDataRoot = pathDialog.NewDataRoot;
                 if (string.IsNullOrWhiteSpace(newDataRoot))
                 {
@@ -326,10 +347,10 @@ public sealed partial class InstallPage : Page, IComponentPage
 
                 // 迁移后默认安装目录已经变成新位置，这里再校验一次，避免版本号本身包含非 ASCII 字符。
                 var migratedPath = _host.Repository.GetServiceInstallPath(_definition, version);
-                if (!MySqlService.IsPathSupported(version.Version, migratedPath))
+                if (!IsPathSupportedForCurrentComponent(version.Version, migratedPath))
                 {
                     ShowInfoBar(
-                        MySqlService.BuildUnsupportedPathMessage(version.Version, migratedPath),
+                        BuildUnsupportedPathMessageForCurrentComponent(version.Version, migratedPath),
                         InfoBarSeverity.Error);
                     return (false, null, false);
                 }
@@ -350,17 +371,18 @@ public sealed partial class InstallPage : Page, IComponentPage
         SupportedVersion version,
         string folder)
     {
-        if (MySqlService.IsPathSupported(version.Version, folder))
+        if (IsPathSupportedForCurrentComponent(version.Version, folder))
         {
             return true;
         }
 
+        var displayName = CurrentDatabaseProductName;
         var dialog = new ContentDialog
         {
-            Title = "该目录无法运行当前 MySQL 版本",
-            Content = MySqlService.BuildUnsupportedPathMessage(version.Version, folder)
+            Title = $"该目录无法运行当前 {displayName} 版本",
+            Content = BuildUnsupportedPathMessageForCurrentComponent(version.Version, folder)
                       + Environment.NewLine + Environment.NewLine
-                      + "“直接使用原目录”不能更换安装路径，导入后需要手动把 MySQL 移到英文目录才能启动。是否继续导入？",
+                      + $"“直接使用原目录”不能更换安装路径，导入后需要手动把 {displayName} 移到英文目录才能启动。是否继续导入？",
             PrimaryButtonText = "仍然导入",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Close,
@@ -386,7 +408,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         }
 
         var draft = _host.MySqlSetupDrafts.Load(version.Version);
-        var suggestedPort = await SuggestMySqlPortAsync(version.Version);
+        var suggestedPort = await SuggestDatabasePortAsync(version.Version);
 
         // SuggestMySqlPortAsync 在保存的端口仍然可用时会原样返回；
         // 返回值不同说明端口被其他程序或版本占用，必须让用户确认新的端口。
@@ -445,13 +467,16 @@ public sealed partial class InstallPage : Page, IComponentPage
             return (false, null);
         }
 
-        var dialog = new MySqlInstallSettingsDialog(
-            _definition.DisplayName,
-            version.Version,
-            requiresInitialization,
-            _host.MySqlSetupDrafts.Load(version.Version),
-            await SuggestMySqlPortAsync(version.Version),
-            portWarning: portWarning)
+        var draft = _host.MySqlSetupDrafts.Load(version.Version);
+        var suggestedPort = await SuggestDatabasePortAsync(version.Version);
+        var dialog = new DatabaseInstallSettingsDialog(
+            CreateMySqlInstallDialogContext(
+                version,
+                requiresInitialization,
+                draft,
+                portWarning,
+                suggestedPort),
+            MySqlService.ValidatePassword)
         {
             XamlRoot = XamlRoot
         };
@@ -463,7 +488,9 @@ public sealed partial class InstallPage : Page, IComponentPage
 
         var port = dialog.Port;
         var password = dialog.Password;
-        var scope = dialog.RootAccessScope;
+        var scope = dialog.AllowAnyHost
+            ? MySqlRootAccessScope.AnyHost
+            : MySqlRootAccessScope.LocalOnly;
         _host.MySqlSetupDrafts.Save(version.Version, port, scope, password);
 
         if (requiresInitialization && string.IsNullOrEmpty(password))
@@ -492,51 +519,229 @@ public sealed partial class InstallPage : Page, IComponentPage
     }
 
     /// <summary>
-    /// 版本行内“设置”按钮：只保存设置，不开始安装。
-    /// 返回 true 表示设置已保存，调用方需要刷新该行的摘要。
+    /// 得到本次安装使用的 PostgreSQL 选项。
+    /// 保存过设置且端口仍然可用时直接复用，否则让用户确认端口、超级用户名、密码和连接范围。
     /// </summary>
-    private async Task<bool> EditMySqlSettingsAsync(SupportedVersion version)
+    private async Task<(bool Success, PostgreSqlInstallOptions? Options)>
+        ResolvePostgreSqlInstallOptionsAsync(
+            SupportedVersion version,
+            bool requiresInitialization,
+            string? customInstallDirectory)
+    {
+        if (!IsPostgreSql)
+        {
+            return (true, null);
+        }
+
+        var draft = _host.PostgreSqlSetupDrafts.Load(version.Version);
+        var suggestedPort = await SuggestDatabasePortAsync(version.Version);
+        var savedPortUnavailable = draft.Exists &&
+                                   draft.Port is int savedPort &&
+                                   suggestedPort != savedPort;
+
+        if (draft.Exists && !savedPortUnavailable)
+        {
+            var (passwordReady, password) = await EnsurePostgreSqlPasswordAsync(
+                version.Version,
+                requiresInitialization,
+                draft);
+            if (!passwordReady)
+            {
+                return (false, null);
+            }
+
+            return (true, new PostgreSqlInstallOptions
+            {
+                SuperUserName = draft.SuperUserName,
+                Port = draft.Port,
+                PostgresPassword = password,
+                AccessScope = requiresInitialization
+                    ? draft.AccessScope
+                    : PostgreSqlAccessScope.Unknown,
+                InstallDirectory = customInstallDirectory
+            });
+        }
+
+        var warning = savedPortUnavailable
+            ? $"该版本保存的端口 {draft.Port} 已被其他程序或版本占用，" +
+              (suggestedPort is int freePort
+                  ? $"已为你预选空闲端口 {freePort}。"
+                  : "暂时没有找到空闲端口，请手动填写。")
+            : null;
+
+        return await PromptPostgreSqlInstallOptionsAsync(
+            version,
+            requiresInitialization,
+            customInstallDirectory,
+            warning);
+    }
+
+    /// <summary>
+    /// 弹出 PostgreSQL 该版本的初始化设置对话框；确认后保存草稿，并返回本次安装捕获的选项。
+    /// 密码留空时在这里生成并展示，避免安装完成后用户拿不到实际密码。
+    /// </summary>
+    private async Task<(bool Success, PostgreSqlInstallOptions? Options)>
+        PromptPostgreSqlInstallOptionsAsync(
+            SupportedVersion version,
+            bool requiresInitialization,
+            string? customInstallDirectory,
+            string? portWarning)
     {
         if (_definition is null)
         {
-            return false;
+            return (false, null);
         }
 
-        var draft = _host.MySqlSetupDrafts.Load(version.Version);
-        var suggestedPort = await SuggestMySqlPortAsync(version.Version);
-
-        // 这里只是保存设置，不会立即安装，所以端口原样显示用户上次保存的值。
-        // 如果它刚好被占用，只给出提示，不能悄悄换成别的端口，否则用户会以为设置丢了。
-        var portWarning = draft.Exists &&
-                          draft.Port is int savedPort &&
-                          suggestedPort != savedPort
-            ? $"该版本保存的端口 {savedPort} 当前被占用（可能是另一个 MySQL 实例）。"
-              + "这里仍按保存值显示；点击安装时会重新检查，并让你确认可用端口。"
-            : null;
-
-        var dialog = new MySqlInstallSettingsDialog(
-            _definition.DisplayName,
-            version.Version,
-            requiresInitialization: true,
-            draft,
-            draft.Port,
-            settingsOnly: true,
-            portWarning: portWarning)
+        var draft = _host.PostgreSqlSetupDrafts.Load(version.Version);
+        var suggestedPort = await SuggestDatabasePortAsync(version.Version);
+        var dialog = new DatabaseInstallSettingsDialog(
+            CreatePostgreSqlInstallDialogContext(
+                version,
+                requiresInitialization,
+                draft,
+                portWarning,
+                suggestedPort),
+            PostgreSqlService.ValidatePassword)
         {
             XamlRoot = XamlRoot
         };
 
         if (await dialog.ShowAsync() != ContentDialogResult.Primary)
         {
+            return (false, null);
+        }
+
+        var port = dialog.Port;
+        var password = dialog.Password;
+        var superUserName = PostgreSqlService.NormalizeSuperUserName(dialog.SuperUserName);
+        var scope = dialog.AllowAnyHost
+            ? PostgreSqlAccessScope.AnyHost
+            : PostgreSqlAccessScope.LocalOnly;
+        _host.PostgreSqlSetupDrafts.Save(
+            version.Version,
+            superUserName,
+            port,
+            scope,
+            password);
+
+        if (requiresInitialization && string.IsNullOrEmpty(password))
+        {
+            var (passwordReady, generatedPassword) = await EnsurePostgreSqlPasswordAsync(
+                version.Version,
+                requiresInitialization: true,
+                _host.PostgreSqlSetupDrafts.Load(version.Version));
+            if (!passwordReady)
+            {
+                return (false, null);
+            }
+
+            password = generatedPassword;
+        }
+
+        return (true, new PostgreSqlInstallOptions
+        {
+            SuperUserName = superUserName,
+            Port = port,
+            PostgresPassword = password,
+            AccessScope = requiresInitialization
+                ? scope
+                : PostgreSqlAccessScope.Unknown,
+            InstallDirectory = customInstallDirectory
+        });
+    }
+
+    /// <summary>
+    /// 版本行内“设置”按钮：只保存设置，不开始安装。
+    /// 返回 true 表示设置已保存，调用方需要刷新该行的摘要。
+    /// </summary>
+    private async Task<bool> EditVersionSettingsAsync(SupportedVersion version)
+    {
+        if (_definition is null)
+        {
             return false;
         }
 
-        _host.MySqlSetupDrafts.Save(
-            version.Version,
-            dialog.Port,
-            dialog.RootAccessScope,
-            dialog.Password);
-        return true;
+        if (IsMySql)
+        {
+            var draft = _host.MySqlSetupDrafts.Load(version.Version);
+            var suggestedPort = await SuggestDatabasePortAsync(version.Version);
+
+            // 这里只是保存设置，不会立即安装，所以端口原样显示用户上次保存的值。
+            // 如果它刚好被占用，只给出提示，不能悄悄换成别的端口，否则用户会以为设置丢了。
+            var portWarning = draft.Exists &&
+                              draft.Port is int savedPort &&
+                              suggestedPort != savedPort
+                ? $"该版本保存的端口 {savedPort} 当前被占用（可能是另一个 MySQL 实例）。"
+                  + "这里仍按保存值显示；点击安装时会重新检查，并让你确认可用端口。"
+                : null;
+
+            var dialog = new DatabaseInstallSettingsDialog(
+                CreateMySqlInstallDialogContext(
+                    version,
+                    requiresInitialization: true,
+                    draft,
+                    portWarning,
+                    suggestedPort: draft.Port,
+                    settingsOnly: true),
+                MySqlService.ValidatePassword)
+            {
+                XamlRoot = XamlRoot
+            };
+
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return false;
+            }
+
+            _host.MySqlSetupDrafts.Save(
+                version.Version,
+                dialog.Port,
+                dialog.AllowAnyHost ? MySqlRootAccessScope.AnyHost : MySqlRootAccessScope.LocalOnly,
+                dialog.Password);
+            return true;
+        }
+
+        if (IsPostgreSql)
+        {
+            var draft = _host.PostgreSqlSetupDrafts.Load(version.Version);
+            var suggestedPort = await SuggestDatabasePortAsync(version.Version);
+            var portWarning = draft.Exists &&
+                              draft.Port is int savedPort &&
+                              suggestedPort != savedPort
+                ? $"该版本保存的端口 {savedPort} 当前被占用（可能是另一个 PostgreSQL 实例）。"
+                  + "这里仍按保存值显示；点击安装时会重新检查，并让你确认可用端口。"
+                : null;
+
+            var dialog = new DatabaseInstallSettingsDialog(
+                CreatePostgreSqlInstallDialogContext(
+                    version,
+                    requiresInitialization: true,
+                    draft,
+                    portWarning,
+                    suggestedPort: draft.Port,
+                    settingsOnly: true),
+                PostgreSqlService.ValidatePassword)
+            {
+                XamlRoot = XamlRoot
+            };
+
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return false;
+            }
+
+            _host.PostgreSqlSetupDrafts.Save(
+                version.Version,
+                PostgreSqlService.NormalizeSuperUserName(dialog.SuperUserName),
+                dialog.Port,
+                dialog.AllowAnyHost
+                    ? PostgreSqlAccessScope.AnyHost
+                    : PostgreSqlAccessScope.LocalOnly,
+                dialog.Password);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -559,7 +764,11 @@ public sealed partial class InstallPage : Page, IComponentPage
         }
 
         var password = MySqlService.GenerateDefaultPassword();
-        var passwordDialog = new GeneratedPasswordDialog(version, password)
+        var passwordDialog = new GeneratedPasswordDialog(
+            CurrentDatabaseProductName,
+            version,
+            password,
+            "root")
         {
             XamlRoot = XamlRoot
         };
@@ -573,10 +782,53 @@ public sealed partial class InstallPage : Page, IComponentPage
         return (true, password);
     }
 
-    /// <summary>把某个 MySQL 版本保存的设置同步到版本行的摘要。</summary>
-    private void UpdateMySqlItemSettings(InstallVersionItem item)
+    /// <summary>
+    /// 确保首次初始化有超级用户密码：草稿里有密码就直接用；
+    /// 没有时生成强密码并弹窗让用户复制，确认后写回该版本的草稿。
+    /// </summary>
+    private async Task<(bool Success, string Password)> EnsurePostgreSqlPasswordAsync(
+        string version,
+        bool requiresInitialization,
+        PostgreSqlSetupDraftSnapshot draft)
     {
-        if (!IsMySql)
+        if (!requiresInitialization)
+        {
+            return (true, string.Empty);
+        }
+
+        if (draft.HasPassword)
+        {
+            return (true, draft.PostgresPassword);
+        }
+
+        var password = PostgreSqlService.GenerateDefaultPassword();
+        var passwordDialog = new GeneratedPasswordDialog(
+            CurrentDatabaseProductName,
+            version,
+            password,
+            draft.SuperUserName)
+        {
+            XamlRoot = XamlRoot
+        };
+
+        if (await passwordDialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return (false, string.Empty);
+        }
+
+        _host.PostgreSqlSetupDrafts.Save(
+            version,
+            draft.SuperUserName,
+            draft.Port,
+            draft.AccessScope,
+            password);
+        return (true, password);
+    }
+
+    /// <summary>把某个数据库版本保存的设置同步到版本行的摘要。</summary>
+    private void UpdateItemSettings(InstallVersionItem item)
+    {
+        if (!IsDatabase)
         {
             item.UpdateMySqlSettings(null);
             return;
@@ -584,23 +836,111 @@ public sealed partial class InstallPage : Page, IComponentPage
 
         // 已安装的版本以安装记录里的端口为准：设置里留空端口时由安装器自动分配，
         // 只有安装记录才知道最终用的是哪个端口。
-        var installedPort = _host.Repository.GetInstalledServices(ComponentId)
+        var installedService = _host.Repository.GetInstalledServices(ComponentId)
             .FirstOrDefault(service =>
-                string.Equals(service.Version, item.VersionNumber, StringComparison.OrdinalIgnoreCase))
-            ?.Port;
+                string.Equals(service.Version, item.VersionNumber, StringComparison.OrdinalIgnoreCase));
+
+        if (IsPostgreSql)
+        {
+            item.UpdatePostgreSqlSettings(
+                _host.PostgreSqlSetupDrafts.Load(item.VersionNumber),
+                installedService?.Port,
+                installedService is null
+                    ? null
+                    : PostgreSqlService.GetSuperUserName(installedService));
+            return;
+        }
 
         item.UpdateMySqlSettings(
             _host.MySqlSetupDrafts.Load(item.VersionNumber),
-            installedPort);
+            installedService?.Port);
+    }
+
+    private DatabaseInstallDialogContext CreateMySqlInstallDialogContext(
+        SupportedVersion version,
+        bool requiresInitialization,
+        MySqlSetupDraftSnapshot draft,
+        string? portWarning,
+        int? suggestedPort = null,
+        bool settingsOnly = false)
+    {
+        var savedAt = draft.UpdatedAt is DateTimeOffset time
+            ? $"保存于 {time.ToLocalTime():yyyy-MM-dd HH:mm}"
+            : "已保存";
+        var savedPort = draft.Port is int value ? $"端口 {value}" : "端口自动分配";
+        var savedScope = draft.RootAccessScope == MySqlRootAccessScope.AnyHost
+            ? "允许任意主机"
+            : "仅本机";
+        var savedPassword = draft.HasPassword ? "root 密码已保存" : "未保存 root 密码";
+
+        return new DatabaseInstallDialogContext(
+            CurrentDatabaseProductName,
+            version.Version,
+            requiresInitialization,
+            draft.Port,
+            draft.RootPassword,
+            draft.RootAccessScope == MySqlRootAccessScope.AnyHost,
+            draft.Exists
+                ? $"已载入设置：{savedPort} · {savedScope} · {savedPassword}（{savedAt}）。"
+                : null,
+            suggestedPort,
+            settingsOnly,
+            portWarning,
+            ComponentCatalog.Mysql.SuggestedPortStart,
+            "root",
+            "root@'%'，允许远程连接",
+            "不修改时默认仅本机；选择“任意主机”后会额外创建 root@'%' 账号，请只在确实需要远程连接时使用。");
+    }
+
+    private DatabaseInstallDialogContext CreatePostgreSqlInstallDialogContext(
+        SupportedVersion version,
+        bool requiresInitialization,
+        PostgreSqlSetupDraftSnapshot draft,
+        string? portWarning,
+        int? suggestedPort = null,
+        bool settingsOnly = false)
+    {
+        var savedAt = draft.UpdatedAt is DateTimeOffset time
+            ? $"保存于 {time.ToLocalTime():yyyy-MM-dd HH:mm}"
+            : "已保存";
+        var savedPort = draft.Port is int value ? $"端口 {value}" : "端口自动分配";
+        var savedScope = draft.AccessScope == PostgreSqlAccessScope.AnyHost
+            ? "允许任意主机"
+            : "仅本机";
+        var savedPassword = draft.HasPassword ? "密码已保存" : "未保存密码";
+
+        return new DatabaseInstallDialogContext(
+            CurrentDatabaseProductName,
+            version.Version,
+            requiresInitialization,
+            draft.Port,
+            draft.PostgresPassword,
+            draft.AccessScope == PostgreSqlAccessScope.AnyHost,
+            draft.Exists
+                ? $"已载入设置：超级用户名 {draft.SuperUserName} · {savedPort} · {savedScope} · {savedPassword}（{savedAt}）。"
+                : null,
+            suggestedPort,
+            settingsOnly,
+            portWarning,
+            ComponentCatalog.PostgreSql.SuggestedPortStart,
+            "超级用户",
+            "允许远程连接",
+            "不修改时默认仅本机；选择“任意主机”后会监听所有网卡并允许远程连接，"
+            + "请只在确实需要远程连接时使用。",
+            ShowSuperUserNameEditor: true,
+            SuperUserName: draft.SuperUserName,
+            ValidateSuperUserName: PostgreSqlService.ValidateSuperUserName);
     }
 
     /// <summary>
     /// 计算设置对话框里预填的端口。
     /// 保存的端口仍然可用时直接沿用；被其他版本、正在进行的安装或系统占用时换一个空闲端口。
     /// </summary>
-    private async Task<int?> SuggestMySqlPortAsync(string version)
+    private async Task<int?> SuggestDatabasePortAsync(string version)
     {
-        var draftPort = _host.MySqlSetupDrafts.Load(version).Port;
+        var draftPort = IsPostgreSql
+            ? _host.PostgreSqlSetupDrafts.Load(version).Port
+            : _host.MySqlSetupDrafts.Load(version).Port;
         if (draftPort is not int port)
         {
             return null;
@@ -630,7 +970,8 @@ public sealed partial class InstallPage : Page, IComponentPage
             return port;
         }
 
-        var startPort = _definition?.SuggestedPortStart ?? ComponentCatalog.Mysql.SuggestedPortStart;
+        var startPort = _definition?.SuggestedPortStart
+                        ?? ComponentCatalog.Mysql.SuggestedPortStart;
         return await _host.PortService.FindFreePortAsync(startPort, usedPorts);
     }
 
@@ -738,7 +1079,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         {
             item = new InstallVersionItem(version);
             item.SetDownload(FindDownload(_selectedSource, version.Version));
-            UpdateMySqlItemSettings(item);
+            UpdateItemSettings(item);
             _items.Insert(0, item);
         }
 
@@ -750,16 +1091,18 @@ public sealed partial class InstallPage : Page, IComponentPage
             folder,
             dialog.ImportMode);
 
-        // MySQL 的初始化设置按版本单独读取和保存，并且只作用于本次安装任务。
+        // 数据库组件的初始化设置按版本单独读取和保存，并且只作用于本次安装任务。
         // 版本号以用户在确认框里最终选择的为准，这样草稿不会挂到错误的版本上。
-        MySqlInstallOptions? mySqlOptions = null;
+        ComponentInstallOptions? installOptions = null;
         var restartAfterRelocation = false;
-        if (IsMySql)
+        if (IsDatabase)
         {
             _isStartingInstall = true;
             try
             {
-                var requiresInitialization = !MySqlService.HasInitializedData(folder);
+                var requiresInitialization = IsPostgreSql
+                    ? !PostgreSqlService.HasInitializedData(folder)
+                    : !MySqlService.HasInitializedData(folder);
                 var copyToInstallDirectory =
                     dialog.ImportMode == LocalImportMode.CopyToInstallDirectory;
 
@@ -767,7 +1110,7 @@ public sealed partial class InstallPage : Page, IComponentPage
                 if (copyToInstallDirectory)
                 {
                     var (proceed, installDirectory, relocationScheduled) =
-                        await ResolveMySqlInstallDirectoryAsync(version);
+                        await ResolveDatabaseInstallDirectoryAsync(version);
                     if (!proceed)
                     {
                         return;
@@ -781,19 +1124,35 @@ public sealed partial class InstallPage : Page, IComponentPage
                     return;
                 }
 
-                var (configured, options) = await ResolveMySqlInstallOptionsAsync(
-                    version,
-                    requiresInitialization,
-                    customInstallDirectory);
-                if (!configured)
+                if (IsPostgreSql)
                 {
-                    return;
+                    var (configured, options) = await ResolvePostgreSqlInstallOptionsAsync(
+                        version,
+                        requiresInitialization,
+                        customInstallDirectory);
+                    if (!configured)
+                    {
+                        return;
+                    }
+
+                    installOptions = options;
+                }
+                else
+                {
+                    var (configured, options) = await ResolveMySqlInstallOptionsAsync(
+                        version,
+                        requiresInitialization,
+                        customInstallDirectory);
+                    if (!configured)
+                    {
+                        return;
+                    }
+
+                    installOptions = options;
                 }
 
-                mySqlOptions = options;
-
                 // 首次导入时可能刚在对话框里保存了设置，同步刷新版本行摘要。
-                UpdateMySqlItemSettings(item);
+                UpdateItemSettings(item);
             }
             finally
             {
@@ -805,7 +1164,7 @@ public sealed partial class InstallPage : Page, IComponentPage
             _definition,
             version,
             source,
-            mySqlOptions,
+            installOptions,
             restartAfterRelocation);
     }
 
@@ -862,6 +1221,12 @@ public sealed partial class InstallPage : Page, IComponentPage
         if (string.Equals(definition.Id, ComponentCatalog.MysqlId, StringComparison.OrdinalIgnoreCase))
         {
             return common + "目录中没有 data 时会初始化并生成 my.ini；已有 data 则保留原数据与 root 密码。";
+        }
+
+        if (string.Equals(definition.Id, ComponentCatalog.PostgreSqlId, StringComparison.OrdinalIgnoreCase))
+        {
+            return common + "目录中没有 data 时会执行 initdb 并生成 postgresql.conf；"
+                            + "已有 data 则保留原数据与密码，只需确认超级用户名。";
         }
 
         if (string.Equals(definition.Id, ComponentCatalog.RedisId, StringComparison.OrdinalIgnoreCase))
@@ -924,12 +1289,12 @@ public sealed partial class InstallPage : Page, IComponentPage
         {
             // 下载安装解压出来的一定是没有 data 的新目录，必须确认该版本的初始化设置。
             // 路径检查和设置都只影响当前这一次安装。
-            MySqlInstallOptions? mySqlOptions = null;
+            ComponentInstallOptions? installOptions = null;
             var restartAfterRelocation = false;
-            if (IsMySql)
+            if (IsDatabase)
             {
                 var (proceed, installDirectory, relocationScheduled) =
-                    await ResolveMySqlInstallDirectoryAsync(item.Version);
+                    await ResolveDatabaseInstallDirectoryAsync(item.Version);
                 if (!proceed)
                 {
                     return;
@@ -937,19 +1302,35 @@ public sealed partial class InstallPage : Page, IComponentPage
 
                 restartAfterRelocation = relocationScheduled;
 
-                var (configured, options) = await ResolveMySqlInstallOptionsAsync(
-                    item.Version,
-                    requiresInitialization: true,
-                    installDirectory);
-                if (!configured)
+                if (IsPostgreSql)
                 {
-                    return;
+                    var (configured, options) = await ResolvePostgreSqlInstallOptionsAsync(
+                        item.Version,
+                        requiresInitialization: true,
+                        installDirectory);
+                    if (!configured)
+                    {
+                        return;
+                    }
+
+                    installOptions = options;
+                }
+                else
+                {
+                    var (configured, options) = await ResolveMySqlInstallOptionsAsync(
+                        item.Version,
+                        requiresInitialization: true,
+                        installDirectory);
+                    if (!configured)
+                    {
+                        return;
+                    }
+
+                    installOptions = options;
                 }
 
-                mySqlOptions = options;
-
                 // 首次安装时可能刚在对话框里保存了设置，同步刷新版本行摘要。
-                UpdateMySqlItemSettings(item);
+                UpdateItemSettings(item);
             }
 
             // 同版本已暂停时，Start 会沿用任务原来的来源继续下载，不会切换到当前列表选中的来源。
@@ -957,7 +1338,7 @@ public sealed partial class InstallPage : Page, IComponentPage
                 _definition,
                 download,
                 selection,
-                mySqlOptions,
+                installOptions,
                 restartAfterRelocation);
         }
         finally
@@ -970,7 +1351,7 @@ public sealed partial class InstallPage : Page, IComponentPage
     /// 版本行内的“设置”按钮：只编辑并保存该版本的初始化设置，不开始安装。
     /// 安装中 / 暂停 / 已安装时按钮会被禁用，避免影响已经捕获选项的任务。
     /// </summary>
-    private async void MySqlSettingsButton_Click(object sender, RoutedEventArgs e)
+    private async void VersionSettingsButton_Click(object sender, RoutedEventArgs e)
     {
         if (_isStartingInstall ||
             sender is not Button { Tag: string version })
@@ -987,9 +1368,9 @@ public sealed partial class InstallPage : Page, IComponentPage
         _isStartingInstall = true;
         try
         {
-            if (await EditMySqlSettingsAsync(item.Version))
+            if (await EditVersionSettingsAsync(item.Version))
             {
-                UpdateMySqlItemSettings(item);
+                UpdateItemSettings(item);
             }
         }
         finally
@@ -1091,7 +1472,7 @@ public sealed partial class InstallPage : Page, IComponentPage
                 ApplyProgress(item, job);
 
                 // 安装记录里已经写入真实端口，立即刷新摘要，避免仍显示“端口自动分配”。
-                UpdateMySqlItemSettings(item);
+                UpdateItemSettings(item);
                 RefreshAllInstalledHint();
                 if (job.Definition.Kind == ComponentKind.Language)
                 {
@@ -1131,7 +1512,7 @@ public sealed partial class InstallPage : Page, IComponentPage
             IsInstalled = _host.Repository.IsVersionInstalled(job.ComponentId, job.VersionNumber)
         };
         item.SetDownload(FindDownload(_selectedSource, job.VersionNumber));
-        UpdateMySqlItemSettings(item);
+        UpdateItemSettings(item);
         _items.Insert(0, item);
         return item;
     }

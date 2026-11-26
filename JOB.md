@@ -4,7 +4,7 @@
 
 ## 项目理解
 
-MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3 + Windows App SDK 2.5.1 开发，目标是免安装、自包含单文件 exe，帮助用户下载 / 导入、安装、启停、配置本机开发组件。当前已落地 Nginx、MySQL、Redis、Java 四条完整功能线；Python、Rust 仅保留菜单入口（`IsAvailable = false`）。
+MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3 + Windows App SDK 2.5.1 开发，目标是免安装、自包含单文件 exe，帮助用户下载 / 导入、安装、启停、配置本机开发组件。当前已落地 Nginx、MySQL、PostgreSQL、Redis、Java 五条完整功能线；Python、Rust 仅保留菜单入口（`IsAvailable = false`）。
 
 ## 技术架构
 
@@ -14,9 +14,9 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 发布：`PublishSingleFile` + `SelfContained` + 资源自解压 + 压缩，输出单文件 `build\MyEnv.exe`；csproj 必须排除 `build\**`，否则运行时数据会被打进 exe。
 - 仓库：Git 根目录为工作区根；源码在 `MyEnv/`，素材在 `素材/`，脚本与文档在根目录；`build/`、`MyEnv/bin|obj`、`.tmp/`、`.trash/`、`AGENTS.local.md` 不提交。`.gitignore` 不写 `services/`、`languages/`，避免大小写不敏感误伤源码目录。
 - 数据：只配置一个“数据根目录”，默认 exe 同级 `MyEnvHome`；`config/cache/logs/services/languages` 固定派生。自定义根目录记录在 exe 同级 `data-root.json`（旧版 `MyEnvHome\data-root.json` 启动时自动升级并清理），避免出现第二个只剩指针的 `MyEnvHome`；切换时整树迁移，并可在用户确认后将 exe 一并迁移到新 `MyEnvHome` 的上级目录。
-- 模块化：服务 / 语言分别通过 `IServiceModule` / `ILanguageModule` 注册表分发，`ServiceManager` / `LanguageManager` 只做通用编排；MySQL 版本差异由 `IMySqlVersionPolicy` 按主版本处理；配置高亮、配置发现、格式化、配置编辑服务均走策略 / 注册表。
+- 模块化：服务 / 语言分别通过 `IServiceModule` / `ILanguageModule` 注册表分发，`ServiceManager` / `LanguageManager` 只做通用编排；MySQL 版本差异由 `IMySqlVersionPolicy` 按主版本处理；PostgreSQL 通过独立 `PostgreSqlService` 封装 initdb、postgres / pg_ctl / psql 命令；配置高亮、配置发现、格式化、配置编辑服务均走策略 / 注册表。
 - 提示：成功 / 警告 / 错误统一走主窗口顶层浮动 `InfoBar`（`Controls/ToastHost`），自动消失且不影响页面滚动；`ContentDialog` 只用于必须确认或填写的操作。
-- 运行模型：Nginx / MySQL / Redis 均为普通进程，不注册 Windows 服务、不写注册表 / 系统环境、不建计划任务 / 应用创建的防火墙规则 / 快捷方式；MySQL 数据、tmp、配置、日志、DPAPI 凭据全部位于安装目录内，Redis 的 `redis.conf`、`data`、`logs` 也在安装目录内，删除目录即完成组件卸载（MyEnv 自身的安装记录、下载缓存、应用日志仍保留在数据根目录）。
+- 运行模型：Nginx / MySQL / PostgreSQL / Redis 均为普通进程，不注册 Windows 服务、不写注册表 / 系统环境、不建计划任务 / 应用创建的防火墙规则 / 快捷方式；MySQL、PostgreSQL 的数据、配置、日志、DPAPI 凭据全部位于安装目录内，Redis 的 `redis.conf`、`data`、`logs` 也在安装目录内，删除目录即完成组件卸载（MyEnv 自身的安装记录、下载缓存、应用日志仍保留在数据根目录）。
 - Java 环境切换：默认只改 HKCU 的 `JAVA_HOME` / `PATH`；系统 PATH 通过 `%JAVA_HOME%` 抢占时提权同步系统 `JAVA_HOME`，UAC 取消则整次失败；系统 PATH 写死其他 Java 路径时只写用户变量并警告。
 
 ## 核心模块
@@ -31,12 +31,12 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Core/AppPaths`、`AppConstants` | 新旧路径、目录名与全局常量 |
 | `Core/AppHost` | 单例容器：仓库、管理器、任务管理器等 |
 | `Controls/ToastHost` | 顶部浮动提示，自动淡出并限制同时显示数量 |
-| `Controls/HintIcon` | 小问号提示图标（`Assets/help-64.png` 缩放到 14×14），悬停 / 聚焦立即显示说明 |
+| `Controls/HintIcon` | 小问号提示图标（`Assets/help-64.png` 缩放到 14×14），仅鼠标悬停立即显示说明 |
 | `Core/SingleInstanceService` | 命名互斥量禁止多开；就绪事件 + 广播注册消息唤醒已运行实例 |
 | `Services/WindowMessageRouter` | 主窗口唯一的 WndProc 钩子，分发给全局快捷键与单实例消息 |
 | `Services/ConfigHighlighting` | 按组件区分的配置语法高亮规则、调色板与策略注册表 |
 | `Services/ConfigEditing` | 配置发现（Nginx include 递归、通配符、绝对/相对路径）、格式化与 `IConfigService` 策略 |
-| `Services/VersionDetection` | 安装前后的版本检测策略：Nginx `-v`、Java `-version`、MySQL 读取 PE 版本资源不启动进程；带超时 |
+| `Services/VersionDetection` | 安装前后的版本检测策略：Nginx `-v`、Java `-version`、PostgreSQL `--version`、Redis `--version`；MySQL 读取 PE 版本资源不启动进程；带超时 |
 | `Core/VersionText` | 版本号规范化与比较（`8.4.13` 与 `8.4.13.0` 视为同一版本） |
 | `Core/ProtectedSecretStore` | DPAPI 加密小段敏感文本；文件与 Base64（写入 JSON）两种形式，失败绝不退回明文 |
 | `Core/FileSystemHelper` | 安全删除、路径判断、打开资源管理器、旧目录联接清理 |
@@ -47,13 +47,16 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Services/InstallJobManager`、`Models/InstallJob` | 后台安装任务：独立于页面生命周期，按“组件 + 版本”保存进度，支持同组件多版本并发、逐任务暂停/继续/取消 |
 | `Services/ServiceManager` | 服务安装/卸载的通用编排（版本核对、端口分配带并发预约、模块分发） |
 | `Services/NginxService` | Nginx 启动、停止、端口检测、配置校验/保存、日志、中文目录启动、进程重命名 |
-| `Modules/IServiceModule`、`ServiceModuleRegistry` | 服务模块抽象与注册表：Nginx、MySQL、Redis 各自封装安装、启停、配置、卸载 |
+| `Modules/IServiceModule`、`ServiceModuleRegistry` | 服务模块抽象与注册表：Nginx、MySQL、PostgreSQL、Redis 各自封装安装、启停、配置、卸载 |
 | `Modules/ILanguageModule`、`LanguageModuleRegistry` | 语言模块抽象与注册表：Java 安装、卸载、环境激活 |
 | `Modules/MySql/IMySqlVersionPolicy` | MySQL 5.7 / 8.x / 9.x 的配置、认证插件与校验命令差异 |
 | `Services/MySqlService` | MySQL 安装初始化、普通进程启停、端口/配置、常用配置表单读写与应用、安装目录内 tmpdir、root 密码与连接范围、DPAPI 凭据、日志 |
 | `Services/MySqlSetupDraftStore`、`Models/MySqlSetupDraft` | MySQL 初始化设置按版本持久化（端口、连接范围、DPAPI 密码、保存时间）；卸载时按版本清除 |
+| `Services/PostgreSqlService` | PostgreSQL 安装初始化（initdb、自定义超级用户名、已有 `PG_VERSION` 沿用数据）、普通进程启停（postgres 前台 + pg_ctl 停止）、端口 / 配置 / 常用配置表单、超级用户改名与密码、连接范围、DPAPI 凭据、`postgresql.conf` 与 `postgresql.auto.conf` 同步、日志 |
+| `Services/PostgreSqlSetupDraftStore`、`Models/PostgreSqlSetupDraft` | PostgreSQL 初始化设置按版本持久化（超级用户名、端口、连接范围、DPAPI 密码、保存时间）；卸载时按版本清除 |
 | `Services/RedisService` | Redis 安装收尾（生成 / 修补 `redis.conf`、建 `logs` / `data`）、普通进程启停、端口、`requirepass` 查看与修改、常用配置表单读写与应用、redis-cli 启动、日志路径解析、配置保存（`IConfigService`） |
 | `Modules/RedisServiceModule` | Redis 服务模块：安装收尾、启停、配置、端口、密码、日志、卸载全部委托 `RedisService` |
+| `Modules/PostgreSqlServiceModule` | PostgreSQL 服务模块：安装收尾、启停、配置、端口、日志、卸载委托 `PostgreSqlService`；首次初始化时才强制密码 |
 | `Core/ComponentIcon` | 组件图标统一入口：优先 Assets 下的官网 favicon，缺失时回退字体图标 |
 | `Services/PortService` | 端口可用性检查（Bind + 系统监听表双重判断） |
 | `Services/LanguageManager` | 语言安装/卸载的通用编排（版本核对、模块分发） |
@@ -63,9 +66,53 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Pages/*` | 概览、下载、服务、语言环境、安装、设置 |
 | `Pages/IRefreshablePage` | 后台数据变化后自动刷新当前页面的接口，主要由主窗口统一分发 |
 | `Pages/DownloadPage`、`ViewModels/DownloadTaskItem` | 下载中心：运行中 / 暂停 / 失败任务；状态文案、进度、按钮可用性；顶部常驻 exe 迁移等待提示 |
-| `Dialogs/*` | 配置编辑窗口、本地导入确认、日志查看器、MySQL 安装设置、root 密码、生成密码确认 |
+| `Dialogs/*` | 配置编辑窗口、本地导入确认、日志查看器、通用数据库初始化设置（`DatabaseInstallSettingsDialog`）、通用 ASCII 路径选择（`AsciiInstallPathDialog`）、MySQL / PostgreSQL 常用配置窗口、密码生成确认 |
 | `ViewModels/*` | 版本列表项、安装进度、配置文件列表项、菜单设置项 |
 | `MainWindow` | 导航、标题栏、托盘、快捷键、关闭行为、主题协调 |
+
+## 最新变更（第三十九轮，2026-11-26）
+
+- PostgreSQL 下载源显示名从“PostgreSQL 官方二进制”简化为“PostgreSQL”；来源 Id、下载地址和缓存键不变，下拉框仍显示提供方 `enterprisedb.com`。
+- 行为确认（无代码变更）：MyEnv 无法读取其他工具（如 Navicat）里改过的数据库密码，只认 DPAPI 中保存的记录。外部改密后在常用配置里填写新密码会被当作“要设置的新密码”，程序用旧记录登录做身份验证，因此会失败并回滚；正确做法是先走服务页“密码”入口的“仅保存记录”（只同步记录）或用“当前数据库密码 + 新密码”同步修改。
+- 超级用户名改名仍采用“临时超级用户 → ALTER ROLE 改名 → 新账号登录验证 → 删除临时角色”流程，这是为了绕过 PostgreSQL 不允许会话用户重命名自己的限制；Navicat 中直接用当前账号执行改名仍会报错。
+
+## 最新变更（第三十八轮，2026-11-23）
+
+- **PostgreSQL 支持自定义超级用户名**：安装初始化设置新增超级用户名输入框，默认 `postgres`，随版本草稿保存；`initdb` 使用 `-U <名称>` 创建。名称限制 63 字节，只允许小写字母、数字、下划线且不能以数字开头，拒绝 `public` 和 `pg_` 前缀。本地导入已有 `data` 时不会重新初始化，只记录用户确认的实际超级用户名。
+- **常用配置支持真正重命名超级用户**：新增“超级用户名”字段；保存时若名称变化，先创建随机命名的临时超级用户，用临时账号执行 `ALTER ROLE ... RENAME TO`（可同时改密码）并验证新账号登录，再删除临时角色；失败时用临时角色自动还原名称和密码。服务页密码入口改为通用“超级用户密码”，对话框和提示显示实际账号名。
+- **持久化与兼容**：`InstalledService` 新增 `PostgreSqlSuperUserName`，旧记录为空时按 `postgres` 处理；安装草稿、安装选项、常用配置模型全部打通。
+- **验证**：`dotnet build` 通过；用 PostgreSQL 17.12 临时集群实测 `initdb -U myadmin`、临时超级用户改名 `myadmin` → `renamed`、同步改密码、新账号登录、删除临时角色全部成功。
+
+## 最新变更（第三十七轮，2026-11-23）
+
+- **修复 PostgreSQL 安装完成后启动立即退出**：配置文件里把 `log_truncate_on_rotation` 错拼成了 `log_truncation_on_rotation`。PostgreSQL 读取配置时把未知参数当成致命错误，进程直接以退出代码 1 结束；安装收尾的首次启动因此失败，整个安装回滚。常量已改正，配置写入位置和值保持不变。
+- **修复 PostgreSQL 错误输出乱码**：中文 Windows 下 `postgres` / `initdb` / `pg_ctl` / `psql` 按系统 ANSI 代码页（CP936）输出，之前统一按 UTF-8 读取，中文字节被替换成 ``。新增 `ApplyChildProcessEnvironment`，为所有 PostgreSQL 子进程统一设置 `LANG=C`、`LC_MESSAGES=C`、`LC_ALL=C` 和 `PGCLIENTENCODING=UTF8`：错误信息固定为英文 ASCII，psql 输出固定 UTF-8，读屏与解析都不再受系统语言影响。
+- **验证（端到端）**：发布新单文件 exe；使用独立数据根目录与已缓存的 18.7 EDB 压缩包，通过安装页实际安装 PostgreSQL 18.7 成功（自动端口 5432、仅本机、DPAPI 密码、实际版本 18.7），服务页启动 / 停止均成功，端口正确监听和释放，`postgresql.log` 为可读英文，`postgresql.conf` 中已是正确的 `log_truncate_on_rotation`。
+
+## 最新变更（第三十六轮，2026-11-23）
+
+- **新增 PostgreSQL 完整功能线**：支持 `18.7 / 17.12 / 16.16 / 15.20`，下载源为 EnterpriseDB 官方 Windows x64 二进制 ZIP（`https://get.enterprisedb.com/postgresql/postgresql-<版本>-2-windows-x64-binaries.zip`），压缩包顶层 `pgsql` 由 `ArchiveInstaller` 自动剥掉，可执行文件为 `bin/postgres.exe`。图标使用 `Assets/postgresql.png`。
+- **运行模型与 MySQL 一致**：`postgres.exe` 以普通进程前台运行，不注册 Windows 服务、不写注册表、不改系统 PATH / 环境变量；`data`（含 `postgresql.conf`、`postgresql.auto.conf`、`pg_hba.conf`、`PG_VERSION`）、日志、DPAPI 凭据全部在安装目录内，删除目录即彻底卸载。
+- **`Services/PostgreSqlService`**（实现 `IConfigService`）：
+  - 首次安装：`initdb -U postgres -E UTF8 --locale=C --auth=scram-sha-256 --pwfile=<临时 ASCII 文件>` 初始化 `data`，密码通过 `PGPASSWORD` + `psql` 校验后写入 DPAPI 凭据；临时密码文件使用后删除。
+  - 已有 `data`（存在 `PG_VERSION`）的本地导入：保留原数据和密码，只写入分配端口、补齐缺失的日志选项，连接范围记为未知。
+  - 启动：先同步配置中的实际端口，检查端口占用，创建 `data/log`，再以重定向输出启动 `postgres.exe -D <data>`；以 TCP 连接回环端口 + 进程退出检测判定就绪（最长 60 秒），失败时终止进程并附带日志尾部。
+  - 停止：优先 `pg_ctl -D <data> stop -m fast -w -t <秒>`，超时后等待，再按“进程名 + 主模块路径位于安装目录”强杀，不影响其他实例。
+  - 配置：逐行解析 `postgresql.conf`，保留注释与顺序，替换第一处赋值、删除重复项、缺失才追加；`postgresql.auto.conf` 中已存在的同名键会同步更新，避免 auto.conf 覆盖表单值。端口改动要求服务停止；常用配置保存失败时回滚配置、端口和运行状态。
+  - 密码：`ALTER ROLE postgres WITH PASSWORD ...` 通过 `psql -X -q -w -A -t` 执行，密码走 `PGPASSWORD` 环境变量不出现在命令行；密码留空表示不修改。连接范围只写 `listen_addresses` 与 `pg_hba.conf` 的固定分支（本机 / 任意主机），不接受任意 SQL。
+  - 日志：开启 `logging_collector`，`log_directory='log'`、`log_filename='postgresql.log'`，日志窗口读取 `data/log/*.log`。
+- **共享 UI 泛化**：`MySqlInstallSettingsDialog` → `DatabaseInstallSettingsDialog`（产品名、账号名、连接范围说明、默认端口均可配置），`MySqlAsciiPathDialog` → `AsciiInstallPathDialog`（标题与文案按组件生成），`GeneratedPasswordDialog` 支持传入产品名与账号名。旧 MySQL 专用对话框已备份到 `.trash` 并删除。
+- **服务页**：密码按钮按组件显示为“root 密码”/“postgres 密码”，共用查看 / 仅保存记录 / 同步修改流程；PostgreSQL 只改密码、不改连接范围。新增“常用配置”分支和 `PostgreSqlCommonConfigWindow`（端口、postgres 密码、max_connections、shared_buffers、work_mem、maintenance_work_mem、effective_cache_size、timezone、log_min_duration_statement）；卸载说明补充 `data`、`postgresql.conf`、`pg_hba.conf`。
+- **安装页**：本地导入 / 下载安装按数据库组件分支选择 MySQL 或 PostgreSQL 初始化选项；版本行摘要、设置按钮、端口建议、ASCII 路径流程全部复用；`BuildLocalImportHint` 增加 PostgreSQL 说明。
+- **配置支持**：新增 PostgreSQL 语法高亮（字符串、`#` 注释、节 / 参数名、布尔值、带单位数字）、格式化（`key = value`，保留注释与顺序）和本地版本检测（`postgres --version`，正则匹配 `PostgreSQL) 18.7`）。
+- **菜单迁移**：`MenuCatalogVersion` 从 2 升到 3，老用户升级时自动把 PostgreSQL 加入菜单，顺序排在 MySQL 之后、Redis 之前；迁移后立即写盘。
+- **验证**：Debug x64 编译 0 错误（35 条既有 MVVMTK0045 AOT 警告）。本轮开发环境外网代理未启用，未实际下载 EDB 包；initdb / postgres / pg_ctl / psql 的真实链路、中文路径拦截、常用配置回滚需用户首次安装验证。
+
+## 最新变更（第三十五轮，2026-11-23）
+
+- **搜索命中始终可见选中**：`CodeRichEditBoxStyle` 新增 `SelectionHighlightColorWhenNotFocused`，使用主题的 `TextControlSelectionHighlightColor`。搜索时焦点在搜索框，RichEditBox 失焦后默认把选区画成透明色，代码里虽然已经 `SetRange` 选中命中文字，视觉上却像“没有选中”；现在输入搜索词后，命中内容会保持可见选中，效果接近常见 IDE 的搜索。
+- **小问号提示只在鼠标悬浮时出现**：`HintIcon` 去掉 `IsTabStop` 与 `GotFocus/LostFocus` 自动打开逻辑。它常是窗口第一个可聚焦控件，窗口打开时自动获得焦点会把提示立刻弹出；现在打开常用配置不会出现常驻说明。MySQL 常用配置顶部的保存说明同时简化为“保存后会自动重启服务使配置生效。”
+- **验证**：Debug x64 编译 0 错误（35 条既有 MVVMTK0045 AOT 警告）。搜索选中效果和提示不再自动弹出需人工确认。
 
 ## 最新变更（第三十四轮，2026-11-22）
 
@@ -218,12 +265,13 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 
 - 基础框架：无边框主窗口、NavigationView、主题（浅色 / 深色 / 跟随系统）/ 材质（云母 / 亚克力）、设置即时生效、侧栏与内容双向联动、托盘、全局快捷键、单实例唤醒、可选的“退出时停止所有服务”、默认菜单按组件 `IsAvailable` 生成；设置入口为面板底部 32×32 齿轮按钮，下载菜单位于语言分组之后。
 - 数据目录：单一根目录 + 固定 `MyEnvHome` + 整树迁移（同盘移动重试、跨盘复制、失败回滚）；旧布局首次启动自动迁移并可重试。指针位于 exe 同级，因此不会产生第二个 `MyEnvHome`；迁移时可选择让 exe 在退出后自动搬到新位置并重启，单文件发布版可用。
-- 安装体系：`InstallJobManager` 按“组件 + 版本”后台并发安装，离开页面不中断，支持暂停 / 续传 / 取消（取消会删除该任务的下载缓存，“关闭 / 移除”保留缓存）；多下载源（Nginx 官方；Java OpenJDK / Microsoft / Adoptium；MySQL 仅官方 CDN；Redis 社区构建经 gh-proxy）；本地导入先检测版本，可选“复制到安装目录”或“直接使用原目录”；下载后核对程序文件版本；分段并发下载（最多 8 连接）+ `.part` 续传 + 停滞重试 + 单连接回退。
+- 安装体系：`InstallJobManager` 按“组件 + 版本”后台并发安装，离开页面不中断，支持暂停 / 续传 / 取消（取消会删除该任务的下载缓存，“关闭 / 移除”保留缓存）；多下载源（Nginx 官方；Java OpenJDK / Microsoft / Adoptium；MySQL 仅官方 CDN；PostgreSQL 仅 EnterpriseDB 官方二进制；Redis 社区构建经 gh-proxy）；本地导入先检测版本，可选“复制到安装目录”或“直接使用原目录”；下载后核对程序文件版本；分段并发下载（最多 8 连接）+ `.part` 续传 + 停滞重试 + 单连接回退。
 - Nginx：安装、启停、端口修改与冲突进程识别、配置编辑（include 递归发现、格式化、`nginx -t` + reload）、错误 / 访问日志、卸载、中文安装目录启动、进程重命名。
 - MySQL：支持 5.7.44 / 8.4.13 / 9.7.4；初始化设置按版本草稿（端口、连接范围、DPAPI 密码）；端口留空自动分配，安装完成后版本行显示实际端口；root 密码查看 / 仅保存 / 同步修改；逐行解析 `my.ini`；启动时增量监控错误日志并快速失败；配置读取时归一化编码；非 ASCII 路径提前提示；多实例 `mysqlx` 与端口冲突处理；连接命令带 `-P`。
+- PostgreSQL：支持 18.7 / 17.12 / 16.16 / 15.20（EnterpriseDB 官方 Windows x64 二进制）；首次安装 initdb 初始化 `data`，默认创建 postgres 超级用户（名称可在安装设置中修改）并设置密码（DPAPI），已有 `data` 的本地导入保留原数据与密码；端口、连接范围（本机 / 任意主机）按版本独立设置；启停、端口修改、“超级用户密码”查看 / 仅保存 / 同步修改、常用配置表单（可重命名超级用户）、配置编辑、日志查看、卸载；`postgresql.auto.conf` 同名键同步；所有支持版本要求 ASCII 安装路径。
 - Redis：支持 6.2.24 / 7.4.11 / 8.10.3（`redis-windows` 社区 Windows 构建，下载经 `gh-proxy` 代理）；安装时生成或修补 `redis.conf` 并创建 `logs` / `data`；启停、端口修改、“Redis 密码”查看 / 修改 / 清除、配置编辑（保存并重启）、日志查看、打开安装目录、卸载；`redis-cli PING` 判定启动就绪，`SHUTDOWN` 优雅停止；日志与数据默认以相对路径写在安装目录内。
 - Java：多源安装、本地导入、用户级环境切换（必要时提权同步系统 `JAVA_HOME`）、当前版本标记、卸载恢复环境变量。
-- 配置编辑器：独立窗口；`RichEditBox` + 按组件策略高亮；include 文件发现与“未加载”徽标；格式化；保存并重载（Nginx）/ 保存并重启（MySQL、Redis）；每文件草稿、光标与撤销历史；纯文本复制粘贴；滚动位置保持；自定义滚动条。
+- 配置编辑器：独立窗口；`RichEditBox` + 按组件策略高亮；include 文件发现与“未加载”徽标；格式化；保存并重载（Nginx）/ 保存并重启（MySQL、PostgreSQL、Redis）；每文件草稿、光标与撤销历史；纯文本复制粘贴；滚动位置保持；自定义滚动条。
 - 日志查看器：独立窗口、自动刷新、向上翻看时保持滚动位置。
 - 提示与图标：`ToastHost` 浮动提示、`HintIcon`、组件 favicon（缺失回退字体图标）；应用图标为压暗后的浅蓝绿渐变圆角方形 + 深青 `>_`，标题栏、任务栏、托盘与 exe 共用。
 - 版本校验与展示：服务页显示程序文件版本、MySQL 初始化服务器版本与带端口的连接命令。
@@ -244,6 +292,11 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - Nginx / MySQL 都不注册 SCM，按安装目录匹配进程；停止 / 卸载不误杀其他实例。MySQL 数据、tmp、配置、日志、DPAPI 凭据全部在安装目录内，删目录即零系统残留；MyEnv 自身管理数据保留，MySQL 卸载时额外清除该版本的初始化草稿。
 - MySQL root 密码用 DPAPI（当前用户）加密；连接范围只有“仅本机”（删除 `root@'%'`）和“任意主机”（创建并授权 `root@'%'`）两个固定分支，不接受界面传来的任意 SQL。
 - MySQL 8.4 / 9.7 需要纯 ASCII 安装路径，**不再使用临时盘符映射**（用户明确拒绝盘符出现在资源管理器 / 任务管理器）；安装前提示更换目录、迁移 `MyEnvHome` 或坚持使用当前目录，初始化时再次校验并给出明确错误。
+- PostgreSQL 也走“安装目录内一切”的零系统痕迹模型，但启动方式与 MySQL 不同：用前台 `postgres.exe -D <data>` 常驻，便于重定向输出、按安装目录绑定进程；停止用 `pg_ctl stop -m fast -w`，超时才按“进程名 + 主模块路径”强杀。`initdb` 与 `--pwfile` 在非 ASCII 路径下不可靠，因此所有支持版本统一要求 ASCII 安装路径，不做部分版本放行。
+- PostgreSQL 配置写入必须同时考虑 `postgresql.auto.conf`：它优先于 `postgresql.conf`，只改主文件会出现“表单显示已保存、实际不生效”。只在 auto.conf 已存在同名键时同步，不主动往 auto.conf 写新键，避免改变 PostgreSQL 自身的配置分层。
+- PostgreSQL 密码使用 DPAPI 保存在 `data` 内；连接范围只通过 `listen_addresses` + `pg_hba.conf` 的“仅本机 / 任意主机”固定组合实现。服务页改密码不改变范围，常用配置也不接受任意 SQL。
+- PostgreSQL 超级用户名由 MyEnv 记录并用于所有 psql 管理操作，默认 `postgres`；旧记录为空时按默认值处理。改名不能以当前账号编辑自己，统一采用“创建随机临时超级用户 → 由临时账号在事务中改名并验证 → 删除临时账号”的流程；失败必须还原名称、密码和安装记录，临时账号删除失败要在结果中明确提示用户手动清理。
+- MySQL / PostgreSQL 共用通用数据库初始化对话框、ASCII 路径对话框和密码生成对话框，产品名、账号名、连接范围说明、默认端口由调用方传入；不为两个数据库复制两套近乎相同的界面。
 - 默认安装与运行产出必须位于数据根目录内；单个服务可选择数据根目录之外的自定义安装目录，该目录由 MyEnv 独占管理（`IsCustomInstallPath`），卸载可删除，且不能与数据根目录互相包含。
 - 每个 MySQL 版本单独生成 `my.ini`：5.7 用 `mysql_native_password` + `utf8mb4_unicode_ci`；8.x / 9.x 用 `caching_sha2_password` + `utf8mb4_0900_ai_ci`，写 `mysqlx=0`，文件固定 ASCII、UTF-8 无 BOM、CRLF。
 - MySQL 配置统一“逐行读取 + 按 MySQL 语义取最后一次出现的选项”，不用带 `$` 锚点的整段正则；端口替换覆盖所有 `port=` 行，缺失才补写。
@@ -324,16 +377,18 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 显式 `Style` 不写 `BasedOn` 时，Button 仍会拿到主题默认样式里的 `HorizontalAlignment=Left` / `VerticalAlignment=Center`，放进固定尺寸容器后按钮只有内容大小（实测 14.4×14.4），悬停高亮只包住图标且图标靠左。自定义图标按钮必须显式设 `Stretch` 撑满容器。
 - 受限会话里 `SetCursorPos` / `GetCursorPos` / `CopyFromScreen` 会失败（光标不动、屏幕捕获“句柄无效”），不能靠真实鼠标验证悬停。可临时用 `VisualStateManager.GoToState(button, "PointerOver", false)` 驱动状态，并沿可视化树读取模板层 `Opacity`，配合 `PrintWindow` 截图像素对比来验证。
 - 自动化在 ContentDialog 打开时再次点击底层按钮会抛“Only a single ContentDialog can be open at any time”，这是模态层的正常阻挡，不是产品缺陷。
+- `HintIcon` 若设置 `IsTabStop=True` 并处理 `GotFocus` 打开 ToolTip，会成为窗口打开时第一个获得焦点的控件，提示因此自动弹出，看起来像常驻说明。只做鼠标悬停提示时不要让它参与 Tab 焦点。
 
 ### 配置编辑器 / 日志
 - `RichEditBox.Document.GetText` 用单个 `\r` 表示换行，末尾总附加段落标记；处理时先统一 `\r\n`/`\r`→`\n`，再只去掉最后一个 `\n`，否则保存多空行、着色错位。`SetText` 前也统一成 `\n`。
 - 不能在打开时拿磁盘原文当保存基准：控件往返差异会让文件一打开就显示“未保存”。正确做法是 `SetText` 后从控件读回文本作为 `_baselineText`。
 - 语法高亮要先恢复全文默认前景色再应用规则，否则旧颜色残留；规则按“先命中优先”跳过已着色区间，避免注释 / 字符串里的关键字二次着色。
-- 着色 / 整段 `SetText` 会重置内部 ScrollViewer 偏移，必须记录并恢复；`TextChanged` 里不要 `GetText`，大文件着色要设上限。首次着色需等布局完成（低优先级 + `UpdateLayout`），否则格式不生效。
+- 着色 / 整段 `SetText` 会重置内部 ScrollViewer 偏移，必须记录并恢复；`TextChanged` 里不要 `GetText`，大文件着色要设上限。首次着色要等布局完成，但不要在 `SetText` 后同步 `UpdateLayout` 阻塞首帧，改为低优先级排队（第三十四轮）。
 - 日志查看器每次刷新重设 `TextBox.Text` 会把滚动位置重置。内容未变直接跳过；变化时用内部 ScrollViewer 的 `VerticalOffset / ScrollableHeight` 判断是否在底部，在底部才跟随，否则恢复偏移。判断底部不能用 `SelectionStart`。
 - 覆盖式 ScrollBar“末端差一块”源于默认模板布局，修复必须让 `ScrollContentPresenter`、垂直条、水平条跨满 2 行 2 列；自定义模板不能省略 `ScrollingIndicatorStates`，否则滚动条一直不可见。
 - 控件模板内部的 ScrollViewer 不保证命中窗口 / 页面资源里的隐式 `Style`，必须在取到后显式赋值，并在首次布局完成后取。
 - 默认 `SelectionFlyout` 是带粗体 / 斜体 / 下划线的 `TextCommandBarFlyout`，只在 XAML 删按钮无效，必须整体设为 `null`；需要右键编辑则自建 `ContextFlyout`。
+- `RichEditBox` 失焦后的选区默认是透明色（模板里的 `SelectionHighlightColorWhenNotFocused` 为 Transparent）。搜索框持有焦点时，编辑器里 `SetRange` 选中的命中文字完全看不见；必须显式把该属性设为主题选区画刷，搜索命中才会像 IDE 一样保持选中。
 - `RichEditBox.Document.UndoLimit = 0` 不能阻止控件消费 `Ctrl+Z`，自定义撤销必须挂 `PreviewKeyDown` 并 `e.Handled = true`。
 - `RichEditBox.KeyboardAccelerators` 会在按键时弹出系统快捷键提示浮层（本次的 Ctrl+Shift+Z 悬浮窗）；自定义撤销已在 `PreviewKeyDown` 处理时不要再注册加速器。
 - 撤销栈不能保存“提交后的当前状态”，否则下一次撤销会继续往前跳，表现为一次撤光；必须保存编辑前快照并分组（停顿 500ms、Enter/Tab、点击、粘贴等为边界，每组最多 50 个状态）。
@@ -403,6 +458,24 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - `daemonize yes` 会让进程脱离应用的管理关系，Windows 构建上还可能直接启动失败；安装收尾统一强制 `daemonize no`。
 - Redis 版本检测执行 `redis-server --version`，输出形如 `Redis server v=8.10.3 sha=...`，正则必须匹配 `v=` 前缀，不能套用 Nginx / Java 的格式。
 
+### PostgreSQL
+- EDB 的 Windows 二进制 ZIP 顶层是 `pgsql`，`ArchiveInstaller` 会剥掉唯一顶层目录，因此安装根下必须直接出现 `bin/postgres.exe`；若包结构变化，需要同步调整解压规则，否则会报“未找到 bin/postgres.exe”。
+- `initdb` 要求目标 `data` 为空；判断“已有实例”不能只看 `data` 是否存在（流程会先建空目录），要看 `data\PG_VERSION`。`data` 非空但没有 `PG_VERSION` 时必须拒绝并提示，避免把用户文件当成可初始化目录清掉。
+- `initdb --pwfile` 的路径和内容都不能带 BOM / 非 ASCII；密码文件放在安装目录内的临时位置，写完 UTF-8 无 BOM，用完在 `finally` 里删除，不能留在磁盘上。
+- `postgres.exe` 必须以前台进程启动并重定向 stdout/stderr；不要用 `pg_ctl start` 常驻，否则拿不到启动错误输出，也难以按安装目录绑定进程。停止用 `pg_ctl stop -m fast -w`，`-w` 会等待真正关闭；没有 `-w` 就强杀有损坏数据文件的风险。
+- `postgresql.auto.conf` 的优先级高于 `postgresql.conf`。只改主文件会出现“界面显示已保存、服务器仍用旧值”；必须读取 auto.conf，若其中已有同名键则一起更新。反过来也不能主动把所有键写进 auto.conf，否则用户之后用 `ALTER SYSTEM` 修改会被悄悄覆盖。
+- `listen_addresses` 只能重启生效；改连接范围时 `postgresql.conf` 的 `listen_addresses` 与 `pg_hba.conf` 必须一起改。`pg_hba.conf` 当前由 MyEnv 整体生成（头部注明 Generated by MyEnv），用户手工添加的规则会在下一次切换范围时被覆盖，这是已知取舍。
+- `log_min_duration_statement` 的单位是毫秒，`-1` 关闭、`0` 记录全部；界面不要按秒接收，否则 0.5 秒这类值会被截断成 0。
+- 日志收集默认关闭，且 `logging_collector` 不会替应用创建 `log_directory`；安装 / 启动前必须自己创建 `data/log`，并写入 `log_directory='log'`、`log_filename='postgresql.log'`，否则日志窗口永远为空。
+- 日志轮转参数名是 `log_truncate_on_rotation`（truncate，不是 truncation）。拼错后 PostgreSQL 把它当成未知参数，启动时直接以退出代码 1 结束，而且错误发生在配置解析阶段，`lc_messages` 还没生效，最容易表现为“启动立即退出 + 乱码”。
+- PostgreSQL 子进程在中文 Windows 上默认按 CP936 输出。统一给子进程设置 `LANG` / `LC_MESSAGES` / `LC_ALL` = `C`，并给 psql 设置 `PGCLIENTENCODING=UTF8`，比按系统代码页猜测编码稳定；否则错误输出会和 UTF-8 读取方式冲突，显示成 ``。
+- `psql` 默认会交互式提示密码，后台调用必须加 `-w`（永不提示），密码走 `PGPASSWORD` 环境变量，不能拼进命令行；加 `-X` 忽略用户 `.psqlrc`，`-A -t -q` 才能得到干净的单值输出。
+- `postgres --version` 的输出是 `postgres (PostgreSQL) 18.7`，版本号在右括号之后，正则要匹配 `PostgreSQL\)`，不能套用 Java / Redis 的 `version` 格式。
+- 首次安装完成前的版本校验用 `SHOW server_version;`，不要用 `SELECT version()`（输出带平台编译信息，难比较）。校验失败时只清理本次新建的 `data`，不能删除导入前就存在的目录内容。
+- PostgreSQL 不允许当前会话用户重命名自己：用 `postgres` 账号执行 `ALTER ROLE "postgres" RENAME TO ...` 会返回 `ERROR: session user cannot be renamed`。必须另建一个具有 SUPERUSER 权限的临时角色，由它执行改名；临时密码随机生成、只走 `PGPASSWORD`，完成后立即 `DROP ROLE`。
+- `initdb -U` 只设置首次初始化的超级用户名；对已有 `PG_VERSION` 的导入实例不会再执行 initdb，因此安装设置中的名称只作为记录，不能假设改名已经发生。导入时若名称填错，后续密码等管理操作会连接失败。
+- 超级用户名会进入 SQL 标识符和 `initdb` 参数：限制为 63 字节以内、只允许 `[a-z_][a-z0-9_]*`，并拒绝 `public` / `pg_` 前缀，避免大小写折叠、引号转义和内置角色冲突；写 SQL 时仍统一使用双引号标识符转义。
+
 ### 数据迁移 / 其他
 - 运行中的 exe 不能被 `File.Move` 覆盖；必须等进程退出后由外部进程移动。辅助进程必须等待父进程真正消失再重试移动，并在移动后启动新 exe；只移动文件不重启，用户会以为程序“消失”了。
 - 辅助脚本由 PowerShell 5.1 执行：`.ps1` 必须写成 UTF-8 with BOM，否则中文注释会按 ANSI 解析报错；路径不要拼进脚本，全部通过环境变量传递，避免中文路径和引号转义问题。
@@ -436,6 +509,9 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 
 ## 待人工验证
 
+- 第三十八轮（PostgreSQL 超级用户名）：在安装设置中把超级用户名改为自定义名称（如 `myadmin`），完成安装后用该账号和密码通过 psql 登录，确认 `current_user` 为新名称；打开常用配置确认显示实际超级用户名，改名并保存，确认服务重启后旧名称无法登录、新名称可登录，再次打开常用配置显示新名称；改名时填写错误的新密码或让新账号验证失败，确认名称和密码自动还原、安装记录同步回滚；本地导入一个已有 `data` 的实例，填写实际超级用户名，确认数据保留且后续密码操作使用该名称。
+- 第三十六轮（PostgreSQL）：用 EnterpriseDB 源安装 18.7，确认 ZIP 解压后 `bin/postgres.exe` 能被识别、`initdb` 成功、`data` 下生成 `PG_VERSION` / `postgresql.conf` / `pg_hba.conf`，安装完成能用 postgres 密码通过 psql 登录且 `SHOW server_version` 与安装记录一致；启动 / 停止后确认没有残留 `postgres.exe`，日志窗口能读到 `data/log/postgresql.log`；修改端口、常用配置（含 shared_buffers 等内存参数）并保存，确认服务重启后实际生效；故意写错内存值 / 时区 / 端口被占用，确认被拦截或回滚；在中文路径下选择安装 / 导入，确认弹出 ASCII 路径提示且不能继续；本地导入已有 `data` 的实例，确认数据与密码保留、只改端口；卸载后确认整个安装目录被删除，安装记录与 `postgresql-setup-drafts.json` 中该版本记录消失；服务页“postgres 密码”分别验证仅保存记录与同步修改数据库密码。
+- 第三十五轮（搜索选中 / 提示）：在配置编辑器按 `Ctrl+F` 输入关键词，确认焦点仍在搜索框时编辑器中的命中文字保持可见选中，继续输入时选中位置随结果更新；打开 MySQL / Redis 常用配置，确认不再自动弹出顶部说明，只有鼠标悬浮小问号时才显示，且 MySQL 文案已简化。
 - 第三十四轮（导航 / Redis 规则 / 打开速度 / MySQL 对话框）：进入安装页后直接点击左侧当前组件菜单，确认立即回到该组件主页；刚安装完 Redis 打开常用配置，确认端口、密码在第一行、端口检测可用，RDB 区默认展示 `3600 1 / 300 100 / 60 10000` 三行，单条新增 / 删除并保存后 `redis.conf` 的 `save` 行为符合预期（全部删除时应写入 `save ""`）；确认重复规则与空输入会被拦截；打开较大的 Nginx / MySQL / Redis 配置文件，确认打开明显变快且高亮仍然出现；MySQL 初始化设置输入 `123456`，确认密码长度提示完整显示；更换 MySQL 安装目录未选目录时“继续安装”为灰色，选择含中文的父目录后立即出现带路径的提示且按钮保持灰色。
 
 - 第三十三轮（常用配置窗口 / 提示 / 换行 / 高亮）：打开 MySQL 与 Redis 的“常用配置”，确认窗口可拖动、可缩放，标题栏拖动不误触按钮；把窗口缩窄后确认管理按钮自动换行且不被裁掉，并确认“常用配置”排在“修改配置文件”之前；在 Redis 常用配置中修改端口，分别验证停止状态保存、运行中自动停止→启动→监听新端口，以及端口被占用 / 新配置启动失败时能还原原端口并恢复运行；确认所有字段说明只在小问号中显示，顶部没有重复的密码说明；打开任意配置文件，确认打开速度正常且高亮能正常出现（第三十四轮已改为后台着色，不再要求首帧即带颜色）。

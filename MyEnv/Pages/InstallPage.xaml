@@ -238,9 +238,9 @@
                                                 <TextBlock
                                                     FontSize="12"
                                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                    Text="{x:Bind MySqlSettingsSummary, Mode=OneWay}"
+                                                    Text="{x:Bind VersionSettingsSummary, Mode=OneWay}"
                                                     TextWrapping="Wrap"
-                                                    Visibility="{x:Bind ShowMySqlSettings, Converter={StaticResource BoolToVisibility}, Mode=OneWay}" />
+                                                    Visibility="{x:Bind ShowVersionSettings, Converter={StaticResource BoolToVisibility}, Mode=OneWay}" />
                                             </StackPanel>
 
                                             <StackPanel
@@ -249,13 +249,13 @@
                                                 Orientation="Horizontal"
                                                 Spacing="8">
                                                 <Button
-                                                    Click="MySqlSettingsButton_Click"
+                                                    Click="VersionSettingsButton_Click"
                                                     Content="设置"
-                                                    IsEnabled="{x:Bind CanEditMySqlSettings, Mode=OneWay}"
+                                                    IsEnabled="{x:Bind CanEditVersionSettings, Mode=OneWay}"
                                                     Style="{StaticResource CardButtonStyle}"
                                                     Tag="{x:Bind VersionNumber}"
-                                                    ToolTipService.ToolTip="设置该版本独立使用的端口、root 密码和连接范围"
-                                                    Visibility="{x:Bind ShowMySqlSettings, Converter={StaticResource BoolToVisibility}, Mode=OneWay}" />
+                                                    ToolTipService.ToolTip="设置该版本独立使用的端口、管理员密码和连接范围"
+                                                    Visibility="{x:Bind ShowVersionSettings, Converter={StaticResource BoolToVisibility}, Mode=OneWay}" />
                                                 <Button
                                                     MinWidth="96"
                                                     Click="InstallVersion_Click"

@@ -6,8 +6,9 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 namespace MyEnv.Controls;
 
 /// <summary>
-/// 小问号图标。鼠标悬停或键盘聚焦时显示说明文字，
-/// 用来替代页面上大段常驻的提示文本。
+/// 小问号图标。鼠标悬停时显示说明文字，用来替代页面上大段常驻的提示文本。
+/// 只响应鼠标悬停：窗口打开时 HintIcon 可能成为第一个可聚焦控件，
+/// 若同时响应键盘焦点，就会在用户什么都没做时自动弹出提示。
 /// </summary>
 public sealed partial class HintIcon : UserControl
 {
@@ -24,11 +25,9 @@ public sealed partial class HintIcon : UserControl
         InitializeComponent();
 
         // ToolTipService 自带的悬停延迟大约 1 秒，体感偏慢。
-        // 这里自己控制 ToolTip 的 IsOpen，在指针进入或获得键盘焦点时立即显示。
+        // 这里自己控制 ToolTip 的 IsOpen，在指针进入时立即显示。
         PointerEntered += (_, _) => OpenToolTip();
         PointerExited += (_, _) => CloseToolTip();
-        GotFocus += (_, _) => OpenToolTip();
-        LostFocus += (_, _) => CloseToolTip();
         Unloaded += (_, _) => CloseToolTip();
     }
 

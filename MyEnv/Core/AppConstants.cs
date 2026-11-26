@@ -32,11 +32,12 @@ public static class AppConstants
     public const string InstalledLanguagesFileName = "installed-languages.json";
     public const string RuntimeStateFileName = "runtime-state.json";
     public const string MySqlSetupDraftsFileName = "mysql-setup-drafts.json";
+    public const string PostgreSqlSetupDraftsFileName = "postgresql-setup-drafts.json";
 
     // 菜单组件清单版本：旧版本保存的设置里没有这个字段（按 0 处理）。
-    // 升到 2 时把当时新支持的 Redis 加入已启用服务列表；只迁移一次，
-    // 迁移后用户手动关闭 Redis 菜单不会被下次启动重新打开。
-    public const int MenuCatalogVersion = 2;
+    // 升到 2 时把当时新支持的 Redis 加入已启用服务列表；升到 3 时加入 PostgreSQL。
+    // 只迁移一次，迁移后用户手动关闭某个组件菜单不会被下次启动重新打开。
+    public const int MenuCatalogVersion = 3;
     public const string CacheFolderName = "cache";
     public const string LogsFolderName = "logs";
 
@@ -150,6 +151,74 @@ public static class AppConstants
     // 正常情况下 mysqld 会在几秒内开始输出 InnoDB 初始化日志；
     // 真正的大库崩溃恢复会持续写日志，因此不会误伤耗时较长的启动。
     public const int MySqlStartupNoProgressTimeoutMilliseconds = 20_000;
+
+    // ---------------- PostgreSQL ----------------
+    // PostgreSQL 使用 EnterpriseDB 提供的 Windows 二进制 ZIP 包。
+    // 压缩包顶层是 pgsql，由 ArchiveInstaller 自动去掉，所以安装根目录下直接是 bin / data。
+    public const string PostgreSqlExecutableFileName = "postgres.exe";
+    public const string PostgreSqlInitDbFileName = "initdb.exe";
+    public const string PostgreSqlCtlFileName = "pg_ctl.exe";
+    public const string PostgreSqlClientFileName = "psql.exe";
+    public const string PostgreSqlBinFolderName = "bin";
+    public const string PostgreSqlDataFolderName = "data";
+    public const string PostgreSqlConfigFileName = "postgresql.conf";
+    public const string PostgreSqlAutoConfigFileName = "postgresql.auto.conf";
+    public const string PostgreSqlHbaFileName = "pg_hba.conf";
+    public const string PostgreSqlVersionFileName = "PG_VERSION";
+    public const string PostgreSqlLogFolderName = "log";
+    public const string PostgreSqlLogFileName = "postgresql.log";
+
+    // 配置中未显式写 port 时 PostgreSQL 使用的默认端口。
+    // 读取外部配置、在外部工具里删掉 port 时，需要按实际默认值同步界面。
+    public const int PostgreSqlDefaultPort = 5432;
+
+    // initdb 首次创建的超级用户默认名称。PostgreSQL 没有 root 账号，默认使用 postgres；
+    // 用户可以在安装设置里改成自定义名称，之后常用配置也能重命名该账号。
+    public const string PostgreSqlSuperUserName = "postgres";
+
+    // PostgreSQL 标识符最长 63 字节；超级用户名只允许 ASCII 字符，因此字符数等于字节数。
+    public const int PostgreSqlSuperUserNameMaxLength = 63;
+
+    // PostgreSQL 不允许当前登录账号重命名自己。改名时先创建一个随机命名的临时超级用户，
+    // 用它执行 ALTER ROLE ... RENAME TO，完成后再删除。前缀不能以 pg_ 开头。
+    public const string PostgreSqlTemporaryRolePrefix = "myenv_rename_";
+    public const int PostgreSqlTemporaryRoleSuffixLength = 10;
+
+    // 安装时用 DPAPI 加密保存超级用户密码，文件放在 data 目录中；
+    // 删除安装目录时会一起删掉，不会在系统其他位置留下凭据。
+    public const string PostgreSqlCredentialFileName = ".myenv-postgres.dat";
+
+    // 密码规则与 MySQL 保持一致：8~128 个字符，不允许控制字符。
+    public const int PostgreSqlPasswordMinLength = 8;
+    public const int PostgreSqlPasswordMaxLength = 128;
+    public const int PostgreSqlGeneratedPasswordLength = 16;
+    public const string PostgreSqlGeneratedPasswordAlphabet =
+        "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*";
+
+    // initdb 需要创建系统表，比普通启动慢；首次启动还要写 WAL 并完成 checkpoint。
+    public const int PostgreSqlInitializeTimeoutMilliseconds = 180_000;
+    public const int PostgreSqlStartTimeoutMilliseconds = 60_000;
+    public const int PostgreSqlStopTimeoutMilliseconds = 20_000;
+    public const int PostgreSqlClientTimeoutMilliseconds = 30_000;
+    public const int PostgreSqlStartupPollIntervalMilliseconds = 300;
+
+    // 常用配置表单的默认值与校验范围。配置里没有写某一项时，界面显示这些默认值；
+    // 用户不修改就不会写回配置，因此不会改变 PostgreSQL 自身的隐式默认行为。
+    public const int PostgreSqlDefaultMaxConnections = 100;
+    public const int PostgreSqlMaxConnectionsLimit = 100_000;
+    public const string PostgreSqlDefaultSharedBuffers = "128MB";
+    public const string PostgreSqlDefaultWorkMem = "4MB";
+    public const string PostgreSqlDefaultMaintenanceWorkMem = "64MB";
+    public const string PostgreSqlDefaultEffectiveCacheSize = "4GB";
+    public const long PostgreSqlMemorySettingMinBytes = 128L * 1024;
+    public const long PostgreSqlMemorySettingMaxBytes = 1024L * 1024 * 1024 * 1024;
+    public const int PostgreSqlLogMinDurationMaxMilliseconds = 2_147_483_647;
+
+    // PostgreSQL 常用配置窗口比 MySQL 多两组内存参数，使用更宽的窗口。
+    public const int PostgreSqlCommonConfigWindowWidth = 920;
+    public const int PostgreSqlCommonConfigWindowHeight = 860;
+    public const int PostgreSqlCommonConfigMinimumWidth = 720;
+    public const int PostgreSqlCommonConfigMinimumHeight = 620;
 
     // ---------------- Redis ----------------
     // Redis 官方不提供 Windows 版本，使用 redis-windows 社区构建。

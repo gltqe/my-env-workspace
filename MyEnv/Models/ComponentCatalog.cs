@@ -1,3 +1,5 @@
+using MyEnv.Core;
+
 namespace MyEnv.Models;
 
 /// <summary>
@@ -8,6 +10,7 @@ public static class ComponentCatalog
 {
     public const string NginxId = "nginx";
     public const string MysqlId = "mysql";
+    public const string PostgreSqlId = "postgresql";
     public const string RedisId = "redis";
     public const string JavaId = "java";
     public const string PythonId = "python";
@@ -18,6 +21,7 @@ public static class ComponentCatalog
     // DisplayName 会自动变成“名称 · 代理名”（例如 redis-windows · gh-proxy）。
     public const string NginxOfficialSourceId = "nginx-official";
     public const string MysqlOfficialSourceId = "mysql-official";
+    public const string PostgreSqlEdbSourceId = "postgresql-edb";
     public const string RedisWindowsSourceId = "redis-windows";
     public const string JavaOfficialSourceId = "java-official";
     public const string JavaMicrosoftSourceId = "java-microsoft";
@@ -120,6 +124,73 @@ public static class ComponentCatalog
                         Version = "5.7.44",
                         DownloadUrl = "https://cdn.mysql.com/archives/mysql-5.7/mysql-5.7.44-winx64.zip",
                         FileName = "mysql-5.7.44-winx64.zip"
+                    }
+                ]
+            }
+        ]
+    };
+
+    public static readonly ComponentDefinition PostgreSql = new()
+    {
+        Id = PostgreSqlId,
+        Kind = ComponentKind.Service,
+        DisplayName = "PostgreSQL",
+        Description = "关系型数据库（手动进程，不注册 Windows 服务）",
+        Glyph = "\uE8F1",
+        IconSource = "Assets/postgresql.png",
+        IsAvailable = true,
+        SuggestedPortStart = AppConstants.PostgreSqlDefaultPort,
+        ExecutableRelativePath = Path.Combine(
+            AppConstants.PostgreSqlBinFolderName,
+            AppConstants.PostgreSqlExecutableFileName),
+        ConfigRelativePath = Path.Combine(
+            AppConstants.PostgreSqlDataFolderName,
+            AppConstants.PostgreSqlConfigFileName),
+        // PostgreSQL 的 postgresql.conf 由 initdb 在 data 目录中生成；
+        // 本地导入时只要求目录里有 bin/postgres.exe，data 是否存在由安装收尾单独判断。
+        ConfigIsGenerated = true,
+        DownloadPageUrl = "https://www.enterprisedb.com/download-postgresql-binaries",
+        DownloadSources =
+        [
+            // PostgreSQL 官方不提供 Windows 安装包，Windows 用户通常使用
+            // EnterpriseDB 打包的二进制 ZIP。压缩包顶层是 pgsql，由解压流程自动去掉。
+            new DownloadSource
+            {
+                Id = PostgreSqlEdbSourceId,
+                Name = "PostgreSQL",
+                Provider = "enterprisedb.com",
+                Description = "EnterpriseDB 提供的 Windows x64 二进制包，解压即用。18.7 为当前推荐版本。",
+                IconGlyph = "\uE8F1",
+                IconSource = "Assets/postgresql.png",
+                Type = DownloadSourceType.Official,
+                HomePageUrl = "https://www.enterprisedb.com/download-postgresql-binaries",
+                IsDefault = true,
+                Versions =
+                [
+                    new SupportedVersion
+                    {
+                        Version = "18.7",
+                        DownloadUrl = "https://get.enterprisedb.com/postgresql/postgresql-18.7-2-windows-x64-binaries.zip",
+                        FileName = "postgresql-18.7-2-windows-x64-binaries.zip",
+                        IsRecommended = true
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "17.12",
+                        DownloadUrl = "https://get.enterprisedb.com/postgresql/postgresql-17.12-2-windows-x64-binaries.zip",
+                        FileName = "postgresql-17.12-2-windows-x64-binaries.zip"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "16.16",
+                        DownloadUrl = "https://get.enterprisedb.com/postgresql/postgresql-16.16-2-windows-x64-binaries.zip",
+                        FileName = "postgresql-16.16-2-windows-x64-binaries.zip"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "15.20",
+                        DownloadUrl = "https://get.enterprisedb.com/postgresql/postgresql-15.20-2-windows-x64-binaries.zip",
+                        FileName = "postgresql-15.20-2-windows-x64-binaries.zip"
                     }
                 ]
             }
@@ -306,7 +377,7 @@ public static class ComponentCatalog
     };
 
     public static IReadOnlyList<ComponentDefinition> All { get; } =
-        [Nginx, Mysql, Redis, Java, Python, Rust];
+        [Nginx, Mysql, PostgreSql, Redis, Java, Python, Rust];
 
     public static IReadOnlyList<ComponentDefinition> Services { get; } =
         All.Where(item => item.Kind == ComponentKind.Service).ToList();

@@ -24,6 +24,8 @@ public static class ConfigFormatterRegistry
 
     private static readonly IConfigFormatter MySql = new MySqlConfigFormatter();
 
+    private static readonly IConfigFormatter PostgreSql = new PostgreSqlConfigFormatter();
+
     private static readonly IConfigFormatter Redis = new RedisConfigFormatter();
 
     private static readonly IConfigFormatter PlainText = new PlainTextConfigFormatter();
@@ -33,6 +35,7 @@ public static class ConfigFormatterRegistry
         {
             ComponentCatalog.NginxId => Nginx,
             ComponentCatalog.MysqlId => MySql,
+            ComponentCatalog.PostgreSqlId => PostgreSql,
             ComponentCatalog.RedisId => Redis,
             _ => PlainText
         };
@@ -292,6 +295,68 @@ public sealed class MySqlConfigFormatter : IConfigFormatter
 
     private static bool IsSectionHeader(string line) =>
         line.Length >= 2 && line[0] == '[' && line[^1] == ']';
+}
+
+/// <summary>
+/// PostgreSQL 配置格式化：
+/// 参数行统一为 key = value（保留值里的引号和行内 # 注释），
+/// 注释和空行只去掉行尾空白，不调整参数顺序，也不改写引号内的内容。
+/// </summary>
+public sealed class PostgreSqlConfigFormatter : IConfigFormatter
+{
+    public string DisplayName => "PostgreSQL";
+
+    public string Format(string content)
+    {
+        if (string.IsNullOrEmpty(content))
+        {
+            return content;
+        }
+
+        var normalized = content.Replace("\r\n", "\n").Replace('\r', '\n');
+        var lines = normalized.Split('\n');
+        var formattedLines = new List<string>(lines.Length);
+        var previousBlank = false;
+
+        foreach (var rawLine in lines)
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0)
+            {
+                if (formattedLines.Count == 0 || previousBlank)
+                {
+                    continue;
+                }
+
+                formattedLines.Add(string.Empty);
+                previousBlank = true;
+                continue;
+            }
+
+            previousBlank = false;
+
+            if (line.StartsWith('#'))
+            {
+                formattedLines.Add(line);
+                continue;
+            }
+
+            var separator = line.IndexOf('=');
+            if (separator > 0)
+            {
+                var key = line[..separator].Trim();
+                var value = line[(separator + 1)..].Trim();
+                formattedLines.Add($"{key} = {value}");
+            }
+            else
+            {
+                // 极少数不带等号的行（例如 include_dir 的旧写法）保持原样，避免误改语义。
+                formattedLines.Add(line);
+            }
+        }
+
+        return string.Join('\n', formattedLines);
+    }
 }
 
 /// <summary>

@@ -71,19 +71,31 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             ServiceIcon.Visibility = iconImage is null ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        // MySQL / Redis 的详情只保留对日常使用有意义的信息：
+        // MySQL / PostgreSQL / Redis 的详情只保留对日常使用有意义的信息：
         // 不显示可执行文件名、程序文件版本；密码入口按组件切换。
         // Nginx 仍然保留可执行文件名与程序文件版本（支持修改进程名、核对实际版本）。
         var isMySql = IsMySql;
+        var isPostgreSql = IsPostgreSql;
         var isRedis = IsRedis;
-        var isNginx = !isMySql && !isRedis;
+        var isNginx = !isMySql && !isPostgreSql && !isRedis;
         RenameExecutableButton.Visibility = isNginx ? Visibility.Visible : Visibility.Collapsed;
-        RootPasswordButton.Visibility = isMySql ? Visibility.Visible : Visibility.Collapsed;
+        RootPasswordButton.Visibility = isMySql || isPostgreSql ? Visibility.Visible : Visibility.Collapsed;
         RedisPasswordButton.Visibility = isRedis ? Visibility.Visible : Visibility.Collapsed;
         OpenRedisCliButton.Visibility = isRedis ? Visibility.Visible : Visibility.Collapsed;
-        CommonConfigButton.Visibility = isMySql || isRedis ? Visibility.Visible : Visibility.Collapsed;
+        CommonConfigButton.Visibility = isMySql || isPostgreSql || isRedis
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         ExecutableInfoPanel.Visibility = isNginx ? Visibility.Visible : Visibility.Collapsed;
         FileVersionInfoPanel.Visibility = isNginx ? Visibility.Visible : Visibility.Collapsed;
+
+        // MySQL 和 PostgreSQL 共用同一个密码入口。PostgreSQL 的超级用户名可以在安装时自定义，
+        // 也可能在常用配置里被重命名，按钮使用通用文案，具体账号名在选中版本后写入提示。
+        RootPasswordButton.Content = isPostgreSql ? "超级用户密码" : "root 密码";
+        ToolTipService.SetToolTip(
+            RootPasswordButton,
+            isPostgreSql
+                ? "查看已保存的超级用户密码，或更新密码记录、同步修改数据库密码"
+                : "查看已保存的 root 密码，或更新密码记录、同步修改数据库密码");
 
         LoadVersions();
         _refreshTimer.Start();
@@ -91,6 +103,9 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
 
     private bool IsMySql =>
         string.Equals(ComponentId, ComponentCatalog.MysqlId, StringComparison.OrdinalIgnoreCase);
+
+    private bool IsPostgreSql =>
+        string.Equals(ComponentId, ComponentCatalog.PostgreSqlId, StringComparison.OrdinalIgnoreCase);
 
     private bool IsRedis =>
         string.Equals(ComponentId, ComponentCatalog.RedisId, StringComparison.OrdinalIgnoreCase);
@@ -249,6 +264,16 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         if (IsNginx)
         {
             DetailExecutableValue.Text = _host.NginxService.GetExecutableFileName(model);
+        }
+
+        if (IsPostgreSql)
+        {
+            // 超级用户名可能是安装时自定义的，也可能在常用配置里改过；
+            // 提示里显示实际账号名，避免用户仍按默认的 postgres 去找。
+            var accountName = PostgreSqlService.GetSuperUserName(model);
+            ToolTipService.SetToolTip(
+                RootPasswordButton,
+                $"查看已保存的 {accountName} 密码，或更新密码记录、同步修改数据库密码");
         }
     }
 
@@ -571,9 +596,10 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
     }
 
     /// <summary>
-    /// “root 密码”入口：查看已保存的密码，并可选择两种更新方式：
+    /// MySQL / PostgreSQL 共用的密码入口：查看已保存的密码，并可选择两种更新方式：
     /// 仅保存记录（只更新本机 DPAPI 记录，不连接数据库），
     /// 同步修改数据库密码（必要时自动启动实例，完成后恢复原来的运行状态）。
+    /// 两者的差别只有账号名和具体的服务实现，因此对话流程完全共用。
     /// </summary>
     private async void RootPasswordButton_Click(object sender, RoutedEventArgs e)
     {
@@ -583,13 +609,19 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         }
 
         var service = _selectedItem.Model;
-        var storedPassword = _host.MySqlService.TryGetStoredRootPassword(service);
+        var isPostgreSql = IsPostgreSql;
+        var productName = isPostgreSql ? "PostgreSQL" : "MySQL";
+        var accountLabel = isPostgreSql ? PostgreSqlService.GetSuperUserName(service) : "root";
+
+        var storedPassword = isPostgreSql
+            ? _host.PostgreSqlService.TryGetStoredRootPassword(service)
+            : _host.MySqlService.TryGetStoredRootPassword(service);
 
         var layout = new StackPanel { Spacing = 12 };
 
         layout.Children.Add(new TextBlock
         {
-            Text = $"MySQL {service.Version} · 端口 {service.Port}",
+            Text = $"{productName} {service.Version} · 端口 {service.Port}",
             FontSize = 12,
             Opacity = 0.7
         });
@@ -599,7 +631,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         {
             var passwordBox = new TextBox
             {
-                Header = "当前保存的 root 密码",
+                Header = $"当前保存的 {accountLabel} 密码",
                 Text = storedPassword,
                 IsReadOnly = true,
                 FontFamily = new FontFamily("Consolas"),
@@ -612,7 +644,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         {
             layout.Children.Add(new TextBlock
             {
-                Text = "当前没有保存的 root 密码。常见原因是本地导入时沿用了原实例的密码，"
+                Text = $"当前没有保存的 {accountLabel} 密码。常见原因是本地导入时沿用了原实例的密码，"
                        + "或者凭据文件被删除、无法由当前 Windows 用户解密。"
                        + "你仍然可以在下面输入密码并保存记录。",
                 TextWrapping = TextWrapping.Wrap,
@@ -627,7 +659,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         };
         var newPasswordBox = new PasswordBox
         {
-            Header = "新的 root 密码",
+            Header = $"新的 {accountLabel} 密码",
             PlaceholderText = "至少 8 个字符"
         };
         var confirmPasswordBox = new PasswordBox
@@ -644,8 +676,11 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             Text = "仅保存记录：只更新本机加密保存的密码，不会连接数据库。"
                    + "适合你已经在别处改过密码、只想让程序记住新密码。"
                    + Environment.NewLine
-                   + "同步修改数据库密码：会通过 MySQL 真正修改密码；"
-                   + "服务未运行时会临时启动，完成后再恢复为停止状态。",
+                   + $"同步修改数据库密码：会通过 {productName} 真正修改密码；"
+                   + "服务未运行时会临时启动，完成后再恢复为停止状态。"
+                   + (isPostgreSql
+                       ? Environment.NewLine + "PostgreSQL 的连接来源范围在安装或导入时已经确定，这里只修改密码本身。"
+                       : string.Empty),
             TextWrapping = TextWrapping.Wrap,
             FontSize = 12,
             Opacity = 0.7
@@ -669,7 +704,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
 
         var dialog = new ContentDialog
         {
-            Title = "root 密码",
+            Title = isPostgreSql ? "超级用户密码" : $"{accountLabel} 密码",
             Content = layout,
             PrimaryButtonText = "同步修改数据库密码",
             SecondaryButtonText = "仅保存记录",
@@ -706,7 +741,9 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         // 仅保存记录：不连接数据库、不启动服务，只更新 DPAPI 凭据和安装记录。
         if (action == ContentDialogResult.Secondary)
         {
-            var storeResult = _host.MySqlService.StoreRootPassword(service, newPassword);
+            var storeResult = isPostgreSql
+                ? _host.PostgreSqlService.StoreRootPassword(service, newPassword)
+                : _host.MySqlService.StoreRootPassword(service, newPassword);
             App.ShowToast(
                 storeResult.Message,
                 storeResult.Success ? InfoBarSeverity.Success : InfoBarSeverity.Error);
@@ -723,21 +760,40 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         RootPasswordButton.IsEnabled = false;
         try
         {
-            // 连接范围在详情中不再展示，沿用安装或导入时记录的范围；
-            // 导入的实例范围未知时按更安全的“仅本机”处理。
-            var accessScope = service.MySqlRootAccessScope == MySqlRootAccessScope.Unknown
-                ? MySqlRootAccessScope.LocalOnly
-                : service.MySqlRootAccessScope;
+            var currentPassword = string.IsNullOrEmpty(currentPasswordBox.Password)
+                ? null
+                : currentPasswordBox.Password;
 
-            var result = await _host.MySqlService.ChangeRootPasswordAsync(
-                service,
-                string.IsNullOrEmpty(currentPasswordBox.Password) ? null : currentPasswordBox.Password,
-                newPassword,
-                accessScope);
+            OperationResult result;
+            if (isPostgreSql)
+            {
+                // 连接范围在安装 / 导入时已经写入，这里传 null 表示只改密码。
+                result = await _host.PostgreSqlService.ChangeRootPasswordAsync(
+                    service,
+                    currentPassword,
+                    newPassword,
+                    accessScope: null);
+            }
+            else
+            {
+                // MySQL 连接范围在详情中不再展示，沿用安装或导入时记录的范围；
+                // 导入的实例范围未知时按更安全的“仅本机”处理。
+                var accessScope = service.MySqlRootAccessScope == MySqlRootAccessScope.Unknown
+                    ? MySqlRootAccessScope.LocalOnly
+                    : service.MySqlRootAccessScope;
+
+                result = await _host.MySqlService.ChangeRootPasswordAsync(
+                    service,
+                    currentPassword,
+                    newPassword,
+                    accessScope);
+            }
 
             if (!result.Success)
             {
-                App.ShowToast($"修改 root 密码失败：{result.Message}", InfoBarSeverity.Error);
+                App.ShowToast(
+                    $"修改 {accountLabel} 密码失败：{result.Message}",
+                    InfoBarSeverity.Error);
                 return;
             }
 
@@ -939,7 +995,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
     }
 
     /// <summary>
-    /// MySQL / Redis 的常用配置入口。
+    /// MySQL / PostgreSQL / Redis 的常用配置入口。
     /// 独立窗口负责收集参数，保存动作放在页面里执行，这样关闭窗口后仍能显示结果提示，
     /// 也能在服务自动重启后刷新左侧列表和详情里的运行状态、端口。
     /// </summary>
@@ -958,6 +1014,10 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             if (IsMySql)
             {
                 await ShowMySqlCommonConfigAsync(_selectedItem);
+            }
+            else if (IsPostgreSql)
+            {
+                await ShowPostgreSqlCommonConfigAsync(_selectedItem);
             }
             else if (IsRedis)
             {
@@ -999,6 +1059,32 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         App.ShowResult(result);
     }
 
+    private async Task ShowPostgreSqlCommonConfigAsync(ServiceVersionItem item)
+    {
+        var (settings, loadError) = await _host.PostgreSqlService.LoadCommonSettingsAsync(item.Model);
+        if (loadError is not null)
+        {
+            App.ShowToast(loadError, InfoBarSeverity.Error);
+            return;
+        }
+
+        var updatedSettings = await PostgreSqlCommonConfigWindow.ShowAsync(item.Model, settings);
+        if (updatedSettings is null)
+        {
+            return;
+        }
+
+        var result = await _host.PostgreSqlService.SaveCommonSettingsAsync(item.Model, updatedSettings);
+        if (result.Success)
+        {
+            // 常用配置里也能改端口，成功后同步左侧列表和详情的端口显示。
+            item.NotifyPortChanged();
+            UpdateDetailTexts();
+        }
+
+        App.ShowResult(result);
+    }
+
     private async Task ShowRedisCommonConfigAsync(ServiceVersionItem item)
     {
         var (settings, loadError) = await _host.RedisService.LoadCommonSettingsAsync(item.Model);
@@ -1025,10 +1111,12 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         App.ShowResult(result);
     }
 
-    /// <summary>校验新密码是否符合 MySQL 要求，以及两次输入是否一致。</summary>
-    private static string? ValidateNewPassword(string newPassword, string confirmPassword)
+    /// <summary>按当前数据库组件校验新密码，并确认两次输入一致。</summary>
+    private string? ValidateNewPassword(string newPassword, string confirmPassword)
     {
-        var validationError = MySqlService.ValidatePassword(newPassword);
+        var validationError = IsPostgreSql
+            ? PostgreSqlService.ValidatePassword(newPassword)
+            : MySqlService.ValidatePassword(newPassword);
         if (validationError is not null)
         {
             return validationError;
@@ -1129,10 +1217,13 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             : IsMySql
                 ? "卸载会先停止 MySQL（普通进程，不注册 Windows 服务），然后删除整个安装目录，"
                   + "包括 data 数据、my.ini 配置和加密保存的 root 密码。此操作无法撤销。"
-                : IsRedis
-                    ? "卸载会先停止 Redis（普通进程，不注册 Windows 服务），然后删除整个安装目录，"
-                      + "包括 redis.conf、data 持久化数据和 logs 日志。此操作无法撤销。"
-                    : "卸载会先停止服务，然后删除安装目录和其中的配置。此操作无法撤销。";
+                : IsPostgreSql
+                    ? "卸载会先停止 PostgreSQL（普通进程，不注册 Windows 服务），然后删除整个安装目录，"
+                      + "包括 data 数据、postgresql.conf / pg_hba.conf 配置和加密保存的超级用户密码。此操作无法撤销。"
+                    : IsRedis
+                        ? "卸载会先停止 Redis（普通进程，不注册 Windows 服务），然后删除整个安装目录，"
+                          + "包括 redis.conf、data 持久化数据和 logs 日志。此操作无法撤销。"
+                        : "卸载会先停止服务，然后删除安装目录和其中的配置。此操作无法撤销。";
         var confirm = new ContentDialog
         {
             Title = $"卸载 {name} {item.Version}？",

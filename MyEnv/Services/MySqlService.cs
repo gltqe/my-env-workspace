@@ -319,7 +319,7 @@ public sealed class MySqlService : IConfigService
 
             // 在启动进程之前先记住错误日志的末尾位置：之后只读取本次启动新增的内容，
             // 避免把上一次运行的“ready for connections”误判为本次启动成功。
-            var logMonitor = new MySqlStartupLogMonitor(GetDefaultErrorLogPath(service));
+            var logMonitor = new StartupLogMonitor(GetDefaultErrorLogPath(service), "MySQL");
             logMonitor.CaptureStartPosition();
 
             var process = StartServerProcess(service, runtimeRoot, output);
@@ -851,70 +851,8 @@ public sealed class MySqlService : IConfigService
     /// 把 64M、512M、1048576 这样的写法换算成字节数。
     /// 支持 K / M / G 后缀（不区分大小写，可带 B），与 MySQL 的配置写法一致。
     /// </summary>
-    public static bool TryParseByteSize(string? text, out long bytes)
-    {
-        bytes = 0;
-        var value = text?.Trim() ?? string.Empty;
-        if (value.Length == 0)
-        {
-            return false;
-        }
-
-        var multiplier = 1L;
-        if (value.EndsWith("KB", StringComparison.OrdinalIgnoreCase))
-        {
-            multiplier = 1024L;
-            value = value[..^2].TrimEnd();
-        }
-        else if (value.EndsWith("MB", StringComparison.OrdinalIgnoreCase))
-        {
-            multiplier = 1024L * 1024;
-            value = value[..^2].TrimEnd();
-        }
-        else if (value.EndsWith("GB", StringComparison.OrdinalIgnoreCase))
-        {
-            multiplier = 1024L * 1024 * 1024;
-            value = value[..^2].TrimEnd();
-        }
-        else
-        {
-            var suffix = char.ToUpperInvariant(value[^1]);
-            if (suffix is 'K' or 'M' or 'G')
-            {
-                multiplier = suffix switch
-                {
-                    'K' => 1024L,
-                    'M' => 1024L * 1024,
-                    _ => 1024L * 1024 * 1024
-                };
-                value = value[..^1].TrimEnd();
-            }
-            else if (suffix == 'B')
-            {
-                value = value[..^1].TrimEnd();
-            }
-        }
-
-        if (!decimal.TryParse(
-                value,
-                NumberStyles.AllowDecimalPoint,
-                CultureInfo.InvariantCulture,
-                out var number) ||
-            number <= 0)
-        {
-            return false;
-        }
-
-        try
-        {
-            bytes = checked((long)(number * multiplier));
-            return true;
-        }
-        catch (OverflowException)
-        {
-            return false;
-        }
-    }
+    public static bool TryParseByteSize(string? text, out long bytes) =>
+        ByteSizeParser.TryParse(text, out bytes);
 
     /// <summary>把 my.ini 中的值填入表单对象；缺失项保留模型里的默认值。</summary>
     private static void ApplyParsedSettings(
@@ -1628,7 +1566,7 @@ public sealed class MySqlService : IConfigService
     private async Task<(bool Ready, string? Error)> WaitForServerReadyAsync(
         InstalledService service,
         Process process,
-        MySqlStartupLogMonitor logMonitor,
+        StartupLogMonitor logMonitor,
         int timeoutMilliseconds,
         CancellationToken cancellationToken)
     {
@@ -2830,19 +2768,22 @@ internal sealed class ProcessOutputCollector
 }
 
 /// <summary>
-/// 增量读取 mysqld 错误日志。只读取“启动进程之后新增”的内容，
-/// 避免把上一次运行的“ready for connections”误当成本次启动成功。
+/// 增量读取服务启动日志。只读取“启动进程之后新增”的内容，
+/// 避免把上一次运行的就绪行误当成本次启动成功。
 /// 读取时允许共享读写，服务正在写日志不会造成占用。
+/// MySQL 和 PostgreSQL 的日志格式不同，但“从上次位置继续读新增行”的逻辑相同。
 /// </summary>
-internal sealed class MySqlStartupLogMonitor
+internal sealed class StartupLogMonitor
 {
     private readonly string _filePath;
+    private readonly string _displayName;
     private readonly StringBuilder _pendingLine = new();
     private long _offset;
 
-    public MySqlStartupLogMonitor(string filePath)
+    public StartupLogMonitor(string filePath, string displayName = "服务")
     {
         _filePath = filePath;
+        _displayName = displayName;
     }
 
     /// <summary>启动 mysqld 之前调用，记录当前日志末尾位置。</summary>
@@ -2854,7 +2795,7 @@ internal sealed class MySqlStartupLogMonitor
         }
         catch (Exception ex)
         {
-            AppLog.Warn($"读取 MySQL 错误日志大小失败：{_filePath}，{ex.Message}");
+            AppLog.Warn($"读取 {_displayName} 启动日志大小失败：{_filePath}，{ex.Message}");
             _offset = 0;
         }
     }
@@ -2896,7 +2837,7 @@ internal sealed class MySqlStartupLogMonitor
         catch (Exception ex)
         {
             // 日志读不到不能影响启动流程：端口检测仍然继续工作。
-            AppLog.Warn($"读取 MySQL 启动日志失败：{_filePath}，{ex.Message}");
+            AppLog.Warn($"读取 {_displayName} 启动日志失败：{_filePath}，{ex.Message}");
             return [];
         }
 

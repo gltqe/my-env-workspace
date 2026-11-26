@@ -84,6 +84,12 @@
                 <Setter Property="TextWrapping" Value="NoWrap" />
                 <Setter Property="IsSpellCheckEnabled" Value="False" />
                 <Setter Property="IsTextPredictionEnabled" Value="False" />
+                <!--
+                    搜索时焦点停留在搜索框里，编辑器处于“失焦”状态。
+                    RichEditBox 默认把失焦选区绘制成透明色，代码里虽然已经选中了命中文字，
+                    用户却看不到任何标记。使用主题的选区颜色，让搜索命中像常见编辑器一样始终可见。
+                -->
+                <Setter Property="SelectionHighlightColorWhenNotFocused" Value="{ThemeResource TextControlSelectionHighlightColor}" />
                 <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
                 <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
             </Style>

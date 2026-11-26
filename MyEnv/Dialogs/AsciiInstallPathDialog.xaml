@@ -1,8 +1,7 @@
 <ContentDialog
-    x:Class="MyEnv.Dialogs.MySqlAsciiPathDialog"
+    x:Class="MyEnv.Dialogs.AsciiInstallPathDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="MySQL 安装路径包含中文"
     CloseButtonText="取消安装"
     DefaultButton="Primary"
     PrimaryButtonClick="Dialog_PrimaryButtonClick"
@@ -50,7 +49,7 @@
         <RadioButton
             x:Name="CustomDirectoryRadioButton"
             Checked="ChoiceRadioButton_Checked"
-            Content="更换 MySQL 安装目录（推荐）" />
+            Content="更换安装目录（推荐）" />
         <StackPanel
             x:Name="CustomDirectoryPanel"
             Margin="28,0,0,4"
@@ -113,10 +112,10 @@
             Checked="ChoiceRadioButton_Checked"
             Content="仍然使用当前目录安装" />
         <TextBlock
+            x:Name="UseCurrentHintText"
             Margin="28,0,0,0"
             FontSize="12"
             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-            Text="MySQL 8.4 / 9.7 无法从包含中文的目录运行，选择此项仍会开始安装，但初始化阶段可能失败并提示路径问题。"
             TextWrapping="Wrap" />
     </StackPanel>
 </ContentDialog>

@@ -15,14 +15,9 @@ if exist "%ROOT%\MyEnv\bin" rmdir /s /q "%ROOT%\MyEnv\bin"
 echo 正在删除 MyEnv\obj ...
 if exist "%ROOT%\MyEnv\obj" rmdir /s /q "%ROOT%\MyEnv\obj"
 
-echo 正在删除 build\publish 与 build\MyEnv.exe ...
-if exist "%ROOT%\build\publish" rmdir /s /q "%ROOT%\build\publish"
-if exist "%ROOT%\build\MyEnv.exe" del /f /q "%ROOT%\build\MyEnv.exe"
-
-if exist "%ROOT%\build\MyEnvHome" (
-    echo.
-    echo 已保留 build\MyEnvHome（运行时数据：服务、语言、配置与缓存）。
-)
+echo 正在删除 build ...
+if exist "%ROOT%\build" rmdir /s /q "%ROOT%\build"
+if exist "%ROOT%\build" echo 警告：build 未能完全删除，可能有程序正在占用其中的文件。
 
 echo.
 echo 清理完成。

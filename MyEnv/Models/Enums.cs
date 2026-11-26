@@ -122,6 +122,23 @@ public enum MySqlRootAccessScope
     Unknown
 }
 
+/// <summary>
+/// PostgreSQL postgres 账号允许连接的来源范围。
+/// LocalOnly 对应 listen_addresses='localhost' 且 pg_hba 只允许回环地址；
+/// AnyHost 会监听所有网卡，并在 pg_hba 中增加 0.0.0.0/0 与 ::/0 规则。
+/// </summary>
+public enum PostgreSqlAccessScope
+{
+    /// <summary>仅允许本机连接（127.0.0.1 / ::1）。</summary>
+    LocalOnly,
+
+    /// <summary>允许任意主机连接。</summary>
+    AnyHost,
+
+    /// <summary>本地导入的已有实例，未读取到原有的连接范围，只能沿用。</summary>
+    Unknown
+}
+
 /// <summary>Redis 达到 maxmemory 后使用的内存淘汰策略。</summary>
 public enum RedisMaxMemoryPolicy
 {
