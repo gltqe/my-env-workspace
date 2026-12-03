@@ -14,12 +14,6 @@ public interface ILanguageModule
 
     bool IsActive(InstalledLanguage language);
 
-    /// <summary>
-    /// 找出系统 PATH 中会抢占该版本的其他可执行文件目录。
-    /// 界面在切换前调用它提示用户手动清理，返回空表示可以安全切换。
-    /// </summary>
-    IReadOnlyList<SystemPathConflict> GetSystemPathConflicts(InstalledLanguage language);
-
     Task<OperationResult> ActivateAsync(
         InstalledLanguage language,
         CancellationToken cancellationToken = default);

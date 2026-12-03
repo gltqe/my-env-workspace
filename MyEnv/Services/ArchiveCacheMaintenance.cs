@@ -101,6 +101,83 @@ public static class ArchiveCacheMaintenance
     }
 
     /// <summary>
+    /// 删除某个组件某个版本的下载缓存（安装包、.part 断点和进度文件）。
+    /// 卸载该版本后调用：这个版本已经不再需要安装包，缓存不应继续占用空间。
+    /// 缓存文件名以“版本号_来源哈希”开头，因此按前缀即可精确匹配该版本的所有来源。
+    /// 返回实际删除的文件数量。
+    /// </summary>
+    public static int DeleteVersionCache(string cacheDirectory, string componentId, string version)
+    {
+        if (string.IsNullOrWhiteSpace(cacheDirectory) ||
+            string.IsNullOrWhiteSpace(componentId) ||
+            string.IsNullOrWhiteSpace(version))
+        {
+            return 0;
+        }
+
+        var directory = Path.Combine(cacheDirectory, componentId);
+        if (!Directory.Exists(directory))
+        {
+            return 0;
+        }
+
+        var prefix = version.Trim() + "_";
+        IReadOnlyList<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly).ToList();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"扫描版本缓存失败：{directory}，{ex.Message}");
+            return 0;
+        }
+
+        var deleted = 0;
+        foreach (var file in files)
+        {
+            try
+            {
+                if (!Path.GetFileName(file).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                File.Delete(file);
+                deleted++;
+            }
+            catch (FileNotFoundException)
+            {
+                // 文件已经被其他流程删除，属于正常竞态。
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"删除版本缓存失败：{file}，{ex.Message}");
+            }
+        }
+
+        // 组件缓存目录清空后顺手删除，避免留下空目录。
+        try
+        {
+            if (!Directory.EnumerateFileSystemEntries(directory).Any())
+            {
+                Directory.Delete(directory);
+            }
+        }
+        catch
+        {
+            // 目录被占用或仍有文件时保留即可。
+        }
+
+        if (deleted > 0)
+        {
+            AppLog.Info($"已清理卸载版本的下载缓存：{componentId} {version}，共 {deleted} 个文件。");
+        }
+
+        return deleted;
+    }
+
+    /// <summary>
     /// 计算清理截止时间。Never 返回 null 表示不清理；
     /// DeleteImmediately 使用“启动时刻”，这样本次启动后新下载的文件不会在同一轮被误删。
     /// </summary>

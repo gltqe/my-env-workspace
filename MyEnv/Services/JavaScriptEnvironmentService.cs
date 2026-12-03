@@ -15,8 +15,8 @@ public sealed record JavaScriptEnvironmentInfo(
 /// Node.js 环境变量管理。
 /// Node.js 没有类似 JAVA_HOME 的必需变量，安装目录本身就是命令目录（node.exe 在根目录），
 /// 因此切换版本时只需要维护当前用户 PATH 中由本程序写入的那一项。
-/// 系统级 PATH 在 Windows 中始终排在用户 PATH 前面，如果那里存在其他 node.exe，
-/// 用户级设置无法覆盖；切换前由界面提示用户手动删除，删除后才会真正切换。
+/// 系统级 PATH 在 Windows 中始终排在用户 PATH 前面；如果用户自己在那里配置了
+/// 其他 Node.js 路径，切换后本程序会给出提示，由用户自行删除系统 PATH 中的条目。
 /// </summary>
 public sealed class JavaScriptEnvironmentService
 {
@@ -35,7 +35,7 @@ public sealed class JavaScriptEnvironmentService
     /// <summary>
     /// 把指定版本设为当前 Node.js 环境：清理本程序管理过的旧 PATH 项，
     /// 把新版本的安装根目录放到用户 PATH 最前面。
-    /// 系统 PATH 抢占时直接失败并列出条目，由界面先引导用户手动清理。
+    /// 不提前阻塞切换；如果系统 PATH 中的其他条目仍然优先生效，返回带提示的成功结果。
     /// </summary>
     public Task<OperationResult> ActivateAsync(
         InstalledLanguage language,
@@ -52,14 +52,6 @@ public sealed class JavaScriptEnvironmentService
 
         try
         {
-            // 系统 PATH 会抢在用户 PATH 前面；存在冲突时必须先让用户手动清理。
-            var conflicts = FindSystemPathConflicts(language);
-            if (conflicts.Count > 0)
-            {
-                return Task.FromResult(
-                    OperationResult.Fail(BuildSystemPathConflictMessage(conflicts)));
-            }
-
             var applyResult = ApplyUserEnvironment(language);
             if (!applyResult.Success)
             {
@@ -68,19 +60,20 @@ public sealed class JavaScriptEnvironmentService
 
             SystemEnvironment.BroadcastChange();
 
-            string? warning = null;
+            var message = $"已将 Node.js 切换到 {language.Version}，npm 会随 Node.js 一起切换。";
+
+            // 系统 PATH 永远排在用户 PATH 前面。如果那里还有用户自己配置的其他 node.exe，
+            // 用户级切换不会生效；这里不再展示具体路径，只提示用户清理自己的 PATH。
             var effectiveNode = FindFirstEffectiveNodeExecutable();
             if (effectiveNode is not null && !AppPaths.PathsEqual(effectiveNode, nodeExecutable))
             {
-                warning = $"PATH 中最先找到的仍是 {effectiveNode}，它不是刚切换的版本。";
+                return Task.FromResult(OperationResult.Warning(
+                    message
+                    + " 检测到 PATH 中仍有更优先的 Node.js 路径：请删除系统环境变量 PATH 中自己配置的 Node.js 路径，"
+                    + "并重新打开终端或 IDE 后生效。"));
             }
 
-            var message = $"已将 PATH 中的 Node.js 切换为 {language.Version}，npm 会随 Node.js 一起生效。"
-                          + "已打开的终端、IDE 需要重新打开后才会读取到新环境。";
-
-            return Task.FromResult(warning is null
-                ? OperationResult.Ok(message)
-                : OperationResult.Warning($"{message} {warning}"));
+            return Task.FromResult(OperationResult.Ok(message));
         }
         catch (Exception ex)
         {
@@ -88,21 +81,6 @@ public sealed class JavaScriptEnvironmentService
             return Task.FromResult(OperationResult.Fail($"切换 Node.js 环境失败：{ex.Message}"));
         }
     }
-
-    /// <summary>
-    /// 找出系统 PATH 中会抢占该版本的其他 node.exe 目录。
-    /// 界面在切换前调用它列出条目，由用户手动从系统 PATH 中删除。
-    /// </summary>
-    public IReadOnlyList<SystemPathConflict> FindSystemPathConflicts(InstalledLanguage language) =>
-        SystemPathConflictScanner.FindInMachinePath(
-            AppConstants.JavaScriptExecutableFileName,
-            Path.Combine(language.InstallPath, AppConstants.JavaScriptExecutableFileName));
-
-    /// <summary>绕过界面预检直接调用切换时的兜底错误提示。</summary>
-    private static string BuildSystemPathConflictMessage(IReadOnlyList<SystemPathConflict> conflicts) =>
-        "系统 PATH 中存在会抢占的 Node.js 路径，用户级设置无法覆盖它们："
-        + string.Join("；", conflicts.Select(conflict => conflict.Entry))
-        + "。请先在系统环境变量中删除这些条目后再切换。";
 
     /// <summary>卸载 Node.js 版本前清理它留下的用户 PATH 项。</summary>
     public Task<string?> RemoveFromEnvironmentAsync(

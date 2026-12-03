@@ -1929,16 +1929,8 @@ public sealed partial class InstallPage : Page, IComponentPage
             return;
         }
 
-        // 先确认系统 PATH 中没有会抢占的可执行文件；有冲突时先引导用户手动删除，删干净才继续。
-        var conflictsResolved = await SystemPathConflictPrompt.EnsureResolvedAsync(
-            XamlRoot,
-            _definition?.DisplayName ?? ComponentId,
-            () => _host.LanguageManager.GetSystemPathConflicts(installed));
-        if (!conflictsResolved)
-        {
-            return;
-        }
-
+        // 直接写入用户级环境变量；系统 PATH 抢占时切换结果会带警告，
+        // 由用户按 README 自行删除系统 PATH 中配置的条目。
         var result = await _host.LanguageManager.ActivateAsync(installed);
         if (result.Success)
         {
@@ -1957,16 +1949,12 @@ private string BuildActivationPromptContent(string version)
     {
         return $"Node.js {version} 已安装。是否立即把当前用户的 PATH 切换到此版本？"
                + Environment.NewLine
-               + "npm 会随 Node.js 一起切换，不需要单独安装。"
-               + Environment.NewLine
-               + "如果系统级 PATH 中存在其他 Node.js 路径，会先提示你手动删除。";
+               + "npm 会随 Node.js 一起切换，不需要单独安装。";
     }
 
     if (IsJava)
     {
-        return $"Java {version} 已安装。是否立即把当前用户的 JAVA_HOME 切换到此版本？"
-               + Environment.NewLine
-               + "如果系统级 PATH 中存在会抢占的 Java 路径，会先提示你手动删除。";
+        return $"Java {version} 已安装。是否立即把当前用户的 JAVA_HOME 切换到此版本？";
     }
 
     return $"{_definition?.DisplayName} {version} 已安装。是否立即切换到此版本？";

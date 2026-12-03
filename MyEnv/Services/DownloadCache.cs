@@ -23,6 +23,11 @@ public static class DownloadCache
         {
             extension = ".zip";
         }
+        else if (version.FileName.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase))
+        {
+            // Path.GetExtension 只截到 .gz，这里保留完整扩展名，解压时才能识别为 tar.gz。
+            extension = ".tar.gz";
+        }
 
         return Path.Combine(directory, $"{version.Version}_{hash}{extension}");
     }

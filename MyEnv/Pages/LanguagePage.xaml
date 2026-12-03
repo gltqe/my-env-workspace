@@ -73,7 +73,11 @@
                                     FontSize="14"
                                     FontWeight="SemiBold"
                                     Text="{x:Bind Version}" />
-                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                <!-- 状态行只在“当前使用”的版本上显示；未激活的版本不再重复标注“已安装”。 -->
+                                <StackPanel
+                                    Orientation="Horizontal"
+                                    Spacing="6"
+                                    Visibility="{x:Bind IsActive, Converter={StaticResource BoolToVisibility}, Mode=OneWay}">
                                     <Ellipse
                                         Width="6"
                                         Height="6"
@@ -82,7 +86,7 @@
                                     <TextBlock
                                         FontSize="12"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        Text="{x:Bind StatusText, Mode=OneWay}" />
+                                        Text="当前使用" />
                                 </StackPanel>
                             </StackPanel>
                         </DataTemplate>

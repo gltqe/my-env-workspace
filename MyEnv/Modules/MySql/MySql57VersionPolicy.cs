@@ -20,6 +20,7 @@ public sealed class MySql57VersionPolicy : IMySqlVersionPolicy
 
     public bool SupportsValidateConfig => false;
 
-    // 5.7 可以正常读取中文路径，不需要限制安装目录。
-    public bool RequiresAsciiPath => false;
+    // 与 8.x / 9.x 一样，5.7 的 mysqld 在 Windows 上也会截断非 ASCII 的 argv[0]，
+    // 中文安装路径下无法完成初始化，因此同样要求纯 ASCII 路径。
+    public bool RequiresAsciiPath => true;
 }

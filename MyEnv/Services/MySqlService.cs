@@ -19,8 +19,8 @@ namespace MyEnv.Services;
 /// 1. 不注册 Windows 服务，也不使用 net start；全部通过我们自己启动 / 停止 mysqld 进程。
 /// 2. 数据目录固定放在安装目录的 data 下，卸载时删除安装目录即可零残留。
 /// 3. 所有进程匹配都限定在当前安装目录内，多个版本可以同时安装、同时运行。
-/// 4. MySQL 8.4 / 9.7 在 Windows 上无法读取包含中文的安装路径。安装页会提示用户选择
-///    纯英文目录或迁移整个 MyEnvHome；如果用户仍选择直接安装，初始化/启动会给出明确错误。
+/// 4. MySQL 在 Windows 上无法读取包含中文的安装路径（各版本都会截断非 ASCII 的 argv[0]）。
+///    安装页会提示用户选择纯英文目录或迁移整个 MyEnvHome；如果用户仍选择直接安装，初始化/启动会给出明确错误。
 /// </summary>
 public sealed class MySqlService : IConfigService
 {
@@ -90,7 +90,7 @@ public sealed class MySqlService : IConfigService
 
     /// <summary>
     /// 安装目录是否满足该 MySQL 版本的路径要求。
-    /// 5.7 支持中文路径；8.4 / 9.7 只接受纯 ASCII 路径。
+    /// 所有支持版本都只接受纯 ASCII 路径（中文路径会导致 mysqld 参数被截断）。
     /// </summary>
     public static bool IsPathSupported(string version, string path) =>
         !MySqlVersionPolicyRegistry.Resolve(version).RequiresAsciiPath ||

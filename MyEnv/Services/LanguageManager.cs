@@ -27,10 +27,6 @@ public sealed class LanguageManager
     public bool IsActive(InstalledLanguage language) =>
         _modules.Find(language)?.IsActive(language) ?? false;
 
-    /// <summary>切换前检测：系统 PATH 中会抢占该语言的其他可执行文件目录。</summary>
-    public IReadOnlyList<SystemPathConflict> GetSystemPathConflicts(InstalledLanguage language) =>
-        _modules.Find(language)?.GetSystemPathConflicts(language) ?? [];
-
     public Task<OperationResult> ActivateAsync(
         InstalledLanguage language,
         CancellationToken cancellationToken = default) =>
@@ -245,6 +241,7 @@ public sealed class LanguageManager
         if (language.IsInPlace)
         {
             _repository.RemoveInstalledLanguage(language);
+            CleanupVersionCache(language.LanguageId, language.Version);
             var message = $"已移除 {displayName} {language.Version} 的安装记录。"
                           + $"该版本直接使用原目录，文件未删除：{language.InstallPath}";
             return environmentWarning is null
@@ -266,10 +263,26 @@ public sealed class LanguageManager
         }
 
         _repository.RemoveInstalledLanguage(language);
+        CleanupVersionCache(language.LanguageId, language.Version);
         var uninstallMessage = $"已卸载 {displayName} {language.Version}。";
         return environmentWarning is null
             ? OperationResult.Ok(uninstallMessage)
             : OperationResult.Warning($"{uninstallMessage} {environmentWarning}");
+    }
+
+    /// <summary>
+    /// 删除卸载版本留下的下载缓存。缓存删除失败不影响卸载结果，只记录日志。
+    /// </summary>
+    private void CleanupVersionCache(string languageId, string version)
+    {
+        try
+        {
+            ArchiveCacheMaintenance.DeleteVersionCache(_repository.CacheDirectory, languageId, version);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"清理 {languageId} {version} 的下载缓存失败：{ex.Message}");
+        }
     }
 
     /// <summary>核对目标目录里的实际版本；检测失败不阻塞安装，检测到不一致则取消。</summary>

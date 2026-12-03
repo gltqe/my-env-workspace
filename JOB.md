@@ -16,9 +16,9 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 数据：只配置一个“数据根目录”，默认 exe 同级 `MyEnvHome`；`config/cache/logs/services/languages` 固定派生。自定义根目录记录在 exe 同级 `data-root.json`（旧版 `MyEnvHome\data-root.json` 启动时自动升级并清理），避免出现第二个只剩指针的 `MyEnvHome`；切换时整树迁移，并可在用户确认后将 exe 一并迁移到新 `MyEnvHome` 的上级目录。
 - 模块化：服务 / 语言分别通过 `IServiceModule` / `ILanguageModule` 注册表分发，`ServiceManager` / `LanguageManager` 只做通用编排；MySQL 版本差异由 `IMySqlVersionPolicy` 按主版本处理；PostgreSQL 通过独立 `PostgreSqlService` 封装 initdb、postgres / pg_ctl / psql 命令；配置高亮、配置发现、格式化、配置编辑服务均走策略 / 注册表。
 - 提示：成功 / 警告 / 错误统一走主窗口顶层浮动 `InfoBar`（`Controls/ToastHost`），自动消失且不影响页面滚动；`ContentDialog` 只用于必须确认或填写的操作。
-- 运行模型：Nginx / MySQL / PostgreSQL / Redis 均为普通进程，不注册 Windows 服务、不写注册表 / 系统环境、不建计划任务 / 应用创建的防火墙规则 / 快捷方式；MySQL、PostgreSQL 的数据、配置、日志、DPAPI 凭据全部位于安装目录内，Redis 的 `redis.conf`、`data`、`logs` 也在安装目录内，删除目录即完成组件卸载（MyEnv 自身的安装记录、下载缓存、应用日志仍保留在数据根目录）。
-- Java 环境切换：默认只改 HKCU 的 `JAVA_HOME` / `PATH`；系统 PATH 通过 `%JAVA_HOME%` 抢占时提权同步系统 `JAVA_HOME`，UAC 取消则整次失败；系统 PATH 写死其他 Java 路径时只写用户变量并警告。
-- Node.js 环境切换：Node.js 安装包解压后 `node.exe` 与 `npm.cmd` 直接在版本目录根，因此只改用户 PATH（把版本目录插到最前），不写 `JAVA_HOME` 之类变量；用户级 PATH 无法覆盖系统 PATH 中写死的其他 `node.exe`，检测到冲突时切换仍算成功但给出警告。npm 安装源直接编辑当前用户 `%USERPROFILE%\.npmrc`，不依赖已安装的 Node。
+- 运行模型：Nginx / MySQL / PostgreSQL / Redis 均为普通进程，不注册 Windows 服务、不写注册表 / 系统环境、不建计划任务 / 应用创建的防火墙规则 / 快捷方式；MySQL、PostgreSQL 的数据、配置、日志、DPAPI 凭据全部位于安装目录内，Redis 的 `redis.conf`、`data`、`logs` 也在安装目录内，删除目录即完成组件卸载（MyEnv 自身的安装记录、应用日志仍保留在数据根目录；该版本的下载缓存会在卸载时一并清理）。
+- Java 环境切换：只改 HKCU 的 `JAVA_HOME` / `PATH`，从不修改系统级变量；切换后若系统 PATH 中写死其他 Java 路径导致仍然抢占，视为切换成功但返回警告，由用户按 README 自行删除系统 PATH 条目。
+- Node.js 环境切换：Node.js 安装包解压后 `node.exe` 与 `npm.cmd` 直接在版本目录根，因此只改用户 PATH（把版本目录插到最前），不写 `JAVA_HOME` 之类变量；用户级 PATH 无法覆盖系统 PATH 中写死的其他 `node.exe`，检测到冲突时切换仍算成功但给出警告（不提示具体路径，指引见 README）。npm 安装源直接编辑当前用户 `%USERPROFILE%\.npmrc`，不依赖已安装的 Node。
 
 ## 核心模块
 
@@ -44,13 +44,13 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Core/SystemEnvironment` | HKCU / HKLM 环境变量读写、`WM_SETTINGCHANGE` 广播、提权子进程命令 |
 | `Services/DownloadService` | HTTP 下载：分段并发（最多 8 连接）、暂停/续传、`.part` + `.part.json`、停滞重连与退避重试、单连接回退 |
 | `Services/DownloadCache` | 按源 URL 的 SHA256 前 10 位区分缓存文件 |
-| `Services/ArchiveCacheMaintenance` | 启动时按保留策略在后台清理下载缓存（安装包、`.part`、进度文件），并删除空的组件缓存目录；不使用定时任务 |
+| `Services/ArchiveCacheMaintenance` | 启动时按保留策略在后台清理下载缓存（安装包、`.part`、进度文件），并删除空的组件缓存目录；卸载时按“组件 + 版本”删除对应安装包缓存（不使用定时任务） |
 | `Services/InstallJobManager`、`Models/InstallJob` | 后台安装任务：独立于页面生命周期，按“组件 + 版本”保存进度，支持同组件多版本并发、逐任务暂停/继续/取消 |
 | `Services/ServiceManager` | 服务安装/卸载的通用编排（版本核对、端口分配带并发预约、模块分发） |
 | `Services/NginxService` | Nginx 启动、停止、端口检测、配置校验/保存、日志、中文目录启动、进程重命名 |
 | `Modules/IServiceModule`、`ServiceModuleRegistry` | 服务模块抽象与注册表：Nginx、MySQL、PostgreSQL、Redis 各自封装安装、启停、配置、卸载 |
 | `Modules/ILanguageModule`、`LanguageModuleRegistry` | 语言模块抽象与注册表：Java / Node.js 安装、卸载、环境激活 |
-| `Modules/MySql/IMySqlVersionPolicy` | MySQL 5.7 / 8.x / 9.x 的配置、认证插件与校验命令差异 |
+| `Modules/MySql/IMySqlVersionPolicy` | MySQL 5.7 / 8.x / 9.x 的配置、认证插件与校验命令差异；所有支持版本都要求 ASCII 安装路径 |
 | `Services/MySqlService` | MySQL 安装初始化、普通进程启停、端口/配置、常用配置表单读写与应用、安装目录内 tmpdir、root 密码与连接范围、DPAPI 凭据、日志 |
 | `Services/MySqlSetupDraftStore`、`Models/MySqlSetupDraft` | MySQL 初始化设置按版本持久化（端口、连接范围、DPAPI 密码、保存时间）；卸载时按版本清除 |
 | `Services/PostgreSqlService` | PostgreSQL 安装初始化（initdb、自定义超级用户名、已有 `PG_VERSION` 沿用数据）、普通进程启停（postgres 前台 + pg_ctl 停止）、端口 / 配置 / 常用配置表单、超级用户改名与密码、连接范围、DPAPI 凭据、`postgresql.conf` 与 `postgresql.auto.conf` 同步、日志 |
@@ -61,18 +61,44 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Core/ComponentIcon` | 组件图标统一入口：优先 Assets 下的官网 favicon，缺失时回退字体图标 |
 | `Services/PortService` | 端口可用性检查（Bind + 系统监听表双重判断） |
 | `Services/LanguageManager` | 语言安装/卸载的通用编排（版本核对、模块分发） |
-| `Services/JavaEnvironmentService` | Java 环境检测、用户级 JAVA_HOME/PATH 切换与清理、切换前系统 PATH 抢占检测（只读，不修改系统级变量） |
-| `Services/JavaScriptEnvironmentService` | Node.js 环境检测（PATH 中 node / npm 版本）、用户 PATH 切换与清理、切换前系统 PATH 抢占检测；node / npm 版本查询 |
-| `Services/SystemPathConflictScanner` | 扫描系统 PATH 中真实包含 node.exe / java.exe 的条目，供两个语言共用的切换前检测 |
+| `Services/JavaEnvironmentService` | Java 环境检测、用户级 JAVA_HOME/PATH 直接切换与清理；切换后若 PATH 仍指向其他 Java，返回警告提示用户删除自己配置的路径（从不修改系统级变量） |
+| `Services/JavaScriptEnvironmentService` | Node.js 环境检测（PATH 中 node / npm 版本）、用户 PATH 直接切换与清理；切换后若 PATH 仍指向其他 Node，返回警告提示用户删除自己配置的路径；node / npm 版本查询 |
 | `Services/NpmRegistryService`、`Models/NpmRegistryCatalog` | 读取 / 写入当前用户 `.npmrc` 的 `registry`（保留其他配置行）；内置官方、淘宝、腾讯、华为、清华五个预设，支持自定义地址 |
 | `Services/HotkeyService` | RegisterHotKey 全局快捷键 |
 | `Services/ThemeService` | 主题与窗口材质应用、标题栏按钮配色 |
 | `Pages/*` | 概览、下载、服务、语言环境、安装、设置 |
 | `Pages/IRefreshablePage` | 后台数据变化后自动刷新当前页面的接口，主要由主窗口统一分发 |
 | `Pages/DownloadPage`、`ViewModels/DownloadTaskItem` | 下载中心：运行中 / 暂停 / 失败任务；状态文案、进度、按钮可用性；顶部常驻 exe 迁移等待提示 |
-| `Dialogs/*` | 配置编辑窗口、本地导入确认、日志查看器、通用数据库初始化设置（`DatabaseInstallSettingsDialog`）、通用 ASCII 路径选择（`AsciiInstallPathDialog`）、MySQL / PostgreSQL 常用配置窗口、密码生成确认、切换前系统 PATH 抢占提示（`SystemPathConflictPrompt`） |
+| `Dialogs/*` | 配置编辑窗口、本地导入确认、日志查看器、通用数据库初始化设置（`DatabaseInstallSettingsDialog`）、通用 ASCII 路径选择（`AsciiInstallPathDialog`）、MySQL / PostgreSQL 常用配置窗口、密码生成确认 |
 | `ViewModels/*` | 版本列表项、安装进度、配置文件列表项、菜单设置项 |
 | `MainWindow` | 导航、标题栏、托盘、快捷键、关闭行为、主题协调 |
+
+## 最新变更（第四十八轮，2026-12-03）
+
+- **Java 9.0.4 改用官方 tar.gz**：下载地址改为 jdk.java.net 归档的 `openjdk-9.0.4_windows-x64_bin.tar.gz`，9.0.4 从 Adoptium 源移回 OpenJDK 官方源；Adoptium 源的 AdoptOpenJDK 归档条目、来源说明补充一并移除。
+- **安装器支持 tar.gz**：`ArchiveInstaller.ExtractArchive` 按扩展名分派——ZIP 用 `ZipFile`，`.tar.gz` / `.tgz` 用 `GZipStream` + `System.Formats.Tar.TarFile`（.NET 内置，无外部依赖）；`DownloadCache` 保留 `.tar.gz` 完整扩展名（`Path.GetExtension` 只截到 `.gz`），确保缓存文件能被正确识别；缺可执行文件时的提示改为“官方压缩包（ZIP / tar.gz）”。
+- **Java 版本调整**：去掉 19.0.2（官方归档未发布该版本，Temurin 条目同步移除），新增 22.0.2——OpenJDK 官方源（zip）与 Adoptium 源（Temurin `jdk-22.0.2+9`）各加一个；合并后仍为 7 个版本（25.0.2 / 23.0.2 / 22.0.2 / 21.0.2 / 17.0.2 / 11.0.2 / 9.0.4），安装页分页保持生效。
+- **README 中英同步**：Java 支持版本表更新为 7 个版本的新组合。
+- **验证**：新增下载地址已 HEAD 验证（官方 200、Temurin 302）；`dotnet build -c Debug -p:Platform=x64` 通过；9.0.4 的 tar.gz 实际下载解压安装需人工验证。
+
+## 最新变更（第四十七轮，2026-12-03）
+
+- **语言页版本列表不再标注“已安装”**：左侧列表只给“当前使用”的版本显示绿色圆点 + “当前使用”状态行（`LanguagePage.xaml` 中状态 `StackPanel` 绑定 `IsActive` 控制可见性）；未激活版本只显示版本号，删除 `LanguageVersionItem.StatusText`。右侧详情面板的“当前状态”保持不变。
+- **Java 新增 5 个版本**（合并后共 7 个：25.0.2 / 23.0.2 / 21.0.2 / 19.0.2 / 17.0.2 / 11.0.2 / 9.0.4）：
+  - OpenJDK 官方源新增 25.0.2 / 23.0.2 / 11.0.2，“推荐”标记从 21.0.2 移到 25.0.2（遵循“最新版本为推荐”的目录约定）；官方归档没有 19.0.2（只到 19.0.1），9.0.4 的 Windows 包只有 tar.gz（安装器只支持 ZIP），这两个版本放到 Adoptium 源。
+  - Adoptium 源新增 25.0.2（`jdk-25.0.2+10`）/ 23.0.2（`jdk-23.0.2+7`）/ 19.0.2（`jdk-19.0.2+7`）；9.0.4 使用前身项目 AdoptOpenJDK 历史归档（`jdk-9.0.4+11`），来源说明已注明。
+  - 所有新增下载地址均已验证可达（download.java.net 返回 200，GitHub Release 返回 302）。
+- **安装页自动进入分页模式**：Java 合并版本数 7 > `InstallVersionPageSize`（5），安装页对 Java 自动启用倒序分页、版本号搜索与已安装 / 未安装筛选，无需额外改动。
+- **README 中英同步**：支持版本表 Java 一行更新为 7 个版本，能力补充“版本搜索与分页”。
+- **验证**：`dotnet build -c Debug -p:Platform=x64` 通过；语言列表显示与各版本实际下载安装需人工抽查。
+
+## 最新变更（第四十六轮，2026-12-03）
+
+- **卸载时清理版本级数据**：卸载某个版本后除删除安装目录外，同时删除该版本的下载缓存（`ArchiveCacheMaintenance.DeleteVersionCache`，按 `<组件>/<版本>_` 前缀删除含 `.part` / `.part.json` 的文件并清空目录）；`ServiceManager`、`LanguageManager` 两个卸载分支均调用；MySQL / PostgreSQL 初始化设置草稿原本已按版本删除，无需改动。
+- **MySQL 5.7 也强制 ASCII 安装路径**：`MySql57VersionPolicy.RequiresAsciiPath` 由 `false` 改为 `true`。根因：5.7 的 `mysqld` 在 Windows 上同样会截断非 ASCII 的 `argv[0]`，中文路径下初始化必失败；安装前会弹出 `AsciiInstallPathDialog`（更换目录 / 迁移 MyEnvHome / 仍继续）。
+- **移除“切换前系统 PATH 抢占”整套流程**：删除 `Services/SystemPathConflictScanner`、`Dialogs/SystemPathConflictPrompt`、`ILanguageModule.GetSystemPathConflicts`，`LanguagePage` 切换前循环弹窗和 `InstallPage` 激活前预检一并去掉；切换直接执行（只写用户级变量）。切换后如果检测到 PATH 中仍有更优先的 node / java，结果返回警告文案（不含具体路径），提示用户删除系统环境变量 PATH 中自己配置的路径并重新打开终端 / IDE——具体步骤写进 README，由用户自行处理。
+- **README 中英同步**：服务管理补充卸载清理说明；语言环境改为直接切换描述；新增“环境变量切换说明 / Environment variable switching”章节（Win+R → `sysdm.cpl` → 高级 → 环境变量 → 删除系统 / 用户 Path 中自己配置的 node / java 条目 → 重开终端）；已知限制改为 MySQL 所有支持版本都要求 ASCII 路径；截图用 UIAutomation + PrintWindow 自动重新截取（概览 / MySQL 安装页 / Java 语言页 / 设置页）。
+- **验证**：`dotnet build -c Debug -p:Platform=x64` 通过（仅剩既有 MSB3774 环境警告）；卸载清理、切换警告与截图效果需人工抽查。
 
 ## 最新变更（第四十五轮，2026-12-01）
 
@@ -315,12 +341,12 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 
 - 基础框架：无边框主窗口、NavigationView、主题（浅色 / 深色 / 跟随系统）/ 材质（云母 / 亚克力）、设置即时生效、侧栏与内容双向联动、托盘、全局快捷键、单实例唤醒、可选的“退出时停止所有服务”、默认菜单按组件 `IsAvailable` 生成；设置入口为面板底部 32×32 齿轮按钮，下载菜单位于语言分组之后。
 - 数据目录：单一根目录 + 固定 `MyEnvHome` + 整树迁移（同盘移动重试、跨盘复制、失败回滚）；旧布局首次启动自动迁移并可重试。指针位于 exe 同级，因此不会产生第二个 `MyEnvHome`；迁移时可选择让 exe 在退出后自动搬到新位置并重启，单文件发布版可用。
-- 安装体系：`InstallJobManager` 按“组件 + 版本”后台并发安装，离开页面不中断，支持暂停 / 续传 / 取消（取消会删除该任务的下载缓存，“关闭 / 移除”保留缓存）；多下载源（Nginx 官方；Java OpenJDK / Microsoft / Adoptium；Node.js 官方；MySQL 仅官方 CDN；PostgreSQL 仅 EnterpriseDB 官方二进制；Redis 社区构建经 gh-proxy）；本地导入先检测版本，可选“复制到安装目录”或“直接使用原目录”；下载后核对程序文件版本；分段并发下载（最多 8 连接）+ `.part` 续传 + 停滞重试 + 单连接回退。版本数超过 5 个的语言（当前为 Node.js）在安装页使用倒序分页、版本号搜索与已安装 / 未安装筛选。
+- 安装体系：`InstallJobManager` 按“组件 + 版本”后台并发安装，离开页面不中断，支持暂停 / 续传 / 取消（取消会删除该任务的下载缓存，“关闭 / 移除”保留缓存）；多下载源（Nginx 官方；Java OpenJDK / Microsoft / Adoptium；Node.js 官方；MySQL 仅官方 CDN；PostgreSQL 仅 EnterpriseDB 官方二进制；Redis 社区构建经 gh-proxy）；本地导入先检测版本，可选“复制到安装目录”或“直接使用原目录”；下载后核对程序文件版本；分段并发下载（最多 8 连接）+ `.part` 续传 + 停滞重试 + 单连接回退。版本数超过 5 个的语言（当前为 Java、Node.js）在安装页使用倒序分页、版本号搜索与已安装 / 未安装筛选。
 - Nginx：安装、启停、端口修改与冲突进程识别、配置编辑（include 递归发现、格式化、`nginx -t` + reload）、错误 / 访问日志、卸载、中文安装目录启动、进程重命名。
 - MySQL：支持 5.7.44 / 8.4.13 / 9.7.4；初始化设置按版本草稿（端口、连接范围、DPAPI 密码）；端口留空自动分配，安装完成后版本行显示实际端口；root 密码查看 / 仅保存 / 同步修改；常用配置可勾选“仅保存账号记录”只同步本机密码记录；逐行解析 `my.ini`；启动时增量监控错误日志并快速失败；配置读取时归一化编码；非 ASCII 路径提前提示；多实例 `mysqlx` 与端口冲突处理；连接命令带 `-P`。
 - PostgreSQL：支持 18.7 / 17.12 / 16.16 / 15.20（EnterpriseDB 官方 Windows x64 二进制）；首次安装 initdb 初始化 `data`，默认创建 postgres 超级用户（名称可在安装设置中修改）并设置密码（DPAPI），已有 `data` 的本地导入保留原数据与密码；端口、连接范围（本机 / 任意主机）按版本独立设置；启停、端口修改、“超级用户密码”查看 / 仅保存 / 同步修改、常用配置表单（可重命名超级用户，勾选“仅保存账号记录”时只同步本机账号记录）、配置编辑、日志查看、卸载；`postgresql.auto.conf` 同名键同步；所有支持版本要求 ASCII 安装路径。
 - Redis：支持 6.2.24 / 7.4.11 / 8.10.3（`redis-windows` 社区 Windows 构建，下载经 `gh-proxy` 代理）；安装时生成或修补 `redis.conf` 并创建 `logs` / `data`；启停、端口修改、“Redis 密码”查看 / 修改 / 清除、配置编辑（保存并重启）、日志查看、打开安装目录、卸载；`redis-cli PING` 判定启动就绪，`SHUTDOWN` 优雅停止；日志与数据默认以相对路径写在安装目录内。
-- Java：多源安装、本地导入、用户级环境切换（切换前检测系统 PATH 抢占，先引导手动清理再切换）、当前版本标记、卸载清理用户级环境变量。
+- Java：支持 9.0.4 / 11.0.2 / 17.0.2 / 21.0.2 / 22.0.2 / 23.0.2 / 25.0.2（25.0.2 推荐；9.0.4 为官方 tar.gz 归档包）；多源安装、本地导入、用户级环境切换（直接写 HKCU，系统 PATH 抢占时切换后给出警告）、当前版本标记、卸载清理用户级环境变量；安装列表倒序分页、版本号搜索、已安装 / 未安装筛选。
 - Node.js（JavaScript）：官方 ZIP 20 个版本、本地导入、用户级 PATH 切换（切换前检测系统 PATH 抢占并引导手动清理，不提权）、npm 随版本切换；展示运行中 npm 版本（读不到时回退随包版本）；查看 / 切换 npm 安装源（官方、淘宝、腾讯、华为、清华、自定义）；安装列表倒序分页、版本号搜索、已安装 / 未安装筛选；当前版本标记、卸载清理 PATH。
 - 配置编辑器：独立窗口；`RichEditBox` + 按组件策略高亮；include 文件发现与“未加载”徽标；格式化；保存并重载（Nginx）/ 保存并重启（MySQL、PostgreSQL、Redis）；每文件草稿、光标与撤销历史；纯文本复制粘贴；滚动位置保持；自定义滚动条。
 - 日志查看器：独立窗口、自动刷新、向上翻看时保持滚动位置。
@@ -473,6 +499,8 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 本地导入若用 `Directory.Move` 直接移动会破坏用户文件；必须复制，失败清理 staging。
 - MySQL 下载地址不能凭规律猜：`archives/mysql-8.4/...8.4.13...zip` 实测 404，GA 包在 `Downloads/MySQL-8.4/...`；新增版本必须实际请求确认。
 - GitHub Release 直链在部分网络环境经常不通，可用 `gh-proxy.org` 这类前缀代理（把原始地址直接拼在代理域名后）。代理地址本身仍是合法的 HTTPS URL；下载缓存按完整 URL 哈希，换源后会生成新的缓存文件，不会误用旧直链的 `.part`。
+- `Path.GetExtension("xxx.tar.gz")` 只返回 `.gz`：下载缓存不能直接用它拼扩展名，否则 tar.gz 会被当成普通 ZIP 走错解压分支；必须单独识别 `.tar.gz` / `.tgz` 并保留完整扩展名。
+- 解压 ZIP 统一用 `ZipFile.ExtractToDirectory`，tar.gz 用 `GZipStream` + `System.Formats.Tar.TarFile.ExtractToDirectory`（.NET 内置，避免依赖外部 tar.exe）；两者共用 staging 目录 + 单层根目录剥离逻辑。
 
 ### Java 环境
 - “Java 切换后 cmd 版本不变”不是写入失败，而是 Windows 进程 PATH 永远“系统在前、用户在后”；必须同时读 HKLM 的 `Path` / `JAVA_HOME` 并展开 `%JAVA_HOME%` 才能还原真实优先级。

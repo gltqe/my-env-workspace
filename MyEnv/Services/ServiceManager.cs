@@ -526,6 +526,7 @@ public sealed class ServiceManager
         {
             _repository.RemoveInstalledService(service);
             NotifyUninstalled(module, service);
+            CleanupVersionCache(service.ServiceId, service.Version);
             return OperationResult.Ok(
                 $"已移除 {service.Version} 的安装记录。该版本直接使用原目录，文件未删除：{service.InstallPath}");
         }
@@ -554,7 +555,23 @@ public sealed class ServiceManager
 
         _repository.RemoveInstalledService(service);
         NotifyUninstalled(module, service);
+        CleanupVersionCache(service.ServiceId, service.Version);
         return OperationResult.Ok($"已卸载 {service.Version}。");
+    }
+
+    /// <summary>
+    /// 删除卸载版本留下的下载缓存。缓存删除失败不影响卸载结果，只记录日志。
+    /// </summary>
+    private void CleanupVersionCache(string componentId, string version)
+    {
+        try
+        {
+            ArchiveCacheMaintenance.DeleteVersionCache(_repository.CacheDirectory, componentId, version);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"清理 {componentId} {version} 的下载缓存失败：{ex.Message}");
+        }
     }
 
     /// <summary>

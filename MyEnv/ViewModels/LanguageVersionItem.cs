@@ -15,10 +15,7 @@ public sealed partial class LanguageVersionItem : ObservableObject
 
     public string Version => Model.Version;
 
-    public string StatusText => IsActive ? "当前使用" : "已安装";
-
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusText))]
     public partial bool IsActive { get; set; }
 
     [ObservableProperty]

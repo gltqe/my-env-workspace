@@ -17,9 +17,6 @@ public sealed class JavaLanguageModule : ILanguageModule
 
     public bool IsActive(InstalledLanguage language) => _service.IsActive(language);
 
-    public IReadOnlyList<SystemPathConflict> GetSystemPathConflicts(InstalledLanguage language) =>
-        _service.FindSystemPathConflicts(language);
-
     public Task<OperationResult> ActivateAsync(
         InstalledLanguage language,
         CancellationToken cancellationToken = default) =>

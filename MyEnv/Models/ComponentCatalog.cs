@@ -273,6 +273,7 @@ public static class ComponentCatalog
         DownloadSources =
         [
             // OpenJDK 参考实现：jdk.java.net 提供的 GA 归档，不带厂商额外补丁。
+            // 早期版本（如 9.0.4）官方只提供 tar.gz，压缩包解压支持 ZIP 与 tar.gz 两种格式。
             new DownloadSource
             {
                 Id = JavaOfficialSourceId,
@@ -288,16 +289,46 @@ public static class ComponentCatalog
                 [
                     new SupportedVersion
                     {
+                        Version = "25.0.2",
+                        DownloadUrl = "https://download.java.net/java/GA/jdk25.0.2/b1e0dfa218384cb9959bdcb897162d4e/10/GPL/openjdk-25.0.2_windows-x64_bin.zip",
+                        FileName = "openjdk-25.0.2_windows-x64_bin.zip",
+                        IsRecommended = true
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "23.0.2",
+                        DownloadUrl = "https://download.java.net/java/GA/jdk23.0.2/6da2a6609d6e406f85c491fcb119101b/7/GPL/openjdk-23.0.2_windows-x64_bin.zip",
+                        FileName = "openjdk-23.0.2_windows-x64_bin.zip"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "22.0.2",
+                        DownloadUrl = "https://download.java.net/java/GA/jdk22.0.2/c9ecb94cd31b495da20a27d4581645e8/9/GPL/openjdk-22.0.2_windows-x64_bin.zip",
+                        FileName = "openjdk-22.0.2_windows-x64_bin.zip"
+                    },
+                    new SupportedVersion
+                    {
                         Version = "21.0.2",
                         DownloadUrl = "https://download.java.net/java/GA/jdk21.0.2/f2283984656d49d69e91c558476027ac/13/GPL/openjdk-21.0.2_windows-x64_bin.zip",
-                        FileName = "openjdk-21.0.2_windows-x64_bin.zip",
-                        IsRecommended = true
+                        FileName = "openjdk-21.0.2_windows-x64_bin.zip"
                     },
                     new SupportedVersion
                     {
                         Version = "17.0.2",
                         DownloadUrl = "https://download.java.net/java/GA/jdk17.0.2/dfd4a8d0985749f896bed50d7138ee7f/8/GPL/openjdk-17.0.2_windows-x64_bin.zip",
                         FileName = "openjdk-17.0.2_windows-x64_bin.zip"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "11.0.2",
+                        DownloadUrl = "https://download.java.net/java/GA/jdk11/9/GPL/openjdk-11.0.2_windows-x64_bin.zip",
+                        FileName = "openjdk-11.0.2_windows-x64_bin.zip"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "9.0.4",
+                        DownloadUrl = "https://download.java.net/java/GA/jdk9/9.0.4/binaries/openjdk-9.0.4_windows-x64_bin.tar.gz",
+                        FileName = "openjdk-9.0.4_windows-x64_bin.tar.gz"
                     }
                 ]
             },
@@ -335,6 +366,24 @@ public static class ComponentCatalog
                 HomePageUrl = "https://adoptium.net/temurin/releases/",
                 Versions =
                 [
+                    new SupportedVersion
+                    {
+                        Version = "25.0.2",
+                        DownloadUrl = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.2%2B10/OpenJDK25U-jdk_x64_windows_hotspot_25.0.2_10.zip",
+                        FileName = "OpenJDK25U-jdk_x64_windows_hotspot_25.0.2_10.zip"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "23.0.2",
+                        DownloadUrl = "https://github.com/adoptium/temurin23-binaries/releases/download/jdk-23.0.2%2B7/OpenJDK23U-jdk_x64_windows_hotspot_23.0.2_7.zip",
+                        FileName = "OpenJDK23U-jdk_x64_windows_hotspot_23.0.2_7.zip"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "22.0.2",
+                        DownloadUrl = "https://github.com/adoptium/temurin22-binaries/releases/download/jdk-22.0.2%2B9/OpenJDK22U-jdk_x64_windows_hotspot_22.0.2_9.zip",
+                        FileName = "OpenJDK22U-jdk_x64_windows_hotspot_22.0.2_9.zip"
+                    },
                     new SupportedVersion
                     {
                         Version = "21.0.2",

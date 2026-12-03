@@ -30,7 +30,7 @@ public interface IMySqlVersionPolicy
 
     /// <summary>
     /// 是否要求安装目录只包含 ASCII 字符。
-    /// MySQL 8.4 / 9.7 在 Windows 上无法正确读取中文路径，5.7 不受影响。
+    /// MySQL 所有支持版本在 Windows 上都无法正确读取中文路径，因此默认都要求 ASCII。
     /// </summary>
     bool RequiresAsciiPath { get; }
 }

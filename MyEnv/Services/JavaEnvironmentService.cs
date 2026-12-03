@@ -8,7 +8,8 @@ namespace MyEnv.Services;
 /// <summary>
 /// Java 环境变量管理。
 /// 切换版本时只写入当前用户的 JAVA_HOME 和 PATH，不修改任何系统级注册表。
-/// 系统级 PATH 抢占时直接失败并列出条目，由界面先引导用户手动清理。
+/// 系统级 PATH 在 Windows 中始终排在用户 PATH 前面；如果用户自己在那里配置了
+/// 其他 Java 路径，切换后本程序会给出提示，由用户自行删除系统 PATH 中的条目。
 /// RuntimeState 记录我们写入过哪条 PATH，避免误删用户自己的配置。
 /// </summary>
 public sealed class JavaEnvironmentService
@@ -27,8 +28,7 @@ public sealed class JavaEnvironmentService
 
     /// <summary>
     /// 把指定版本设为当前 Java 环境。
-    /// 系统 PATH 抢占时直接失败并列出条目，由界面先引导用户手动清理，
-    /// 避免出现“界面显示已切换、cmd 里却没变”的半完成状态。
+    /// 不提前阻塞切换；如果系统 PATH 中的其他条目仍然优先生效，返回带提示的成功结果。
     /// </summary>
     public Task<OperationResult> ActivateAsync(
         InstalledLanguage language,
@@ -43,14 +43,6 @@ public sealed class JavaEnvironmentService
 
         try
         {
-            // 系统 PATH 会抢在用户 PATH 前面；存在冲突时必须先让用户手动清理。
-            var conflicts = FindSystemPathConflicts(language);
-            if (conflicts.Count > 0)
-            {
-                return Task.FromResult(
-                    OperationResult.Fail(BuildSystemPathConflictMessage(conflicts)));
-            }
-
             var applyResult = ApplyUserEnvironment(language);
             if (!applyResult.Success)
             {
@@ -59,19 +51,20 @@ public sealed class JavaEnvironmentService
 
             SystemEnvironment.BroadcastChange();
 
-            string? warning = null;
+            var message = $"已将 Java 切换到 {language.Version}（JAVA_HOME 与用户 PATH 已更新）。";
+
+            // 系统 PATH 永远排在用户 PATH 前面。如果那里还有用户自己配置的其他 java.exe，
+            // 用户级切换不会生效；这里不再展示具体路径，只提示用户清理自己的 PATH。
             var effectiveJava = FindFirstEffectiveJavaExecutable();
             if (effectiveJava is not null && !AppPaths.PathsEqual(effectiveJava, javaExecutable))
             {
-                warning = $"PATH 中最先找到的仍是 {effectiveJava}，它不是刚切换的版本。";
+                return Task.FromResult(OperationResult.Warning(
+                    message
+                    + " 检测到 PATH 中仍有更优先的 Java 路径：请删除系统环境变量 PATH 中自己配置的 Java 路径，"
+                    + "并重新打开终端或 IDE 后生效。"));
             }
 
-            var message = $"已将 JAVA_HOME 切换为 Java {language.Version}。"
-                          + "已打开的终端或 IDE 需要重新打开后才会读取到新环境。";
-
-            return Task.FromResult(warning is null
-                ? OperationResult.Ok(message)
-                : OperationResult.Warning($"{message} {warning}"));
+            return Task.FromResult(OperationResult.Ok(message));
         }
         catch (Exception ex)
         {
@@ -79,21 +72,6 @@ public sealed class JavaEnvironmentService
             return Task.FromResult(OperationResult.Fail($"切换 Java 环境失败：{ex.Message}"));
         }
     }
-
-    /// <summary>
-    /// 找出系统 PATH 中会抢占该版本的其他 java.exe 目录。
-    /// 界面在切换前调用它列出条目，由用户手动从系统 PATH 中删除。
-    /// </summary>
-    public IReadOnlyList<SystemPathConflict> FindSystemPathConflicts(InstalledLanguage language) =>
-        SystemPathConflictScanner.FindInMachinePath(
-            "java.exe",
-            Path.Combine(language.InstallPath, "bin", "java.exe"));
-
-    /// <summary>绕过界面预检直接调用切换时的兜底错误提示。</summary>
-    private static string BuildSystemPathConflictMessage(IReadOnlyList<SystemPathConflict> conflicts) =>
-        "系统 PATH 中存在会抢占的 Java 路径，用户级设置无法覆盖它们："
-        + string.Join("；", conflicts.Select(conflict => conflict.Entry))
-        + "。请先在系统环境变量中删除这些条目后再切换。";
 
     /// <summary>
     /// 卸载某个 Java 版本前调用，清理它留下的用户环境变量。

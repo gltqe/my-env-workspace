@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using MyEnv.Core;
-using MyEnv.Dialogs;
 using MyEnv.Models;
 using MyEnv.Services;
 using MyEnv.ViewModels;
@@ -179,36 +178,13 @@ public sealed partial class LanguagePage : Page, IComponentPage, IRefreshablePag
 
         var model = _selectedItem.Model;
 
-        // 先确认系统 PATH 中没有会抢占的可执行文件；有冲突时先引导用户手动删除，删干净才继续。
-        var conflictsResolved = await SystemPathConflictPrompt.EnsureResolvedAsync(
-            XamlRoot,
-            _definition?.DisplayName ?? ComponentId,
-            () => _host.LanguageManager.GetSystemPathConflicts(model));
-        if (!conflictsResolved)
-        {
-            return;
-        }
-
-        var confirm = new ContentDialog
-        {
-            Title = $"切换到 {_definition?.DisplayName ?? ComponentId} {model.Version}？",
-            Content = BuildSwitchConfirmationContent(),
-            PrimaryButtonText = "切换",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = XamlRoot
-        };
-
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary)
-        {
-            return;
-        }
-
         _isBusy = true;
         SwitchEnvironmentButton.IsEnabled = false;
 
         try
         {
+            // 直接写入用户级环境变量；如果系统 PATH 中还有用户自己配置的路径抢占，
+            // 切换结果会带警告，由用户按 README 自行删除系统 PATH 条目。
             var result = await _host.LanguageManager.ActivateAsync(model);
             if (!result.Success)
             {
@@ -461,26 +437,6 @@ private void ConfigureLanguageSpecificTexts()
         NoVersionHintText.Text = "点击左下角的“安装新版本”下载 OpenJDK，安装完成后即可切换环境。";
         DetailEnvTargetLabel.Text = "环境变量目标";
     }
-}
-
-private string BuildSwitchConfirmationContent()
-{
-    if (IsJavaScript)
-    {
-        return "将把该版本的 Node.js 目录加入当前用户的 PATH，并移除本程序之前写入的 Node.js 路径。"
-               + Environment.NewLine
-               + "npm 会随 Node.js 一起切换。"
-               + Environment.NewLine
-               + "如果系统级 PATH 中存在其他 Node.js 路径，会先提示你手动删除。"
-               + Environment.NewLine
-               + "已经打开的终端、IDE 需要重新打开才会读取新环境。";
-    }
-
-    return "将修改当前用户的 JAVA_HOME，并把该版本的 bin 目录加入 PATH。"
-           + Environment.NewLine
-           + "如果系统级 PATH 中存在会抢占的 Java 路径，会先提示你手动删除。"
-           + Environment.NewLine
-           + "已经打开的终端、IDE 需要重新打开才会读取新环境。";
 }
 
 private string BuildUninstallWarningContent(bool isInPlace, bool isActive)
