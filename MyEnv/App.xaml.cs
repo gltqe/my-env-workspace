@@ -39,13 +39,6 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        // 提权子进程：只修改系统环境变量，然后直接退出，不创建窗口、不参与单实例检查。
-        if (SystemEnvironment.TryExecuteCommand(Environment.GetCommandLineArgs()))
-        {
-            Exit();
-            return;
-        }
-
         // 单实例检查必须放在最前面：第二个进程不读取、不写入任何运行时数据，
         // 只负责把已经运行的窗口叫到前台，然后立刻退出。
         if (!SingleInstanceService.TryAcquire())

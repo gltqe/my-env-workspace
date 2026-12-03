@@ -171,6 +171,106 @@
                         FontWeight="SemiBold"
                         Text="可用版本" />
 
+                    <!--
+                        版本较多时（例如 Node.js）显示搜索、安装状态筛选和翻页。
+                        版本数量不超过一页时整块隐藏，保持简单组件的界面不变。
+                    -->
+                    <Border
+                        x:Name="VersionToolbar"
+                        Padding="12"
+                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                        CornerRadius="8"
+                        Visibility="Collapsed">
+                        <StackPanel Spacing="10">
+                            <!-- 搜索与安装状态筛选：搜索框固定宽度，筛选靠右，避免中间出现大片空白 -->
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <AutoSuggestBox
+                                    x:Name="VersionSearchBox"
+                                    Width="300"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    PlaceholderText="搜索版本号"
+                                    TextChanged="VersionSearchBox_TextChanged">
+                                    <AutoSuggestBox.QueryIcon>
+                                        <SymbolIcon Symbol="Find" />
+                                    </AutoSuggestBox.QueryIcon>
+                                </AutoSuggestBox>
+                                <StackPanel
+                                    Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    Spacing="16"
+                                    VerticalAlignment="Center">
+                                    <CheckBox
+                                        x:Name="InstalledFilterCheckBox"
+                                        Content="已安装"
+                                        Checked="VersionFilter_Changed"
+                                        Unchecked="VersionFilter_Changed" />
+                                    <CheckBox
+                                        x:Name="NotInstalledFilterCheckBox"
+                                        Content="未安装"
+                                        Checked="VersionFilter_Changed"
+                                        Unchecked="VersionFilter_Changed" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- 结果统计与分页：左侧总数、右侧紧凑翻页按钮，视觉上更平衡 -->
+                            <Grid>
+                                <TextBlock
+                                    x:Name="VersionCountText"
+                                    VerticalAlignment="Center"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="共 0 个版本" />
+                                <StackPanel
+                                    HorizontalAlignment="Right"
+                                    Orientation="Horizontal"
+                                    Spacing="4">
+                                    <Button
+                                        x:Name="PreviousPageButton"
+                                        Width="32"
+                                        Height="32"
+                                        Padding="0"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="上一页"
+                                        Click="PreviousPageButton_Click"
+                                        IsEnabled="False"
+                                        ToolTipService.ToolTip="上一页">
+                                        <FontIcon FontSize="12" Glyph="&#xE76B;" />
+                                    </Button>
+                                    <TextBlock
+                                        x:Name="PageInfoText"
+                                        Margin="8,0"
+                                        VerticalAlignment="Center"
+                                        FontSize="12"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <Button
+                                        x:Name="NextPageButton"
+                                        Width="32"
+                                        Height="32"
+                                        Padding="0"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="下一页"
+                                        Click="NextPageButton_Click"
+                                        IsEnabled="False"
+                                        ToolTipService.ToolTip="下一页">
+                                        <FontIcon FontSize="12" Glyph="&#xE76C;" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock
+                        x:Name="NoMatchHintText"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="没有符合当前搜索或筛选条件的版本。"
+                        Visibility="Collapsed" />
+
                     <TextBlock
                         x:Name="LocalModeVersionHint"
                         FontSize="12"
@@ -233,6 +333,13 @@
                                                             Text="已安装" />
                                                     </Border>
                                                 </StackPanel>
+
+                                                <!-- Node.js 版本行同时显示随版本附带的 npm 版本；其他组件自动隐藏。 -->
+                                                <TextBlock
+                                                    FontSize="12"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Text="{x:Bind NpmVersionText}"
+                                                    Visibility="{x:Bind HasNpmVersion, Converter={StaticResource BoolToVisibility}}" />
 
                                                 <!-- MySQL 版本行显示该版本自己的设置摘要，非 MySQL 组件自动隐藏。 -->
                                                 <TextBlock

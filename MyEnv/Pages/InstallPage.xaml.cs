@@ -21,7 +21,12 @@ public sealed partial class InstallPage : Page, IComponentPage
     private const string LocalInPlaceSourceDisplayName = "本地导入（原目录）";
 
     private readonly AppHost _host;
+
+    // 当前组件的全部版本行；筛选、分页只改变 _visibleItems，不丢弃进度和安装状态。
     private readonly ObservableCollection<InstallVersionItem> _items = [];
+
+    // 当前页实际显示在 ItemsControl 中的版本行。
+    private readonly ObservableCollection<InstallVersionItem> _visibleItems = [];
 
     private readonly Queue<InstallJob> _activationQueue = [];
 
@@ -30,6 +35,10 @@ public sealed partial class InstallPage : Page, IComponentPage
     private bool _isDetectingLocalVersion;
     private bool _isSubscribedToJobs;
     private bool _isActivationPromptOpen;
+
+    // 版本列表分页状态：只在支持版本超过一页时启用。
+    private int _currentPage = 1;
+    private int _pageCount = 1;
 
     // 防止用户连续点击安装按钮时重复弹出设置对话框或重复启动任务。
     private bool _isStartingInstall;
@@ -43,7 +52,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         _host = AppHost.Current
             ?? throw new InvalidOperationException("应用尚未完成初始化。");
 
-        VersionItems.ItemsSource = _items;
+        VersionItems.ItemsSource = _visibleItems;
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -60,7 +69,10 @@ public sealed partial class InstallPage : Page, IComponentPage
         {
             PageTitleText.Text = "安装新版本";
             PageSubtitleText.Text = "该组件暂未支持安装。";
-            App.ShowToast("当前版本只支持安装 Nginx、MySQL、PostgreSQL、Redis 和 Java。", InfoBarSeverity.Warning);
+            var availableNames = string.Join(
+                "、",
+                ComponentCatalog.All.Where(item => item.IsAvailable).Select(item => item.DisplayName));
+            App.ShowToast($"当前版本只支持安装 {availableNames}。", InfoBarSeverity.Warning);
             return;
         }
 
@@ -177,10 +189,19 @@ public sealed partial class InstallPage : Page, IComponentPage
 
         if (_definition is null)
         {
+            RefreshVisibleItems(resetPage: true);
             return;
         }
 
-        foreach (var version in _definition.Versions)
+        // 版本数量超过一页时按“新版本在前”排列；少量版本的组件保持目录顺序，
+        // 让各组件自己强调推荐版本。
+        var versions = _definition.Versions.Count > AppConstants.InstallVersionPageSize
+            ? _definition.Versions
+                .OrderByDescending(item => item.Version, VersionText.VersionComparer)
+                .ToList()
+            : _definition.Versions;
+
+        foreach (var version in versions)
         {
             var item = new InstallVersionItem(version)
             {
@@ -192,6 +213,98 @@ public sealed partial class InstallPage : Page, IComponentPage
         }
 
         RefreshAllInstalledHint();
+        RefreshVisibleItems(resetPage: true);
+    }
+
+    // ------------------------------------------------------------ 版本筛选与分页
+
+    private void VersionSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) =>
+        RefreshVisibleItems(resetPage: true);
+
+    private void VersionFilter_Changed(object sender, RoutedEventArgs e) =>
+        RefreshVisibleItems(resetPage: true);
+
+    private void PreviousPageButton_Click(object sender, RoutedEventArgs e)
+    {
+        _currentPage--;
+        RefreshVisibleItems();
+    }
+
+    private void NextPageButton_Click(object sender, RoutedEventArgs e)
+    {
+        _currentPage++;
+        RefreshVisibleItems();
+    }
+
+    /// <summary>
+    /// 根据搜索词和安装状态筛选全部版本，再按当前页号截取要显示的 5 条。
+    /// 两个安装状态都不勾选或都勾选时表示不筛选；只勾选一个时按该状态过滤。
+    /// </summary>
+    private void RefreshVisibleItems(bool resetPage = false)
+    {
+        if (_definition is null)
+        {
+            return;
+        }
+
+        var pageSize = AppConstants.InstallVersionPageSize;
+        var enablePagination = _items.Count > pageSize;
+        VersionToolbar.Visibility = enablePagination ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!enablePagination)
+        {
+            _currentPage = 1;
+            _pageCount = 1;
+            ReplaceVisibleItems(_items);
+            NoMatchHintText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        IEnumerable<InstallVersionItem> filtered = _items;
+
+        var keyword = VersionSearchBox.Text.Trim();
+        if (keyword.Length > 0)
+        {
+            filtered = filtered.Where(item =>
+                item.VersionNumber.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var showInstalled = InstalledFilterCheckBox.IsChecked == true;
+        var showNotInstalled = NotInstalledFilterCheckBox.IsChecked == true;
+        if (showInstalled != showNotInstalled)
+        {
+            filtered = showInstalled
+                ? filtered.Where(item => item.IsInstalled)
+                : filtered.Where(item => !item.IsInstalled);
+        }
+
+        var filteredItems = filtered.ToList();
+        _pageCount = Math.Max(1, (filteredItems.Count + pageSize - 1) / pageSize);
+        if (resetPage)
+        {
+            _currentPage = 1;
+        }
+
+        _currentPage = Math.Clamp(_currentPage, 1, _pageCount);
+        ReplaceVisibleItems(
+            filteredItems.Skip((_currentPage - 1) * pageSize).Take(pageSize));
+
+        NoMatchHintText.Visibility = filteredItems.Count == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        VersionCountText.Text = $"共 {filteredItems.Count} 个版本";
+        PageInfoText.Text = $"第 {_currentPage} / {_pageCount} 页";
+        PreviousPageButton.IsEnabled = _currentPage > 1;
+        NextPageButton.IsEnabled = _currentPage < _pageCount;
+    }
+
+    private void ReplaceVisibleItems(IEnumerable<InstallVersionItem> items)
+    {
+        _visibleItems.Clear();
+        foreach (var item in items)
+        {
+            _visibleItems.Add(item);
+        }
     }
 
     private void SourceRadioButtons_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -216,6 +329,14 @@ public sealed partial class InstallPage : Page, IComponentPage
     private bool IsPostgreSql =>
         _definition is not null &&
         string.Equals(_definition.Id, ComponentCatalog.PostgreSqlId, StringComparison.OrdinalIgnoreCase);
+
+    private bool IsJava =>
+        _definition is not null &&
+        string.Equals(_definition.Id, ComponentCatalog.JavaId, StringComparison.OrdinalIgnoreCase);
+
+    private bool IsJavaScript =>
+        _definition is not null &&
+        string.Equals(_definition.Id, ComponentCatalog.JavaScriptId, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>数据库组件都需要确认安装路径和管理员密码，共用同一套安装设置流程。</summary>
     private bool IsDatabase => IsMySql || IsPostgreSql;
@@ -1081,6 +1202,9 @@ public sealed partial class InstallPage : Page, IComponentPage
             item.SetDownload(FindDownload(_selectedSource, version.Version));
             UpdateItemSettings(item);
             _items.Insert(0, item);
+
+            // 本地导入的版本通常不在内置列表里，回到第一页让用户能看到它的进度。
+            RefreshVisibleItems(resetPage: true);
         }
 
         var source = new InstallSourceSelection(
@@ -1232,6 +1356,11 @@ public sealed partial class InstallPage : Page, IComponentPage
         if (string.Equals(definition.Id, ComponentCatalog.RedisId, StringComparison.OrdinalIgnoreCase))
         {
             return common + "目录中没有 redis.conf 时会生成一份默认配置；已有配置会保留，并写入分配的端口、日志和数据目录。";
+        }
+
+        if (string.Equals(definition.Id, ComponentCatalog.JavaScriptId, StringComparison.OrdinalIgnoreCase))
+        {
+            return common + "npm 随 Node.js 一起提供，不需要单独安装；导入后不会自动切换 PATH。";
         }
 
         return definition.Kind == ComponentKind.Service
@@ -1474,6 +1603,9 @@ public sealed partial class InstallPage : Page, IComponentPage
                 // 安装记录里已经写入真实端口，立即刷新摘要，避免仍显示“端口自动分配”。
                 UpdateItemSettings(item);
                 RefreshAllInstalledHint();
+
+                // “已安装 / 未安装”筛选可能因为状态变化而需要重新排列。
+                RefreshVisibleItems();
                 if (job.Definition.Kind == ComponentKind.Language)
                 {
                     _ = PromptActivateLanguageAsync(job);
@@ -1514,6 +1646,9 @@ public sealed partial class InstallPage : Page, IComponentPage
         item.SetDownload(FindDownload(_selectedSource, job.VersionNumber));
         UpdateItemSettings(item);
         _items.Insert(0, item);
+
+        // 后台任务可能对应本地导入的临时版本；补进列表后同步到当前页。
+        RefreshVisibleItems();
         return item;
     }
 
@@ -1720,7 +1855,7 @@ public sealed partial class InstallPage : Page, IComponentPage
     // ------------------------------------------------------------ 安装完成后的切换提示
 
     /// <summary>
-    /// Java 安装完成后询问是否立即切换环境，避免未经允许修改用户变量。
+    /// 语言安装完成后询问是否立即切换环境，避免未经允许修改用户变量。
     /// 同时完成多个版本时依次询问，避免 WinUI 不允许同时打开多个 ContentDialog。
     /// </summary>
     private async Task PromptActivateLanguageAsync(InstallJob job)
@@ -1770,9 +1905,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         var dialog = new ContentDialog
         {
             Title = "安装完成",
-            Content = $"Java {job.VersionNumber} 已安装。是否立即把当前用户的 JAVA_HOME 切换到此版本？"
-                      + Environment.NewLine
-                      + "如果系统级 PATH 会抢占，切换过程会请求管理员权限同步系统 JAVA_HOME。",
+            Content = BuildActivationPromptContent(job.VersionNumber),
             PrimaryButtonText = "立即切换",
             CloseButtonText = "稍后",
             DefaultButton = ContentDialogButton.Primary,
@@ -1787,11 +1920,21 @@ public sealed partial class InstallPage : Page, IComponentPage
         catch (Exception ex)
         {
             // 页面在弹窗过程中被卸载时 XamlRoot 会失效，直接跳过切换询问。
-            AppLog.Warn($"显示 Java 切换提示失败：{ex.Message}");
+            AppLog.Warn($"显示语言切换提示失败：{ex.Message}");
             return;
         }
 
         if (dialogResult != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        // 先确认系统 PATH 中没有会抢占的可执行文件；有冲突时先引导用户手动删除，删干净才继续。
+        var conflictsResolved = await SystemPathConflictPrompt.EnsureResolvedAsync(
+            XamlRoot,
+            _definition?.DisplayName ?? ComponentId,
+            () => _host.LanguageManager.GetSystemPathConflicts(installed));
+        if (!conflictsResolved)
         {
             return;
         }
@@ -1807,7 +1950,29 @@ public sealed partial class InstallPage : Page, IComponentPage
         }
     }
 
-    private void BackButton_Click(object sender, RoutedEventArgs e)
+    /// <summary>根据语言类型生成切换提示，避免把 JAVA_HOME 的说法套到 Node.js 上。</summary>
+private string BuildActivationPromptContent(string version)
+{
+    if (IsJavaScript)
+    {
+        return $"Node.js {version} 已安装。是否立即把当前用户的 PATH 切换到此版本？"
+               + Environment.NewLine
+               + "npm 会随 Node.js 一起切换，不需要单独安装。"
+               + Environment.NewLine
+               + "如果系统级 PATH 中存在其他 Node.js 路径，会先提示你手动删除。";
+    }
+
+    if (IsJava)
+    {
+        return $"Java {version} 已安装。是否立即把当前用户的 JAVA_HOME 切换到此版本？"
+               + Environment.NewLine
+               + "如果系统级 PATH 中存在会抢占的 Java 路径，会先提示你手动删除。";
+    }
+
+    return $"{_definition?.DisplayName} {version} 已安装。是否立即切换到此版本？";
+}
+
+private void BackButton_Click(object sender, RoutedEventArgs e)
     {
         if (App.Shell is not null)
         {

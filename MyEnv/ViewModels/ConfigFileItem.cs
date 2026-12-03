@@ -29,7 +29,7 @@ public sealed partial class ConfigFileItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(LoadedIconVisibility))]
     [NotifyPropertyChangedFor(nameof(UnloadedIconVisibility))]
     [NotifyPropertyChangedFor(nameof(UnloadedBadgeVisibility))]
-    private bool _isLoaded;
+    public partial bool IsLoaded { get; set; }
 
     /// <summary>Window 的 XAML 里不能使用转换器资源，这里直接给出各种徽标 / 图标的可见性。</summary>
     public Visibility MainBadgeVisibility =>
@@ -47,7 +47,7 @@ public sealed partial class ConfigFileItem : ObservableObject
     /// <summary>是否存在未保存的修改；为 true 时列表里显示彩色圆点。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DirtyDotVisibility))]
-    private bool _isDirty;
+    public partial bool IsDirty { get; set; }
 
     public Visibility DirtyDotVisibility =>
         IsDirty ? Visibility.Visible : Visibility.Collapsed;

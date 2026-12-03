@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Node.js 标志性六边形，颜色取自官方品牌绿 -->
+  <path fill="#5FA04E" d="M256 40 446 150v196L256 458 66 346V150z" />
+  <text x="256" y="330" font-family="Segoe UI, Arial, sans-serif" font-size="150" font-weight="700" fill="#FFFFFF" text-anchor="middle">JS</text>
+</svg>

@@ -38,6 +38,12 @@ public sealed class MySqlCommonSettings
     /// </summary>
     public string RootPassword { get; set; } = string.Empty;
 
+    /// <summary>
+    /// 仅保存账号记录。勾选时 root 密码只写入 MyEnv 本机保存的记录，
+    /// 不连接数据库、不执行改密；适用于用户已在其他工具中改过密码的情况。
+    /// </summary>
+    public bool SaveAccountOnly { get; set; }
+
     /// <summary>创建一份内容相同、互不影响的副本，便于保存失败时回滚。</summary>
     public MySqlCommonSettings Clone() => (MySqlCommonSettings)MemberwiseClone();
 }

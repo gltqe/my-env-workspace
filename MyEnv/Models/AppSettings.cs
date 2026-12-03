@@ -63,5 +63,10 @@ public sealed class AppSettings
         ];
 
     public List<string> LanguageOrder { get; set; } =
-        [ComponentCatalog.JavaId, ComponentCatalog.PythonId, ComponentCatalog.RustId];
+        [
+            ComponentCatalog.JavaId,
+            ComponentCatalog.JavaScriptId,
+            ComponentCatalog.PythonId,
+            ComponentCatalog.RustId
+        ];
 }

@@ -27,6 +27,10 @@ public sealed class LanguageManager
     public bool IsActive(InstalledLanguage language) =>
         _modules.Find(language)?.IsActive(language) ?? false;
 
+    /// <summary>切换前检测：系统 PATH 中会抢占该语言的其他可执行文件目录。</summary>
+    public IReadOnlyList<SystemPathConflict> GetSystemPathConflicts(InstalledLanguage language) =>
+        _modules.Find(language)?.GetSystemPathConflicts(language) ?? [];
+
     public Task<OperationResult> ActivateAsync(
         InstalledLanguage language,
         CancellationToken cancellationToken = default) =>

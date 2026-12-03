@@ -513,9 +513,10 @@ public sealed class MySqlService : IConfigService
     /// 保存常用配置表单。流程与“保存并重启”一致，但会把所有失败都收回来：
     /// 1. 先校验输入，避免把明显错误的值写进 my.ini；
     /// 2. 服务运行时先停止，写入配置并通过 --validate-config 校验；
-    /// 3. 原来在运行，或本次需要改密码时，自动启动服务验证新配置；
+    /// 3. 原来在运行，或本次需要真正改密码时，自动启动服务验证新配置；
     /// 4. 启动或改密码失败时还原旧配置并尽量恢复到原来的运行状态。
     /// 密码留空表示不修改；修改密码使用本机凭据里的旧密码。
+    /// 勾选“仅保存账号记录”时，密码只写入本机记录，不连接数据库。
     /// </summary>
     public async Task<OperationResult> SaveCommonSettingsAsync(
         InstalledService service,
@@ -538,7 +539,11 @@ public sealed class MySqlService : IConfigService
         var passwordChanged = !string.IsNullOrEmpty(settings.RootPassword) &&
                               !string.Equals(settings.RootPassword, storedPassword, StringComparison.Ordinal);
 
-        if (passwordChanged &&
+        // 勾选“仅保存账号记录”时，密码只写入本机记录，不连接数据库，也不触发启动或改密。
+        var saveAccountOnly = settings.SaveAccountOnly;
+        var dbPasswordChanged = passwordChanged && !saveAccountOnly;
+
+        if (dbPasswordChanged &&
             service.MySqlRootAccessScope == MySqlRootAccessScope.Unknown)
         {
             return OperationResult.Fail(
@@ -582,6 +587,11 @@ public sealed class MySqlService : IConfigService
             if (!passwordChanged)
             {
                 return OperationResult.Ok("配置未发生变化。");
+            }
+
+            if (saveAccountOnly)
+            {
+                return StoreRootPassword(service, settings.RootPassword);
             }
 
             var passwordOnlyResult = await ChangeRootPasswordAsync(
@@ -643,7 +653,7 @@ public sealed class MySqlService : IConfigService
         }
 
         // 密码修改和启动验证都需要一个正在运行的实例。
-        if (wasRunning || passwordChanged)
+        if (wasRunning || dbPasswordChanged)
         {
             startedForPassword = !wasRunning;
             var startResult = await StartAsync(service);
@@ -656,7 +666,26 @@ public sealed class MySqlService : IConfigService
             }
         }
 
-        if (passwordChanged)
+        if (saveAccountOnly)
+        {
+            if (passwordChanged)
+            {
+                var storeResult = StoreRootPassword(service, settings.RootPassword);
+                if (!storeResult.Success)
+                {
+                    await RestoreConfigAndStateAsync(
+                        service,
+                        configPath,
+                        originalContent,
+                        original.Port,
+                        wasRunning);
+                    return OperationResult.Fail(
+                        "root 密码记录保存失败，常用配置已一并还原。" +
+                        Environment.NewLine + storeResult.Message);
+                }
+            }
+        }
+        else if (passwordChanged)
         {
             var passwordResult = await ChangeRootPasswordAsync(
                 service,
@@ -677,12 +706,22 @@ public sealed class MySqlService : IConfigService
             await StopAsync(service);
         }
 
-        var summary = BuildCommonSettingsSummary(settings, changes.Count, portChanged, passwordChanged);
+        var summary = BuildCommonSettingsSummary(
+            settings,
+            changes.Count,
+            portChanged,
+            passwordChanged,
+            saveAccountOnly);
         var stateText = wasRunning
             ? " 服务已按新配置重启。"
             : startedForPassword
                 ? " 密码已更新，服务已恢复为停止状态。"
                 : " 服务当前未运行，启动后生效。";
+        if (saveAccountOnly && passwordChanged)
+        {
+            stateText += " 密码只写入本机记录，未修改数据库。";
+        }
+
         return OperationResult.Ok(summary + stateText);
     }
 
@@ -743,7 +782,8 @@ public sealed class MySqlService : IConfigService
         MySqlCommonSettings settings,
         int parameterCount,
         bool portChanged,
-        bool passwordChanged)
+        bool passwordChanged,
+        bool saveAccountOnly)
     {
         var parts = new List<string>();
         if (portChanged)
@@ -758,7 +798,7 @@ public sealed class MySqlService : IConfigService
 
         if (passwordChanged)
         {
-            parts.Add("root 密码");
+            parts.Add(saveAccountOnly ? "root 密码记录" : "root 密码");
         }
 
         return $"已保存{string.Join("、", parts)}。";

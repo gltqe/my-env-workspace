@@ -53,6 +53,7 @@ public sealed partial class MySqlCommonConfigWindow : Window
 
         PortNumberBox.Value = settings.Port;
         RootPasswordTextBox.Text = settings.RootPassword;
+        SaveAccountOnlyCheckBox.IsChecked = settings.SaveAccountOnly;
         MaxConnectionsNumberBox.Value = settings.MaxConnections;
         MaxAllowedPacketTextBox.Text = settings.MaxAllowedPacket;
         CharacterSetTextBox.Text = settings.CharacterSet;
@@ -199,6 +200,7 @@ public sealed partial class MySqlCommonConfigWindow : Window
         settings.SlowQueryLog = SlowQueryLogToggle.IsOn;
         settings.LongQueryTimeSeconds = LongQueryTimeNumberBox.Value;
         settings.RootPassword = RootPasswordTextBox.Text;
+        settings.SaveAccountOnly = SaveAccountOnlyCheckBox.IsChecked == true;
 
         // 服务层还会校验密码长度、字符集命名、时区格式等，窗口直接复用同一份规则。
         error = MySqlService.ValidateCommonSettings(settings) ?? string.Empty;

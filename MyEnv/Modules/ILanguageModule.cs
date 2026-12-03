@@ -1,9 +1,10 @@
 using MyEnv.Models;
+using MyEnv.Services;
 
 namespace MyEnv.Modules;
 
 /// <summary>
-/// 一个语言环境（Java、Python、Rust 等）的模块接口。
+/// 一个语言环境（Java、Node.js、Python 等）的模块接口。
 /// 安装 / 卸载的通用文件流程由 LanguageManager 负责，
 /// 切换环境变量这类与具体语言相关的操作由模块实现。
 /// </summary>
@@ -12,6 +13,12 @@ public interface ILanguageModule
     string LanguageId { get; }
 
     bool IsActive(InstalledLanguage language);
+
+    /// <summary>
+    /// 找出系统 PATH 中会抢占该版本的其他可执行文件目录。
+    /// 界面在切换前调用它提示用户手动清理，返回空表示可以安全切换。
+    /// </summary>
+    IReadOnlyList<SystemPathConflict> GetSystemPathConflicts(InstalledLanguage language);
 
     Task<OperationResult> ActivateAsync(
         InstalledLanguage language,

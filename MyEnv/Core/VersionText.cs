@@ -52,4 +52,47 @@ public static class VersionText
                && Math.Max(leftVersion.Build, 0) == Math.Max(rightVersion.Build, 0)
                && Math.Max(leftVersion.Revision, 0) == Math.Max(rightVersion.Revision, 0);
     }
+
+    /// <summary>
+    /// 按数字分段比较两个版本；无法解析时退回不区分大小写的字符串比较。
+    /// 用于安装页把版本列表按“新版本在前”排序。
+    /// </summary>
+    public static int Compare(string? left, string? right)
+    {
+        var normalizedLeft = Normalize(left);
+        var normalizedRight = Normalize(right);
+
+        if (Version.TryParse(normalizedLeft, out var leftVersion) &&
+            Version.TryParse(normalizedRight, out var rightVersion))
+        {
+            var result = leftVersion.Major.CompareTo(rightVersion.Major);
+            if (result != 0)
+            {
+                return result;
+            }
+
+            result = leftVersion.Minor.CompareTo(rightVersion.Minor);
+            if (result != 0)
+            {
+                return result;
+            }
+
+            result = Math.Max(leftVersion.Build, 0).CompareTo(Math.Max(rightVersion.Build, 0));
+            if (result != 0)
+            {
+                return result;
+            }
+
+            return Math.Max(leftVersion.Revision, 0).CompareTo(Math.Max(rightVersion.Revision, 0));
+        }
+
+        return string.Compare(
+            normalizedLeft ?? left ?? string.Empty,
+            normalizedRight ?? right ?? string.Empty,
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>版本号升序比较器；配合 OrderByDescending 即可得到“新版本在前”。</summary>
+    public static IComparer<string> VersionComparer { get; } =
+        Comparer<string>.Create(Compare);
 }

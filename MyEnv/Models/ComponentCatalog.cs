@@ -13,6 +13,7 @@ public static class ComponentCatalog
     public const string PostgreSqlId = "postgresql";
     public const string RedisId = "redis";
     public const string JavaId = "java";
+    public const string JavaScriptId = "javascript";
     public const string PythonId = "python";
     public const string RustId = "rust";
 
@@ -26,6 +27,7 @@ public static class ComponentCatalog
     public const string JavaOfficialSourceId = "java-official";
     public const string JavaMicrosoftSourceId = "java-microsoft";
     public const string JavaAdoptiumSourceId = "java-adoptium";
+    public const string NodeJsOfficialSourceId = "nodejs-official";
 
     public static readonly ComponentDefinition Nginx = new()
     {
@@ -350,6 +352,181 @@ public static class ComponentCatalog
         ]
     };
 
+    public static readonly ComponentDefinition JavaScript = new()
+    {
+        Id = JavaScriptId,
+        Kind = ComponentKind.Language,
+        DisplayName = "Node.js",
+        Description = "Node.js 多版本环境管理（自带 npm）",
+        Glyph = "\uE943",
+        IconSource = "Assets/nodejs.svg",
+        IsAvailable = true,
+        // Node.js 的压缩包解压后根目录直接是 node.exe、npm.cmd 和 node_modules。
+        ExecutableRelativePath = "node.exe",
+        DownloadPageUrl = "https://nodejs.org/en/download",
+        DownloadSources =
+        [
+            // Node.js 官方为 Windows 提供 x64 ZIP 包，npm 随安装包一起提供。
+            // 版本清单按发布时间倒序排列，安装页每页显示 5 个。
+            new DownloadSource
+            {
+                Id = NodeJsOfficialSourceId,
+                Name = "Node.js 官方源",
+                Provider = "nodejs.org",
+                Description = "Node.js 官网发布的 Windows x64 压缩包，npm 随版本一起安装。26.13.1 为当前推荐版本。",
+                IconGlyph = "\uE943",
+                IconSource = "Assets/nodejs.svg",
+                Type = DownloadSourceType.Official,
+                HomePageUrl = "https://nodejs.org/en/download",
+                IsDefault = true,
+                Versions =
+                [
+                    new SupportedVersion
+                    {
+                        Version = "26.13.1",
+                        DownloadUrl = "https://nodejs.org/dist/v26.13.1/node-v26.13.1-win-x64.zip",
+                        FileName = "node-v26.13.1-win-x64.zip",
+                        NpmVersion = "11.20.0",
+                        IsRecommended = true
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "26.13.0",
+                        DownloadUrl = "https://nodejs.org/dist/v26.13.0/node-v26.13.0-win-x64.zip",
+                        FileName = "node-v26.13.0-win-x64.zip",
+                        NpmVersion = "11.20.0"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "26.12.1",
+                        DownloadUrl = "https://nodejs.org/dist/v26.12.1/node-v26.12.1-win-x64.zip",
+                        FileName = "node-v26.12.1-win-x64.zip",
+                        NpmVersion = "11.20.0"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "26.12.0",
+                        DownloadUrl = "https://nodejs.org/dist/v26.12.0/node-v26.12.0-win-x64.zip",
+                        FileName = "node-v26.12.0-win-x64.zip",
+                        NpmVersion = "11.20.0"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "26.11.1",
+                        DownloadUrl = "https://nodejs.org/dist/v26.11.1/node-v26.11.1-win-x64.zip",
+                        FileName = "node-v26.11.1-win-x64.zip",
+                        NpmVersion = "11.20.0"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "24.22.3",
+                        DownloadUrl = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-win-x64.zip",
+                        FileName = "node-v24.22.3-win-x64.zip",
+                        NpmVersion = "11.19.1"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "24.22.2",
+                        DownloadUrl = "https://nodejs.org/dist/v24.22.2/node-v24.22.2-win-x64.zip",
+                        FileName = "node-v24.22.2-win-x64.zip",
+                        NpmVersion = "11.19.1"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "24.22.1",
+                        DownloadUrl = "https://nodejs.org/dist/v24.22.1/node-v24.22.1-win-x64.zip",
+                        FileName = "node-v24.22.1-win-x64.zip",
+                        NpmVersion = "11.19.1"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "24.22.0",
+                        DownloadUrl = "https://nodejs.org/dist/v24.22.0/node-v24.22.0-win-x64.zip",
+                        FileName = "node-v24.22.0-win-x64.zip",
+                        NpmVersion = "11.19.1"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "24.21.0",
+                        DownloadUrl = "https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip",
+                        FileName = "node-v24.21.0-win-x64.zip",
+                        NpmVersion = "11.19.0"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "22.23.5",
+                        DownloadUrl = "https://nodejs.org/dist/v22.23.5/node-v22.23.5-win-x64.zip",
+                        FileName = "node-v22.23.5-win-x64.zip",
+                        NpmVersion = "10.9.9"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "22.23.4",
+                        DownloadUrl = "https://nodejs.org/dist/v22.23.4/node-v22.23.4-win-x64.zip",
+                        FileName = "node-v22.23.4-win-x64.zip",
+                        NpmVersion = "10.9.9"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "22.23.3",
+                        DownloadUrl = "https://nodejs.org/dist/v22.23.3/node-v22.23.3-win-x64.zip",
+                        FileName = "node-v22.23.3-win-x64.zip",
+                        NpmVersion = "10.9.9"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "22.23.2",
+                        DownloadUrl = "https://nodejs.org/dist/v22.23.2/node-v22.23.2-win-x64.zip",
+                        FileName = "node-v22.23.2-win-x64.zip",
+                        NpmVersion = "10.9.8"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "22.23.1",
+                        DownloadUrl = "https://nodejs.org/dist/v22.23.1/node-v22.23.1-win-x64.zip",
+                        FileName = "node-v22.23.1-win-x64.zip",
+                        NpmVersion = "10.9.8"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "20.20.2",
+                        DownloadUrl = "https://nodejs.org/dist/v20.20.2/node-v20.20.2-win-x64.zip",
+                        FileName = "node-v20.20.2-win-x64.zip",
+                        NpmVersion = "10.8.2"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "20.20.1",
+                        DownloadUrl = "https://nodejs.org/dist/v20.20.1/node-v20.20.1-win-x64.zip",
+                        FileName = "node-v20.20.1-win-x64.zip",
+                        NpmVersion = "10.8.2"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "20.20.0",
+                        DownloadUrl = "https://nodejs.org/dist/v20.20.0/node-v20.20.0-win-x64.zip",
+                        FileName = "node-v20.20.0-win-x64.zip",
+                        NpmVersion = "10.8.2"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "20.19.6",
+                        DownloadUrl = "https://nodejs.org/dist/v20.19.6/node-v20.19.6-win-x64.zip",
+                        FileName = "node-v20.19.6-win-x64.zip",
+                        NpmVersion = "10.8.2"
+                    },
+                    new SupportedVersion
+                    {
+                        Version = "20.19.5",
+                        DownloadUrl = "https://nodejs.org/dist/v20.19.5/node-v20.19.5-win-x64.zip",
+                        FileName = "node-v20.19.5-win-x64.zip",
+                        NpmVersion = "10.8.2"
+                    }
+                ]
+            }
+        ]
+    };
+
     public static readonly ComponentDefinition Python = new()
     {
         Id = PythonId,
@@ -377,7 +554,7 @@ public static class ComponentCatalog
     };
 
     public static IReadOnlyList<ComponentDefinition> All { get; } =
-        [Nginx, Mysql, PostgreSql, Redis, Java, Python, Rust];
+        [Nginx, Mysql, PostgreSql, Redis, Java, JavaScript, Python, Rust];
 
     public static IReadOnlyList<ComponentDefinition> Services { get; } =
         All.Where(item => item.Kind == ComponentKind.Service).ToList();

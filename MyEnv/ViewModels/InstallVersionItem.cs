@@ -13,6 +13,18 @@ public sealed partial class InstallVersionItem : ObservableObject
     public InstallVersionItem(SupportedVersion version)
     {
         Version = version;
+
+        // partial property 不能带字段初始值，原来写在字段上的默认值改到这里
+        VersionSettingsSummary = string.Empty;
+        ProgressTitle = string.Empty;
+        ProgressMessage = string.Empty;
+        ProgressDetail = string.Empty;
+        ProgressPercent = string.Empty;
+        IsProgressIndeterminate = true;
+        PauseResumeText = "暂停";
+        CanPauseResume = true;
+        CancelButtonText = "取消";
+        CanCancel = true;
     }
 
     /// <summary>版本合集里的定义，用于展示版本号和“推荐”标记。</summary>
@@ -21,6 +33,13 @@ public sealed partial class InstallVersionItem : ObservableObject
     public string VersionNumber => Version.Version;
 
     public bool IsRecommended => Version.IsRecommended;
+
+    /// <summary>随版本一起安装的 npm 版本；没有这个概念（例如 Java）时为空。</summary>
+    public string NpmVersionText => string.IsNullOrWhiteSpace(Version.NpmVersion)
+        ? string.Empty
+        : $"npm {Version.NpmVersion}";
+
+    public bool HasNpmVersion => !string.IsNullOrWhiteSpace(Version.NpmVersion);
 
     /// <summary>当前下载源中这个版本的下载信息；该来源没有这个版本时为 null。</summary>
     public SupportedVersion? Download { get; private set; }
@@ -43,19 +62,19 @@ public sealed partial class InstallVersionItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(ButtonText))]
     [NotifyPropertyChangedFor(nameof(CanInstall))]
     [NotifyPropertyChangedFor(nameof(CanEditVersionSettings))]
-    private bool _isInstalled;
+    public partial bool IsInstalled { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ButtonText))]
     [NotifyPropertyChangedFor(nameof(CanInstall))]
     [NotifyPropertyChangedFor(nameof(CanEditVersionSettings))]
-    private bool _isBusy;
+    public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ButtonText))]
     [NotifyPropertyChangedFor(nameof(CanInstall))]
     [NotifyPropertyChangedFor(nameof(CanEditVersionSettings))]
-    private bool _isPaused;
+    public partial bool IsPaused { get; set; }
 
     /// <summary>切换下载源后更新这一行对应的下载信息。</summary>
     public void SetDownload(SupportedVersion? download)
@@ -76,11 +95,11 @@ public sealed partial class InstallVersionItem : ObservableObject
     /// <summary>是否显示该版本的“设置”按钮和设置摘要；不支持按版本设置的组件始终为 false。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEditVersionSettings))]
-    private bool _showVersionSettings;
+    public partial bool ShowVersionSettings { get; set; }
 
     /// <summary>一行设置摘要，例如“端口 3306 · 仅本机 · root 密码已保存”。</summary>
     [ObservableProperty]
-    private string _versionSettingsSummary = string.Empty;
+    public partial string VersionSettingsSummary { get; set; }
 
     /// <summary>
     /// 安装中 / 暂停 / 已安装时不允许修改该版本的设置：
@@ -188,46 +207,46 @@ public sealed partial class InstallVersionItem : ObservableObject
     // 这些属性只在“这一行正在安装或刚安装完”时有意义，显示状态由 ShowProgress 控制。
 
     [ObservableProperty]
-    private bool _showProgress;
+    public partial bool ShowProgress { get; set; }
 
     [ObservableProperty]
-    private string _progressTitle = string.Empty;
+    public partial string ProgressTitle { get; set; }
 
     [ObservableProperty]
-    private string _progressMessage = string.Empty;
+    public partial string ProgressMessage { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasProgressDetail))]
-    private string _progressDetail = string.Empty;
+    public partial string ProgressDetail { get; set; }
 
     public bool HasProgressDetail => !string.IsNullOrWhiteSpace(ProgressDetail);
 
     [ObservableProperty]
-    private string _progressPercent = string.Empty;
+    public partial string ProgressPercent { get; set; }
 
     [ObservableProperty]
-    private double _progressValue;
+    public partial double ProgressValue { get; set; }
 
     [ObservableProperty]
-    private bool _isProgressIndeterminate = true;
+    public partial bool IsProgressIndeterminate { get; set; }
 
     [ObservableProperty]
-    private bool _isProgressRingActive;
+    public partial bool IsProgressRingActive { get; set; }
 
     [ObservableProperty]
-    private bool _showPauseResume;
+    public partial bool ShowPauseResume { get; set; }
 
     [ObservableProperty]
-    private string _pauseResumeText = "暂停";
+    public partial string PauseResumeText { get; set; }
 
     [ObservableProperty]
-    private bool _canPauseResume = true;
+    public partial bool CanPauseResume { get; set; }
 
     [ObservableProperty]
-    private string _cancelButtonText = "取消";
+    public partial string CancelButtonText { get; set; }
 
     [ObservableProperty]
-    private bool _canCancel = true;
+    public partial bool CanCancel { get; set; }
 
     /// <summary>开始一次新的安装：清空上一轮进度并显示“正在安装”。</summary>
     public void BeginProgress(string title)

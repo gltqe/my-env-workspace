@@ -374,30 +374,63 @@ public sealed class AppRepository
             ? AppConstants.DefaultAppName
             : Settings.AppName.Trim();
 
-        // 旧版本设置里没有 MenuCatalogVersion，按 0 处理。升到当前版本时，
-        // 把此后新增且已经可用的服务加入菜单；用户之后手动关闭不会被重置。
-        if (Settings.MenuCatalogVersion < AppConstants.MenuCatalogVersion)
+        // 旧版本设置里没有 MenuCatalogVersion，按 0 处理。按历史版本逐级补入当时新增的组件：
+        // 只补本次升级真正新增的组件，不能把用户后来手动关闭的旧组件重新打开。
+        var catalogVersionBeforeUpgrade = Settings.MenuCatalogVersion;
+        if (catalogVersionBeforeUpgrade < AppConstants.MenuCatalogVersion)
         {
             Settings.EnabledServiceIds ??= [];
-            EnsureServiceEnabled(ComponentCatalog.PostgreSql);
-            EnsureServiceEnabled(ComponentCatalog.Redis);
-
-            // 新服务的菜单位置：PostgreSQL 排在 MySQL 后面、Redis 前面，
-            // 让数据库类组件保持相邻；老用户不需要手动调整顺序。
             Settings.ServiceOrder ??= [];
-            if (!Settings.ServiceOrder.Contains(
-                    ComponentCatalog.PostgreSqlId,
-                    StringComparer.OrdinalIgnoreCase))
+            Settings.EnabledLanguageIds ??= [];
+            Settings.LanguageOrder ??= [];
+
+            if (catalogVersionBeforeUpgrade < AppConstants.MenuCatalogVersionRedis)
             {
-                var redisIndex = Settings.ServiceOrder.FindIndex(item =>
-                    string.Equals(item, ComponentCatalog.RedisId, StringComparison.OrdinalIgnoreCase));
-                if (redisIndex >= 0)
+                EnsureServiceEnabled(ComponentCatalog.Redis);
+            }
+
+            if (catalogVersionBeforeUpgrade < AppConstants.MenuCatalogVersionPostgreSql)
+            {
+                EnsureServiceEnabled(ComponentCatalog.PostgreSql);
+
+                // 新服务的菜单位置：PostgreSQL 排在 MySQL 后面、Redis 前面，
+                // 让数据库类组件保持相邻；老用户不需要手动调整顺序。
+                if (!Settings.ServiceOrder.Contains(
+                        ComponentCatalog.PostgreSqlId,
+                        StringComparer.OrdinalIgnoreCase))
                 {
-                    Settings.ServiceOrder.Insert(redisIndex, ComponentCatalog.PostgreSqlId);
+                    var redisIndex = Settings.ServiceOrder.FindIndex(item =>
+                        string.Equals(item, ComponentCatalog.RedisId, StringComparison.OrdinalIgnoreCase));
+                    if (redisIndex >= 0)
+                    {
+                        Settings.ServiceOrder.Insert(redisIndex, ComponentCatalog.PostgreSqlId);
+                    }
+                    else
+                    {
+                        Settings.ServiceOrder.Add(ComponentCatalog.PostgreSqlId);
+                    }
                 }
-                else
+            }
+
+            if (catalogVersionBeforeUpgrade < AppConstants.MenuCatalogVersionJavaScript)
+            {
+                // JavaScript 是新支持的语言，老用户的设置里没有它。
+                // 位置排在 Java 后面，让编程语言保持相邻，老用户不需要手动调整顺序。
+                EnsureLanguageEnabled(ComponentCatalog.JavaScript);
+                if (!Settings.LanguageOrder.Contains(
+                        ComponentCatalog.JavaScriptId,
+                        StringComparer.OrdinalIgnoreCase))
                 {
-                    Settings.ServiceOrder.Add(ComponentCatalog.PostgreSqlId);
+                    var javaIndex = Settings.LanguageOrder.FindIndex(item =>
+                        string.Equals(item, ComponentCatalog.JavaId, StringComparison.OrdinalIgnoreCase));
+                    if (javaIndex >= 0)
+                    {
+                        Settings.LanguageOrder.Insert(javaIndex + 1, ComponentCatalog.JavaScriptId);
+                    }
+                    else
+                    {
+                        Settings.LanguageOrder.Add(ComponentCatalog.JavaScriptId);
+                    }
                 }
             }
 
@@ -425,6 +458,17 @@ public sealed class AppRepository
                     StringComparer.OrdinalIgnoreCase))
             {
                 Settings.EnabledServiceIds.Add(definition.Id);
+            }
+        }
+
+        void EnsureLanguageEnabled(ComponentDefinition definition)
+        {
+            if (definition.IsAvailable &&
+                !Settings.EnabledLanguageIds.Contains(
+                    definition.Id,
+                    StringComparer.OrdinalIgnoreCase))
+            {
+                Settings.EnabledLanguageIds.Add(definition.Id);
             }
         }
 
@@ -476,6 +520,12 @@ public sealed class AppRepository
         RuntimeState.LastJavaBinPathInUserPath = string.IsNullOrWhiteSpace(RuntimeState.LastJavaBinPathInUserPath)
             ? RuntimeState.LastJavaBinPathInUserPath
             : AppPaths.ReplaceRoot(RuntimeState.LastJavaBinPathInUserPath, oldRoot, newRoot);
+        RuntimeState.ActiveJavaScriptPath = string.IsNullOrWhiteSpace(RuntimeState.ActiveJavaScriptPath)
+            ? RuntimeState.ActiveJavaScriptPath
+            : AppPaths.ReplaceRoot(RuntimeState.ActiveJavaScriptPath, oldRoot, newRoot);
+        RuntimeState.LastJavaScriptPathInUserPath = string.IsNullOrWhiteSpace(RuntimeState.LastJavaScriptPathInUserPath)
+            ? RuntimeState.LastJavaScriptPathInUserPath
+            : AppPaths.ReplaceRoot(RuntimeState.LastJavaScriptPathInUserPath, oldRoot, newRoot);
     }
 
     /// <summary>写入或清除 data-root.json。默认目录不需要指针。</summary>

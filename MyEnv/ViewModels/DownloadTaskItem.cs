@@ -17,6 +17,13 @@ public sealed partial class DownloadTaskItem : ObservableObject
     {
         Job = job;
 
+        // partial property 不能带字段初始值，原来写在字段上的默认值改到这里
+        StatusText = string.Empty;
+        StatusMessage = string.Empty;
+        DetailText = string.Empty;
+        ProgressPercent = string.Empty;
+        IsProgressIndeterminate = true;
+
         // 组件图标优先使用官网 favicon，没有图标文件时退回字体图标。
         var icon = ComponentIcon.CreateImageSource(job.Definition.IconSource);
         IconSource = icon;
@@ -47,33 +54,25 @@ public sealed partial class DownloadTaskItem : ObservableObject
     public Visibility IconGlyphVisibility { get; }
 
     [ObservableProperty]
-    private string _statusText = string.Empty;
+    public partial string StatusText { get; set; }
 
     [ObservableProperty]
-    private string _statusMessage = string.Empty;
+    public partial string StatusMessage { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasDetail))]
-    private string _detailText = string.Empty;
+    public partial string DetailText { get; set; }
 
     public bool HasDetail => !string.IsNullOrWhiteSpace(DetailText);
 
     [ObservableProperty]
-    private string _progressPercent = string.Empty;
+    public partial string ProgressPercent { get; set; }
 
     [ObservableProperty]
-    private double _progressValue;
+    public partial double ProgressValue { get; set; }
 
     [ObservableProperty]
-    private bool _isProgressIndeterminate = true;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanPauseResume))]
-    [NotifyPropertyChangedFor(nameof(PauseResumeText))]
-    [NotifyPropertyChangedFor(nameof(CanCancel))]
-    [NotifyPropertyChangedFor(nameof(CancelText))]
-    [NotifyPropertyChangedFor(nameof(CanRetry))]
-    private bool _isRunning;
+    public partial bool IsProgressIndeterminate { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanPauseResume))]
@@ -81,7 +80,7 @@ public sealed partial class DownloadTaskItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanCancel))]
     [NotifyPropertyChangedFor(nameof(CancelText))]
     [NotifyPropertyChangedFor(nameof(CanRetry))]
-    private bool _isPaused;
+    public partial bool IsRunning { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanPauseResume))]
@@ -89,7 +88,15 @@ public sealed partial class DownloadTaskItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanCancel))]
     [NotifyPropertyChangedFor(nameof(CancelText))]
     [NotifyPropertyChangedFor(nameof(CanRetry))]
-    private bool _isFailed;
+    public partial bool IsPaused { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPauseResume))]
+    [NotifyPropertyChangedFor(nameof(PauseResumeText))]
+    [NotifyPropertyChangedFor(nameof(CanCancel))]
+    [NotifyPropertyChangedFor(nameof(CancelText))]
+    [NotifyPropertyChangedFor(nameof(CanRetry))]
+    public partial bool IsFailed { get; set; }
 
     /// <summary>运行中和暂停中的任务可以暂停 / 继续。</summary>
     public bool CanPauseResume => IsRunning || IsPaused;

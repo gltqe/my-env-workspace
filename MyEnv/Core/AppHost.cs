@@ -29,6 +29,11 @@ public sealed class AppHost
 
     public JavaEnvironmentService JavaEnvironmentService { get; }
 
+    public JavaScriptEnvironmentService JavaScriptEnvironmentService { get; }
+
+    /// <summary>npm 安装源（用户级 .npmrc）的读取与切换入口。</summary>
+    public NpmRegistryService NpmRegistryService { get; }
+
     public LanguageManager LanguageManager { get; }
 
     /// <summary>MySQL 按版本保存的初始化设置草稿。</summary>
@@ -53,6 +58,8 @@ public sealed class AppHost
         RedisService redisService,
         ServiceManager serviceManager,
         JavaEnvironmentService javaEnvironmentService,
+        JavaScriptEnvironmentService javaScriptEnvironmentService,
+        NpmRegistryService npmRegistryService,
         LanguageManager languageManager,
         MySqlSetupDraftStore mySqlSetupDrafts,
         PostgreSqlSetupDraftStore postgreSqlSetupDrafts,
@@ -68,6 +75,8 @@ public sealed class AppHost
         RedisService = redisService;
         ServiceManager = serviceManager;
         JavaEnvironmentService = javaEnvironmentService;
+        JavaScriptEnvironmentService = javaScriptEnvironmentService;
+        NpmRegistryService = npmRegistryService;
         LanguageManager = languageManager;
         MySqlSetupDrafts = mySqlSetupDrafts;
         PostgreSqlSetupDrafts = postgreSqlSetupDrafts;
@@ -112,9 +121,12 @@ public sealed class AppHost
             serviceModules);
 
         var javaEnvironmentService = new JavaEnvironmentService(repository);
+        var javaScriptEnvironmentService = new JavaScriptEnvironmentService(repository);
+        var npmRegistryService = new NpmRegistryService();
         var languageModules = new LanguageModuleRegistry(
         [
-            new JavaLanguageModule(javaEnvironmentService)
+            new JavaLanguageModule(javaEnvironmentService),
+            new JavaScriptLanguageModule(javaScriptEnvironmentService)
         ]);
         var languageManager = new LanguageManager(repository, downloadService, languageModules);
 
@@ -123,6 +135,7 @@ public sealed class AppHost
             repository,
             serviceManager,
             javaEnvironmentService,
+            javaScriptEnvironmentService,
             installJobManager);
 
         Current = new AppHost(
@@ -135,6 +148,8 @@ public sealed class AppHost
             redisService,
             serviceManager,
             javaEnvironmentService,
+            javaScriptEnvironmentService,
+            npmRegistryService,
             languageManager,
             mySqlSetupDrafts,
             postgreSqlSetupDrafts,

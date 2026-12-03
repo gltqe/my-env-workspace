@@ -38,7 +38,8 @@ public static class LocalVersionDetectorRegistry
         new MySqlLocalVersionDetector(),
         new PostgreSqlLocalVersionDetector(),
         new RedisLocalVersionDetector(),
-        new JavaLocalVersionDetector()
+        new JavaLocalVersionDetector(),
+        new JavaScriptLocalVersionDetector()
     ];
 
     public static ILocalVersionDetector? Find(string? componentId) =>
@@ -286,4 +287,15 @@ internal sealed class JavaLocalVersionDetector : ProcessOutputVersionDetector
 
     protected override Regex VersionPattern { get; } =
         new(@"version\s+""(?<version>[^""]+)""", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+}
+
+/// <summary>Node.js：node --version 输出例如 “v26.13.1”。</summary>
+internal sealed class JavaScriptLocalVersionDetector : ProcessOutputVersionDetector
+{
+    public override string ComponentId => ComponentCatalog.JavaScriptId;
+
+    protected override IReadOnlyList<string> Arguments => ["--version"];
+
+    protected override Regex VersionPattern { get; } =
+        new(@"v(?<version>\d+(?:\.\d+){1,3})", RegexOptions.Compiled);
 }

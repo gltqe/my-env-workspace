@@ -82,12 +82,20 @@
                         <StackPanel Grid.Column="1" Spacing="6">
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <TextBlock Style="{StaticResource MetaLabelStyle}" Text="root 密码" />
-                                <controls:HintIcon Text="明文显示当前保存的密码，留空表示不修改。只有 MyEnv 保存过旧密码时才能自动修改；本地导入的实例请先用“root 密码”功能同步。" />
+                                <controls:HintIcon Text="明文显示当前保存的密码，留空表示不修改。密码在外部被修改过时，可勾选下方“仅保存账号记录”把新密码写入本机记录。" />
                             </StackPanel>
                             <TextBox
                                 x:Name="RootPasswordTextBox"
                                 FontFamily="Consolas"
                                 TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <CheckBox
+                                    x:Name="SaveAccountOnlyCheckBox"
+                                    Content="仅保存账号记录（不修改数据库）" />
+                                <controls:HintIcon
+                                    VerticalAlignment="Center"
+                                    Text="勾选后只更新 MyEnv 本机保存的 root 密码记录，不连接数据库，也不会真正修改数据库密码。适用于你已在 Navicat 等工具中改过密码，只想让 MyEnv 记住新值；请确保填写内容与数据库中的实际密码一致。" />
+                            </StackPanel>
                         </StackPanel>
 
                         <StackPanel Grid.Row="1" Spacing="6">

@@ -54,6 +54,7 @@ public sealed partial class PostgreSqlCommonConfigWindow : Window
         PortNumberBox.Value = settings.Port;
         SuperUserNameTextBox.Text = settings.SuperUserName;
         PostgresPasswordTextBox.Text = settings.PostgresPassword;
+        SaveAccountOnlyCheckBox.IsChecked = settings.SaveAccountOnly;
         MaxConnectionsNumberBox.Value = settings.MaxConnections;
         SharedBuffersTextBox.Text = settings.SharedBuffers;
         WorkMemTextBox.Text = settings.WorkMem;
@@ -188,6 +189,7 @@ public sealed partial class PostgreSqlCommonConfigWindow : Window
 
         settings.Port = port;
         settings.SuperUserName = SuperUserNameTextBox.Text.Trim();
+        settings.SaveAccountOnly = SaveAccountOnlyCheckBox.IsChecked == true;
         settings.MaxConnections = maxConnections;
         settings.SharedBuffers = SharedBuffersTextBox.Text.Trim();
         settings.WorkMem = WorkMemTextBox.Text.Trim();

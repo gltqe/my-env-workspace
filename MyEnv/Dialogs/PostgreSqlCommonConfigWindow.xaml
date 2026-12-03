@@ -81,7 +81,7 @@
                         <StackPanel Grid.Column="1" Spacing="6">
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <TextBlock Style="{StaticResource MetaLabelStyle}" Text="超级用户名" />
-                                <controls:HintIcon Text="初始化时创建的管理员账号名。修改后会连接数据库真正重命名该角色，需要当前保存的密码。只能使用小写字母、数字和下划线，且不能以数字开头；不能使用 public 或 pg_ 开头的名称。" />
+                                <controls:HintIcon Text="初始化时创建的管理员账号名。修改后默认会连接数据库真正重命名该角色，需要当前保存的密码；勾选下方“仅保存账号记录”时只更新本机记录，不会重命名。只能使用小写字母、数字和下划线，且不能以数字开头；不能使用 public 或 pg_ 开头的名称。" />
                             </StackPanel>
                             <TextBox
                                 x:Name="SuperUserNameTextBox"
@@ -92,12 +92,20 @@
                         <StackPanel Grid.Row="1" Spacing="6">
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <TextBlock Style="{StaticResource MetaLabelStyle}" Text="超级用户密码" />
-                                <controls:HintIcon Text="明文显示当前保存的密码，留空表示不修改。本地导入的实例或密码在外部被修改过时，请用服务页的密码入口同步。修改超级用户名时必须先有当前密码。" />
+                                <controls:HintIcon Text="明文显示当前保存的密码，留空表示不修改。密码在外部被修改过时，可勾选下方“仅保存账号记录”把新密码写入本机记录；修改超级用户名时必须先有当前密码。" />
                             </StackPanel>
                             <TextBox
                                 x:Name="PostgresPasswordTextBox"
                                 FontFamily="Consolas"
                                 TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <CheckBox
+                                    x:Name="SaveAccountOnlyCheckBox"
+                                    Content="仅保存账号记录（不修改数据库）" />
+                                <controls:HintIcon
+                                    VerticalAlignment="Center"
+                                    Text="勾选后只更新 MyEnv 本机保存的超级用户名和密码记录，不连接数据库，也不会真正重命名账号或修改密码。适用于你已在 Navicat 等工具中改过账号，只想让 MyEnv 记住新值；请确保填写内容与数据库中的实际账号和密码一致。" />
+                            </StackPanel>
                         </StackPanel>
 
                         <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">

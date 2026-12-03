@@ -523,9 +523,10 @@ public sealed class PostgreSqlService : IConfigService
     /// 保存常用配置表单。流程与“保存并重启”一致，但会把所有失败都收回来：
     /// 1. 先校验输入，避免把明显错误的值写进配置；
     /// 2. 服务运行时先停止，写入配置；
-    /// 3. 原来在运行，或本次需要改密码 / 改超级用户名时，自动启动服务验证；
+    /// 3. 原来在运行，或本次需要真正改密码 / 改超级用户名时，自动启动服务验证；
     /// 4. 启动或账号修改失败时还原旧配置，并尽量恢复到原来的运行状态。
     /// 密码留空表示不修改；超级用户名留空表示恢复默认的 postgres。
+    /// 勾选“仅保存账号记录”时，超级用户名和密码只写入本机记录，不连接数据库。
     /// </summary>
     public async Task<OperationResult> SaveCommonSettingsAsync(
         InstalledService service,
@@ -551,7 +552,13 @@ public sealed class PostgreSqlService : IConfigService
             StringComparison.Ordinal);
         var passwordChanged = !string.IsNullOrEmpty(settings.PostgresPassword) &&
                               !string.Equals(settings.PostgresPassword, storedPassword, StringComparison.Ordinal);
-        var accountChanged = userNameChanged || passwordChanged;
+
+        // 勾选“仅保存账号记录”时，超级用户名和密码都只写入本机记录，
+        // 不连接数据库，也不触发启动、重命名或改密。
+        var saveAccountOnly = settings.SaveAccountOnly;
+        var dbUserNameChanged = userNameChanged && !saveAccountOnly;
+        var dbPasswordChanged = passwordChanged && !saveAccountOnly;
+        var accountDbChanged = dbUserNameChanged || dbPasswordChanged;
 
         ConfigFileSnapshot snapshot;
         PostgreSqlCommonSettings original;
@@ -584,6 +591,20 @@ public sealed class PostgreSqlService : IConfigService
         var changes = BuildCommonSettingsChanges(settings, original);
         if (changes.Count == 0 && !portChanged)
         {
+            if (saveAccountOnly)
+            {
+                if (!userNameChanged && !passwordChanged)
+                {
+                    return OperationResult.Ok("配置未发生变化。");
+                }
+
+                return ApplyLocalAccountRecord(
+                    service,
+                    requestedUserName,
+                    userNameChanged,
+                    passwordChanged ? settings.PostgresPassword : null);
+            }
+
             if (!userNameChanged)
             {
                 if (!passwordChanged)
@@ -640,7 +661,7 @@ public sealed class PostgreSqlService : IConfigService
         }
 
         // 配置是否有效只能通过真正启动一次来确认。
-        if (wasRunning || accountChanged)
+        if (wasRunning || accountDbChanged)
         {
             startedForValidation = !wasRunning;
             var startResult = await StartAsync(service);
@@ -653,7 +674,25 @@ public sealed class PostgreSqlService : IConfigService
             }
         }
 
-        if (userNameChanged)
+        if (saveAccountOnly)
+        {
+            if (userNameChanged || passwordChanged)
+            {
+                var localResult = ApplyLocalAccountRecord(
+                    service,
+                    requestedUserName,
+                    userNameChanged,
+                    passwordChanged ? settings.PostgresPassword : null);
+                if (!localResult.Success)
+                {
+                    await RestoreConfigAndStateAsync(service, snapshot, original.Port, wasRunning);
+                    return OperationResult.Fail(
+                        "账号记录保存失败，常用配置已一并还原。" +
+                        Environment.NewLine + localResult.Message);
+                }
+            }
+        }
+        else if (userNameChanged)
         {
             var accountResult = await ApplyAccountChangesAsync(
                 service,
@@ -696,12 +735,18 @@ public sealed class PostgreSqlService : IConfigService
             changes.Count,
             portChanged,
             passwordChanged,
-            userNameChanged);
+            userNameChanged,
+            saveAccountOnly);
         var stateText = wasRunning
             ? " 服务已按新配置重启。"
             : startedForValidation
                 ? " 服务已恢复为停止状态。"
                 : " 服务当前未运行，启动后生效。";
+        if (saveAccountOnly && (userNameChanged || passwordChanged))
+        {
+            stateText += " 账号相关修改只写入本机记录，未修改数据库。";
+        }
+
         return OperationResult.Ok(summary + stateText);
     }
 
@@ -746,6 +791,45 @@ public sealed class PostgreSqlService : IConfigService
                 await StopAsync(service);
             }
         }
+    }
+
+    /// <summary>
+    /// 勾选“仅保存账号记录”时使用：只更新 MyEnv 本机保存的超级用户名和密码记录，
+    /// 不连接数据库、不启动服务。用户名会立即用于后续 psql 管理操作，
+    /// 因此提示用户确认数据库中的实际账号和密码与填写内容一致。
+    /// </summary>
+    private OperationResult ApplyLocalAccountRecord(
+        InstalledService service,
+        string requestedUserName,
+        bool userNameChanged,
+        string? newPassword)
+    {
+        var parts = new List<string>();
+
+        if (newPassword is not null)
+        {
+            var credentialPath = GetCredentialPath(service);
+            if (!ProtectedSecretStore.TryWrite(credentialPath, newPassword))
+            {
+                return OperationResult.Fail(
+                    "密码记录保存失败：无法写入凭据文件，请检查安装目录是否可写。");
+            }
+
+            service.HasStoredPostgreSqlPassword = File.Exists(credentialPath);
+            parts.Add("密码记录");
+        }
+
+        if (userNameChanged)
+        {
+            service.PostgreSqlSuperUserName = requestedUserName;
+            parts.Add($"超级用户名记录（{requestedUserName}）");
+        }
+
+        _repository.UpdateInstalledService(service);
+        return OperationResult.Ok(
+            $"已更新本机保存的{string.Join("、", parts)}，未连接数据库。" +
+            Environment.NewLine +
+            "请确认数据库中的实际账号和密码与填写内容一致，否则后续管理操作会登录失败。");
     }
 
     /// <summary>把界面上的值转换成配置项需要改动的选项；只包含真正变化的项。</summary>
@@ -814,12 +898,15 @@ public sealed class PostgreSqlService : IConfigService
         int parameterCount,
         bool portChanged,
         bool passwordChanged,
-        bool userNameChanged)
+        bool userNameChanged,
+        bool saveAccountOnly)
     {
         var parts = new List<string>();
         if (userNameChanged)
         {
-            parts.Add($"超级用户名 {NormalizeSuperUserName(settings.SuperUserName)}");
+            parts.Add(saveAccountOnly
+                ? $"超级用户名记录 {NormalizeSuperUserName(settings.SuperUserName)}"
+                : $"超级用户名 {NormalizeSuperUserName(settings.SuperUserName)}");
         }
 
         if (portChanged)
@@ -834,7 +921,7 @@ public sealed class PostgreSqlService : IConfigService
 
         if (passwordChanged)
         {
-            parts.Add("超级用户密码");
+            parts.Add(saveAccountOnly ? "密码记录" : "超级用户密码");
         }
 
         return $"已保存{string.Join("、", parts)}。";

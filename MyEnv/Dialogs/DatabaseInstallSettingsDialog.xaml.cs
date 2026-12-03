@@ -37,8 +37,20 @@ public sealed record DatabaseInstallDialogContext(
 /// </summary>
 public sealed partial class DatabaseInstallSettingsDialog : ContentDialog
 {
+    /// <summary>
+    /// 对话框标题、按钮区和窗口上下边距预留的高度（像素）。
+    /// 内容区最大高度 = 窗口高度 - 该值，保证整个对话框不会被窗口裁掉。
+    /// </summary>
+    private const double DialogChromeReservedHeight = 240;
+
+    /// <summary>内容区允许的最小高度，窗口极矮时也不至于把输入区压到完全不可用。</summary>
+    private const double DialogContentMinHeight = 160;
+
     private readonly DatabaseInstallDialogContext _context;
     private readonly Func<string?, string?> _validatePassword;
+
+    /// <summary>对话框所在的 XamlRoot，用来监听窗口尺寸变化；关闭时据此解除订阅。</summary>
+    private XamlRoot? _xamlRoot;
 
     /// <param name="context">组件差异和已保存设置。</param>
     /// <param name="validatePassword">密码校验委托；返回 null 表示通过。</param>
@@ -50,6 +62,10 @@ public sealed partial class DatabaseInstallSettingsDialog : ContentDialog
 
         _context = context;
         _validatePassword = validatePassword;
+
+        // 窗口高度变化时要同步调整内容区高度，让内容出现滚动条而不是被裁掉。
+        Loaded += Dialog_Loaded;
+        Closed += Dialog_Closed;
 
         Title = $"{context.DisplayName} 初始化设置";
         PrimaryButtonText = context.SettingsOnly ? "保存设置" : "开始安装";
@@ -144,6 +160,56 @@ public sealed partial class DatabaseInstallSettingsDialog : ContentDialog
 
     /// <summary>确认后是否允许任意主机连接。</summary>
     public bool AllowAnyHost { get; private set; }
+
+    /// <summary>
+    /// 对话框加载完成后限制内容区高度。
+    /// ContentDialog 默认模板的内容滚动是禁用的，内容比窗口高时底部会被直接裁掉，
+    /// 限制高度后由 XAML 里的 ScrollViewer 负责滚动。
+    /// </summary>
+    private void Dialog_Loaded(object sender, RoutedEventArgs e)
+    {
+        UpdateContentMaxHeight();
+
+        // 对话框显示期间窗口可能被缩放，内容区高度需要跟着窗口一起变化。
+        // 先减后加，避免 Loaded 多次触发时重复订阅。
+        _xamlRoot = XamlRoot;
+        if (_xamlRoot is not null)
+        {
+            _xamlRoot.Changed -= XamlRoot_Changed;
+            _xamlRoot.Changed += XamlRoot_Changed;
+        }
+    }
+
+    private void Dialog_Closed(ContentDialog sender, ContentDialogClosedEventArgs args)
+    {
+        // 对话框关闭后解除订阅，避免 XamlRoot 继续持有已关闭对话框的引用。
+        if (_xamlRoot is not null)
+        {
+            _xamlRoot.Changed -= XamlRoot_Changed;
+            _xamlRoot = null;
+        }
+    }
+
+    private void XamlRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        UpdateContentMaxHeight();
+    }
+
+    /// <summary>按窗口高度计算内容区最大高度，超出部分交给 ScrollViewer 滚动。</summary>
+    private void UpdateContentMaxHeight()
+    {
+        var windowHeight = XamlRoot?.Size.Height ?? 0;
+        if (windowHeight <= 0)
+        {
+            // 拿不到窗口尺寸时不额外限制，保持默认行为。
+            DialogContentScrollViewer.ClearValue(FrameworkElement.MaxHeightProperty);
+            return;
+        }
+
+        DialogContentScrollViewer.MaxHeight = Math.Max(
+            DialogContentMinHeight,
+            windowHeight - DialogChromeReservedHeight);
+    }
 
     private void Dialog_PrimaryButtonClick(
         ContentDialog sender,

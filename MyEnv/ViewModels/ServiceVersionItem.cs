@@ -41,10 +41,10 @@ public sealed partial class ServiceVersionItem : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText))]
     [NotifyPropertyChangedFor(nameof(PrimaryActionText))]
-    private bool _isRunning;
+    public partial bool IsRunning { get; set; }
 
     [ObservableProperty]
-    private bool _isBusy;
+    public partial bool IsBusy { get; set; }
 
     /// <summary>端口被修改后调用，刷新列表上的端口文本。</summary>
     public void NotifyPortChanged() => OnPropertyChanged(nameof(PortText));

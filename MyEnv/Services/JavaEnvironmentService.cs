@@ -7,8 +7,8 @@ namespace MyEnv.Services;
 
 /// <summary>
 /// Java 环境变量管理。
-/// 切换版本时写入当前用户的 JAVA_HOME 和 PATH；如果系统级 PATH 会抢占，
-/// 再通过管理员实例把系统 JAVA_HOME 同步到同一个版本。
+/// 切换版本时只写入当前用户的 JAVA_HOME 和 PATH，不修改任何系统级注册表。
+/// 系统级 PATH 抢占时直接失败并列出条目，由界面先引导用户手动清理。
 /// RuntimeState 记录我们写入过哪条 PATH，避免误删用户自己的配置。
 /// </summary>
 public sealed class JavaEnvironmentService
@@ -27,92 +27,85 @@ public sealed class JavaEnvironmentService
 
     /// <summary>
     /// 把指定版本设为当前 Java 环境。
-    /// 先确认系统 PATH 不会抢占（必要时请求管理员同步系统 JAVA_HOME），
-    /// 再写用户变量，避免出现“界面显示已切换、cmd 里却没变”的半完成状态。
+    /// 系统 PATH 抢占时直接失败并列出条目，由界面先引导用户手动清理，
+    /// 避免出现“界面显示已切换、cmd 里却没变”的半完成状态。
     /// </summary>
-    public async Task<OperationResult> ActivateAsync(
+    public Task<OperationResult> ActivateAsync(
         InstalledLanguage language,
         CancellationToken cancellationToken = default)
     {
         var javaExecutable = Path.Combine(language.InstallPath, "bin", "java.exe");
         if (!File.Exists(javaExecutable))
         {
-            return OperationResult.Fail(
-                $"找不到 java.exe，该版本可能没有安装完整：{language.InstallPath}");
+            return Task.FromResult(OperationResult.Fail(
+                $"找不到 java.exe，该版本可能没有安装完整：{language.InstallPath}"));
         }
 
         try
         {
-            string? warning = null;
-            var syncedSystemJavaHome = false;
-
-            switch (AnalyzeSystemPathShadow(language.InstallPath))
+            // 系统 PATH 会抢在用户 PATH 前面；存在冲突时必须先让用户手动清理。
+            var conflicts = FindSystemPathConflicts(language);
+            if (conflicts.Count > 0)
             {
-                case SystemPathShadow.SyncRequired:
-                    var syncResult = await SyncSystemJavaHomeAsync(language.InstallPath, cancellationToken);
-                    if (!syncResult.Success)
-                    {
-                        return syncResult;
-                    }
-
-                    syncedSystemJavaHome = true;
-                    break;
-
-                case SystemPathShadow.Blocked:
-                    // 系统 PATH 里写死了其他 Java 的 bin 目录，改系统 JAVA_HOME 也覆盖不了。
-                    warning = "系统 PATH 中存在固定的 Java 路径，用户级设置无法覆盖它；"
-                              + "如需让 cmd 使用当前版本，请手动从系统 PATH 中移除该条目。";
-                    break;
+                return Task.FromResult(
+                    OperationResult.Fail(BuildSystemPathConflictMessage(conflicts)));
             }
 
             var applyResult = ApplyUserEnvironment(language);
             if (!applyResult.Success)
             {
-                return applyResult;
+                return Task.FromResult(applyResult);
             }
 
             SystemEnvironment.BroadcastChange();
 
+            string? warning = null;
             var effectiveJava = FindFirstEffectiveJavaExecutable();
             if (effectiveJava is not null && !AppPaths.PathsEqual(effectiveJava, javaExecutable))
             {
-                warning ??= $"PATH 中最先找到的仍是 {effectiveJava}，它不是刚切换的版本。";
+                warning = $"PATH 中最先找到的仍是 {effectiveJava}，它不是刚切换的版本。";
             }
 
-            var message = $"已将 JAVA_HOME 切换为 Java {language.Version}。";
-            if (syncedSystemJavaHome)
-            {
-                message += "系统级 JAVA_HOME 已同步（管理员权限）。";
-            }
+            var message = $"已将 JAVA_HOME 切换为 Java {language.Version}。"
+                          + "已打开的终端或 IDE 需要重新打开后才会读取到新环境。";
 
-            message += "已打开的终端或 IDE 需要重新打开后才会读取到新环境。";
-
-            return warning is null
+            return Task.FromResult(warning is null
                 ? OperationResult.Ok(message)
-                : OperationResult.Warning($"{message} {warning}");
+                : OperationResult.Warning($"{message} {warning}"));
         }
         catch (Exception ex)
         {
             AppLog.Error($"切换 Java 环境失败：{language.InstallPath}", ex);
-            return OperationResult.Fail($"切换 Java 环境失败：{ex.Message}");
+            return Task.FromResult(OperationResult.Fail($"切换 Java 环境失败：{ex.Message}"));
         }
     }
 
     /// <summary>
-    /// 卸载某个 Java 版本前调用，清理它留下的用户环境变量；
-    /// 如果系统 JAVA_HOME 由我们同步到了这个版本，还会恢复同步前的原值。
+    /// 找出系统 PATH 中会抢占该版本的其他 java.exe 目录。
+    /// 界面在切换前调用它列出条目，由用户手动从系统 PATH 中删除。
+    /// </summary>
+    public IReadOnlyList<SystemPathConflict> FindSystemPathConflicts(InstalledLanguage language) =>
+        SystemPathConflictScanner.FindInMachinePath(
+            "java.exe",
+            Path.Combine(language.InstallPath, "bin", "java.exe"));
+
+    /// <summary>绕过界面预检直接调用切换时的兜底错误提示。</summary>
+    private static string BuildSystemPathConflictMessage(IReadOnlyList<SystemPathConflict> conflicts) =>
+        "系统 PATH 中存在会抢占的 Java 路径，用户级设置无法覆盖它们："
+        + string.Join("；", conflicts.Select(conflict => conflict.Entry))
+        + "。请先在系统环境变量中删除这些条目后再切换。";
+
+    /// <summary>
+    /// 卸载某个 Java 版本前调用，清理它留下的用户环境变量。
+    /// 系统级变量不归本程序管理，不做任何修改。
     /// 返回非空字符串表示需要提示用户的遗留问题。
     /// </summary>
-    public async Task<string?> RemoveFromEnvironmentAsync(
+    public Task<string?> RemoveFromEnvironmentAsync(
         InstalledLanguage language,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            // 如果“切换前备份”的系统 JAVA_HOME 正指向即将删除的版本，
-            // 这个备份就失效了；先清掉，避免以后卸载其他版本时恢复到已删除的目录。
-            DropStaleSystemJavaHomeBackup(language);
-
             var isActive = IsActive(language);
             var currentPath = SystemEnvironment.ReadUserValue(SystemEnvironment.PathVariableName) ?? string.Empty;
             var entries = SplitPath(currentPath);
@@ -164,12 +157,12 @@ public sealed class JavaEnvironmentService
 
             SystemEnvironment.BroadcastChange();
 
-            return await RestoreSystemJavaHomeAsync(language, cancellationToken);
+            return Task.FromResult<string?>(null);
         }
         catch (Exception ex)
         {
             AppLog.Error($"清理 Java 环境变量失败：{language.InstallPath}", ex);
-            return $"清理 Java 环境变量失败：{ex.Message}";
+            return Task.FromResult<string?>($"清理 Java 环境变量失败：{ex.Message}");
         }
     }
 
@@ -230,118 +223,6 @@ public sealed class JavaEnvironmentService
         _repository.SaveRuntimeState();
 
         return OperationResult.Ok();
-    }
-
-    /// <summary>
-    /// 判断系统级 PATH 是否会抢在用户 PATH 前面解析到其他 Java。
-    /// Windows 的进程 PATH 永远是“系统在前、用户在后”，所以用户 PATH 无法覆盖系统条目。
-    /// </summary>
-    private static SystemPathShadow AnalyzeSystemPathShadow(string installPath)
-    {
-        var selectedJava = Path.Combine(installPath, "bin", "java.exe");
-        var machineJavaHome = ExpandPath(
-            SystemEnvironment.ReadMachineValue(SystemEnvironment.JavaHomeVariableName));
-
-        var currentFirst = FindFirstJavaInMachinePath(machineJavaHome);
-        if (currentFirst is null || AppPaths.PathsEqual(currentFirst, selectedJava))
-        {
-            return SystemPathShadow.None;
-        }
-
-        // 把系统 PATH 里的 %JAVA_HOME% 换成目标版本后再看一次：
-        // 命中目标版本说明同步系统 JAVA_HOME 就能解决；仍是别的路径说明写死了。
-        var afterSyncFirst = FindFirstJavaInMachinePath(installPath);
-        return afterSyncFirst is not null && AppPaths.PathsEqual(afterSyncFirst, selectedJava)
-            ? SystemPathShadow.SyncRequired
-            : SystemPathShadow.Blocked;
-    }
-
-    /// <summary>请求管理员权限，把系统 JAVA_HOME 同步到指定版本，并保存原值以便卸载时恢复。</summary>
-    private async Task<OperationResult> SyncSystemJavaHomeAsync(
-        string installPath,
-        CancellationToken cancellationToken)
-    {
-        var previousJavaHome = SystemEnvironment.ReadMachineValue(SystemEnvironment.JavaHomeVariableName);
-        var result = await SystemEnvironment.SetMachineJavaHomeElevatedAsync(installPath, cancellationToken);
-        if (!result.Success)
-        {
-            return OperationResult.Fail(
-                $"{result.Message} 为避免出现“用户变量已改、cmd 却没变”的状态，本次切换没有修改任何环境变量。");
-        }
-
-        if (!_repository.RuntimeState.HasMachineJavaHomeBackup)
-        {
-            _repository.RuntimeState.HasMachineJavaHomeBackup = true;
-            _repository.RuntimeState.MachineJavaHomeBackup = previousJavaHome;
-        }
-
-        _repository.RuntimeState.MachineJavaHomeManagedPath = installPath;
-        _repository.SaveRuntimeState();
-        return OperationResult.Ok();
-    }
-
-    /// <summary>
-    /// 卸载某个版本时，如果系统 JAVA_HOME 的“切换前备份”正好指向它，
-    /// 备份就失去了恢复意义，直接清除；同时清理记录中的同步目标路径。
-    /// </summary>
-    private void DropStaleSystemJavaHomeBackup(InstalledLanguage language)
-    {
-        var state = _repository.RuntimeState;
-        var changed = false;
-
-        if (state.HasMachineJavaHomeBackup &&
-            AppPaths.PathsEqual(state.MachineJavaHomeBackup, language.InstallPath))
-        {
-            state.HasMachineJavaHomeBackup = false;
-            state.MachineJavaHomeBackup = null;
-            changed = true;
-        }
-
-        if (AppPaths.PathsEqual(state.MachineJavaHomeManagedPath, language.InstallPath))
-        {
-            state.MachineJavaHomeManagedPath = null;
-            changed = true;
-        }
-
-        if (changed)
-        {
-            _repository.SaveRuntimeState();
-        }
-    }
-
-    /// <summary>
-    /// 卸载时如果系统 JAVA_HOME 仍指向被删除的版本，恢复同步前的原值；
-    /// 原值不存在则直接清除。返回需要提示用户的遗留问题。
-    /// </summary>
-    private async Task<string?> RestoreSystemJavaHomeAsync(
-        InstalledLanguage language,
-        CancellationToken cancellationToken)
-    {
-        var current = SystemEnvironment.ReadMachineValue(SystemEnvironment.JavaHomeVariableName);
-        if (!AppPaths.PathsEqual(current, language.InstallPath))
-        {
-            return null;
-        }
-
-        var state = _repository.RuntimeState;
-        var restoreValue = state.HasMachineJavaHomeBackup ? state.MachineJavaHomeBackup : null;
-        if (restoreValue is not null && AppPaths.PathsEqual(restoreValue, language.InstallPath))
-        {
-            restoreValue = null;
-        }
-
-        var result = await SystemEnvironment.SetMachineJavaHomeElevatedAsync(restoreValue, cancellationToken);
-        if (!result.Success)
-        {
-            return $"系统 JAVA_HOME 仍指向已卸载的版本（{language.InstallPath}），"
-                   + $"恢复原值失败：{result.Message} 请手动修改系统环境变量。";
-        }
-
-        state.HasMachineJavaHomeBackup = false;
-        state.MachineJavaHomeBackup = null;
-        state.MachineJavaHomeManagedPath = null;
-        _repository.SaveRuntimeState();
-        return null;
     }
 
     /// <summary>按 Windows 的实际顺序（系统 PATH 在前、用户 PATH 在后）查找第一个 java.exe。</summary>
@@ -517,12 +398,4 @@ public sealed class JavaEnvironmentService
         string.IsNullOrWhiteSpace(value)
             ? null
             : Environment.ExpandEnvironmentVariables(value);
-
-    /// <summary>系统 PATH 对用户切换结果的影响。</summary>
-    private enum SystemPathShadow
-    {
-        None,
-        SyncRequired,
-        Blocked
-    }
 }

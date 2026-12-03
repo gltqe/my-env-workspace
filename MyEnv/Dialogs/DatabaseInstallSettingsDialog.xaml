@@ -11,115 +11,128 @@
         <x:Double x:Key="ContentDialogMinWidth">460</x:Double>
     </ContentDialog.Resources>
 
-    <StackPanel Spacing="14">
-        <StackPanel Spacing="4">
-            <TextBlock
-                x:Name="VersionText"
-                FontSize="18"
-                FontWeight="SemiBold"
-                TextWrapping="Wrap" />
-            <TextBlock
-                x:Name="IntroText"
-                FontSize="12"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                TextWrapping="Wrap" />
-            <!-- 该版本已经保存过设置时，明确告诉用户“已载入什么”，避免以为设置丢了。 -->
-            <TextBlock
-                x:Name="SavedHintText"
-                FontSize="12"
-                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                TextWrapping="Wrap"
-                Visibility="Collapsed" />
-            <!--
-                校验错误放在顶部：窗口高度不足时 ContentDialog 会裁掉内容底部，
-                放在顶部可以保证始终完整可见。
-            -->
-            <TextBlock
-                x:Name="ErrorText"
-                FontSize="12"
-                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                TextWrapping="Wrap"
-                Visibility="Collapsed" />
-        </StackPanel>
+    <!--
+        ContentDialog 默认模板里的内容滚动容器是 VerticalScrollBarVisibility="Disabled"，
+        内容比窗口高时会被直接裁掉（窗口上下变窄时“允许连接的来源范围”就看不到了），
+        所以这里自己再包一层 ScrollViewer，由它负责滚动。
+        Code-behind 会按窗口高度设置它的 MaxHeight，并在窗口缩放时同步更新。
+    -->
+    <ScrollViewer
+        x:Name="DialogContentScrollViewer"
+        HorizontalScrollBarVisibility="Disabled"
+        HorizontalScrollMode="Disabled"
+        VerticalScrollBarVisibility="Auto"
+        VerticalScrollMode="Auto">
+        <StackPanel Spacing="14">
+            <StackPanel Spacing="4">
+                <TextBlock
+                    x:Name="VersionText"
+                    FontSize="18"
+                    FontWeight="SemiBold"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    x:Name="IntroText"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextWrapping="Wrap" />
+                <!-- 该版本已经保存过设置时，明确告诉用户“已载入什么”，避免以为设置丢了。 -->
+                <TextBlock
+                    x:Name="SavedHintText"
+                    FontSize="12"
+                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+                <!--
+                    校验错误放在顶部，ShowError 会把它滚入视野，
+                    即使窗口很矮、内容已经滚动到下方也不会漏看。
+                -->
+                <TextBlock
+                    x:Name="ErrorText"
+                    FontSize="12"
+                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+            </StackPanel>
 
-        <StackPanel Spacing="6">
-            <TextBlock Style="{StaticResource MetaLabelStyle}" Text="端口（可选）" />
-            <NumberBox
-                x:Name="PortNumberBox"
-                Maximum="65535"
-                Minimum="1"
-                PlaceholderText="留空则自动分配空闲端口"
-                SmallChange="1"
-                SpinButtonPlacementMode="Hidden" />
-            <TextBlock
-                x:Name="PortHintText"
-                FontSize="12"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                TextWrapping="Wrap" />
-            <!-- 已有保存设置但端口被占用时，明确告诉用户为什么又弹出了这个对话框。 -->
-            <TextBlock
-                x:Name="PortWarningText"
-                FontSize="12"
-                Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                TextWrapping="Wrap"
-                Visibility="Collapsed" />
-        </StackPanel>
+            <StackPanel Spacing="6">
+                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="端口（可选）" />
+                <NumberBox
+                    x:Name="PortNumberBox"
+                    Maximum="65535"
+                    Minimum="1"
+                    PlaceholderText="留空则自动分配空闲端口"
+                    SmallChange="1"
+                    SpinButtonPlacementMode="Hidden" />
+                <TextBlock
+                    x:Name="PortHintText"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextWrapping="Wrap" />
+                <!-- 已有保存设置但端口被占用时，明确告诉用户为什么又弹出了这个对话框。 -->
+                <TextBlock
+                    x:Name="PortWarningText"
+                    FontSize="12"
+                    Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+            </StackPanel>
 
-        <StackPanel
-            x:Name="SuperUserNamePanel"
-            Spacing="6"
-            Visibility="Collapsed">
-            <TextBlock
-                x:Name="SuperUserNameLabel"
-                Style="{StaticResource MetaLabelStyle}"
-                Text="超级用户名（可选）" />
-            <TextBox
-                x:Name="SuperUserNameTextBox"
-                MaxLength="63"
-                PlaceholderText="默认 postgres" />
-            <TextBlock
-                x:Name="SuperUserNameHintText"
-                FontSize="12"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                TextWrapping="Wrap" />
-        </StackPanel>
+            <StackPanel
+                x:Name="SuperUserNamePanel"
+                Spacing="6"
+                Visibility="Collapsed">
+                <TextBlock
+                    x:Name="SuperUserNameLabel"
+                    Style="{StaticResource MetaLabelStyle}"
+                    Text="超级用户名（可选）" />
+                <TextBox
+                    x:Name="SuperUserNameTextBox"
+                    MaxLength="63"
+                    PlaceholderText="默认 postgres" />
+                <TextBlock
+                    x:Name="SuperUserNameHintText"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
 
-        <StackPanel
-            x:Name="CredentialPanel"
-            Spacing="10">
-            <PasswordBox
-                x:Name="PasswordBox"
-                PlaceholderText="留空则自动生成强密码" />
-            <PasswordBox
-                x:Name="ConfirmPasswordBox"
-                PlaceholderText="自动生成密码时可以留空" />
-            <TextBlock
-                x:Name="PasswordHintText"
-                FontSize="12"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                TextWrapping="Wrap" />
-        </StackPanel>
+            <StackPanel
+                x:Name="CredentialPanel"
+                Spacing="10">
+                <PasswordBox
+                    x:Name="PasswordBox"
+                    PlaceholderText="留空则自动生成强密码" />
+                <PasswordBox
+                    x:Name="ConfirmPasswordBox"
+                    PlaceholderText="自动生成密码时可以留空" />
+                <TextBlock
+                    x:Name="PasswordHintText"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
 
-        <StackPanel
-            x:Name="ScopePanel"
-            Spacing="6">
-            <TextBlock
-                FontSize="13"
-                FontWeight="SemiBold"
-                Text="允许连接的来源范围（可选）" />
-            <RadioButtons
-                x:Name="ScopeRadioButtons"
-                MaxColumns="1">
-                <RadioButton Content="仅本机（localhost / 127.0.0.1）" />
-                <RadioButton
-                    x:Name="ScopeAnyHostRadioButton"
-                    Content="任意主机（允许远程连接）" />
-            </RadioButtons>
-            <TextBlock
-                x:Name="ScopeHintText"
-                FontSize="12"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                TextWrapping="Wrap" />
+            <StackPanel
+                x:Name="ScopePanel"
+                Spacing="6">
+                <TextBlock
+                    FontSize="13"
+                    FontWeight="SemiBold"
+                    Text="允许连接的来源范围（可选）" />
+                <RadioButtons
+                    x:Name="ScopeRadioButtons"
+                    MaxColumns="1">
+                    <RadioButton Content="仅本机（localhost / 127.0.0.1）" />
+                    <RadioButton
+                        x:Name="ScopeAnyHostRadioButton"
+                        Content="任意主机（允许远程连接）" />
+                </RadioButtons>
+                <TextBlock
+                    x:Name="ScopeHintText"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
         </StackPanel>
-    </StackPanel>
+    </ScrollViewer>
 </ContentDialog>

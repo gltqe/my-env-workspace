@@ -423,7 +423,7 @@ public sealed partial class SettingsPage : Page
 
             RefreshDirectoryTexts();
 
-            // 迁移成功但 Java 环境需要手动重新激活、或 exe 未能安排迁移时，用警告样式提醒。
+            // 迁移成功但 Java / Node.js 环境需要手动重新激活、或 exe 未能安排迁移时，用警告样式提醒。
             if (!string.IsNullOrWhiteSpace(outcome.Warning))
             {
                 ReportMessage(

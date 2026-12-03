@@ -4,7 +4,7 @@
 
 ## 项目理解
 
-MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3 + Windows App SDK 2.5.1 开发，目标是免安装、自包含单文件 exe，帮助用户下载 / 导入、安装、启停、配置本机开发组件。当前已落地 Nginx、MySQL、PostgreSQL、Redis、Java 五条完整功能线；Python、Rust 仅保留菜单入口（`IsAvailable = false`）。
+MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3 + Windows App SDK 2.5.1 开发，目标是免安装、自包含单文件 exe，帮助用户下载 / 导入、安装、启停、配置本机开发组件。当前已落地 Nginx、MySQL、PostgreSQL、Redis、Java、Node.js 六条完整功能线；Python、Rust 仅保留菜单入口（`IsAvailable = false`）。
 
 ## 技术架构
 
@@ -18,13 +18,14 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 提示：成功 / 警告 / 错误统一走主窗口顶层浮动 `InfoBar`（`Controls/ToastHost`），自动消失且不影响页面滚动；`ContentDialog` 只用于必须确认或填写的操作。
 - 运行模型：Nginx / MySQL / PostgreSQL / Redis 均为普通进程，不注册 Windows 服务、不写注册表 / 系统环境、不建计划任务 / 应用创建的防火墙规则 / 快捷方式；MySQL、PostgreSQL 的数据、配置、日志、DPAPI 凭据全部位于安装目录内，Redis 的 `redis.conf`、`data`、`logs` 也在安装目录内，删除目录即完成组件卸载（MyEnv 自身的安装记录、下载缓存、应用日志仍保留在数据根目录）。
 - Java 环境切换：默认只改 HKCU 的 `JAVA_HOME` / `PATH`；系统 PATH 通过 `%JAVA_HOME%` 抢占时提权同步系统 `JAVA_HOME`，UAC 取消则整次失败；系统 PATH 写死其他 Java 路径时只写用户变量并警告。
+- Node.js 环境切换：Node.js 安装包解压后 `node.exe` 与 `npm.cmd` 直接在版本目录根，因此只改用户 PATH（把版本目录插到最前），不写 `JAVA_HOME` 之类变量；用户级 PATH 无法覆盖系统 PATH 中写死的其他 `node.exe`，检测到冲突时切换仍算成功但给出警告。npm 安装源直接编辑当前用户 `%USERPROFILE%\.npmrc`，不依赖已安装的 Node。
 
 ## 核心模块
 
 | 模块 | 职责 |
 | --- | --- |
 | `Core/AppRepository` | 数据根目录解析与切换、五类子目录派生、设置与安装记录读写 |
-| `Services/DataRootManager` | 设置页 / 安装页共用的数据根目录切换编排：活动任务与运行中服务检查、exe 目标预检、整树迁移、退出后 exe 迁移调度、Java 重新激活 |
+| `Services/DataRootManager` | 设置页 / 安装页共用的数据根目录切换编排：活动任务与运行中服务检查、exe 目标预检、整树迁移、退出后 exe 迁移调度、Java / Node.js 重新激活 |
 | `Core/AppRelocationService` | MyEnv.exe 自迁移：写入带来源说明的迁移计划、启动隐藏 PowerShell 辅助进程等待应用退出、移动 exe 并重启、结果提示与计划取消；仅单文件发布版可用 |
 | `Core/DataRootMigrator` | 整棵数据目录迁移（同盘移动重试、跨盘复制删除、进度与失败回滚） |
 | `Core/LegacyLayoutMigrator` | 旧版 `config/services/languages` 布局到 `MyEnvHome` 的首次启动迁移 |
@@ -36,7 +37,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Services/WindowMessageRouter` | 主窗口唯一的 WndProc 钩子，分发给全局快捷键与单实例消息 |
 | `Services/ConfigHighlighting` | 按组件区分的配置语法高亮规则、调色板与策略注册表 |
 | `Services/ConfigEditing` | 配置发现（Nginx include 递归、通配符、绝对/相对路径）、格式化与 `IConfigService` 策略 |
-| `Services/VersionDetection` | 安装前后的版本检测策略：Nginx `-v`、Java `-version`、PostgreSQL `--version`、Redis `--version`；MySQL 读取 PE 版本资源不启动进程；带超时 |
+| `Services/VersionDetection` | 安装前后的版本检测策略：Nginx `-v`、Java `-version`、Node.js `--version`、PostgreSQL `--version`、Redis `--version`；MySQL 读取 PE 版本资源不启动进程；带超时 |
 | `Core/VersionText` | 版本号规范化与比较（`8.4.13` 与 `8.4.13.0` 视为同一版本） |
 | `Core/ProtectedSecretStore` | DPAPI 加密小段敏感文本；文件与 Base64（写入 JSON）两种形式，失败绝不退回明文 |
 | `Core/FileSystemHelper` | 安全删除、路径判断、打开资源管理器、旧目录联接清理 |
@@ -48,7 +49,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Services/ServiceManager` | 服务安装/卸载的通用编排（版本核对、端口分配带并发预约、模块分发） |
 | `Services/NginxService` | Nginx 启动、停止、端口检测、配置校验/保存、日志、中文目录启动、进程重命名 |
 | `Modules/IServiceModule`、`ServiceModuleRegistry` | 服务模块抽象与注册表：Nginx、MySQL、PostgreSQL、Redis 各自封装安装、启停、配置、卸载 |
-| `Modules/ILanguageModule`、`LanguageModuleRegistry` | 语言模块抽象与注册表：Java 安装、卸载、环境激活 |
+| `Modules/ILanguageModule`、`LanguageModuleRegistry` | 语言模块抽象与注册表：Java / Node.js 安装、卸载、环境激活 |
 | `Modules/MySql/IMySqlVersionPolicy` | MySQL 5.7 / 8.x / 9.x 的配置、认证插件与校验命令差异 |
 | `Services/MySqlService` | MySQL 安装初始化、普通进程启停、端口/配置、常用配置表单读写与应用、安装目录内 tmpdir、root 密码与连接范围、DPAPI 凭据、日志 |
 | `Services/MySqlSetupDraftStore`、`Models/MySqlSetupDraft` | MySQL 初始化设置按版本持久化（端口、连接范围、DPAPI 密码、保存时间）；卸载时按版本清除 |
@@ -60,15 +61,64 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Core/ComponentIcon` | 组件图标统一入口：优先 Assets 下的官网 favicon，缺失时回退字体图标 |
 | `Services/PortService` | 端口可用性检查（Bind + 系统监听表双重判断） |
 | `Services/LanguageManager` | 语言安装/卸载的通用编排（版本核对、模块分发） |
-| `Services/JavaEnvironmentService` | Java 环境检测、用户级 JAVA_HOME/PATH 切换与清理、系统 PATH 抢占分析与系统 `JAVA_HOME` 同步 / 恢复 |
+| `Services/JavaEnvironmentService` | Java 环境检测、用户级 JAVA_HOME/PATH 切换与清理、切换前系统 PATH 抢占检测（只读，不修改系统级变量） |
+| `Services/JavaScriptEnvironmentService` | Node.js 环境检测（PATH 中 node / npm 版本）、用户 PATH 切换与清理、切换前系统 PATH 抢占检测；node / npm 版本查询 |
+| `Services/SystemPathConflictScanner` | 扫描系统 PATH 中真实包含 node.exe / java.exe 的条目，供两个语言共用的切换前检测 |
+| `Services/NpmRegistryService`、`Models/NpmRegistryCatalog` | 读取 / 写入当前用户 `.npmrc` 的 `registry`（保留其他配置行）；内置官方、淘宝、腾讯、华为、清华五个预设，支持自定义地址 |
 | `Services/HotkeyService` | RegisterHotKey 全局快捷键 |
 | `Services/ThemeService` | 主题与窗口材质应用、标题栏按钮配色 |
 | `Pages/*` | 概览、下载、服务、语言环境、安装、设置 |
 | `Pages/IRefreshablePage` | 后台数据变化后自动刷新当前页面的接口，主要由主窗口统一分发 |
 | `Pages/DownloadPage`、`ViewModels/DownloadTaskItem` | 下载中心：运行中 / 暂停 / 失败任务；状态文案、进度、按钮可用性；顶部常驻 exe 迁移等待提示 |
-| `Dialogs/*` | 配置编辑窗口、本地导入确认、日志查看器、通用数据库初始化设置（`DatabaseInstallSettingsDialog`）、通用 ASCII 路径选择（`AsciiInstallPathDialog`）、MySQL / PostgreSQL 常用配置窗口、密码生成确认 |
+| `Dialogs/*` | 配置编辑窗口、本地导入确认、日志查看器、通用数据库初始化设置（`DatabaseInstallSettingsDialog`）、通用 ASCII 路径选择（`AsciiInstallPathDialog`）、MySQL / PostgreSQL 常用配置窗口、密码生成确认、切换前系统 PATH 抢占提示（`SystemPathConflictPrompt`） |
 | `ViewModels/*` | 版本列表项、安装进度、配置文件列表项、菜单设置项 |
 | `MainWindow` | 导航、标题栏、托盘、快捷键、关闭行为、主题协调 |
+
+## 最新变更（第四十五轮，2026-12-01）
+
+- **语言切换前新增“系统 PATH 抢占”检测与引导**：Node.js / Java 切换前先扫描系统级 `Path`，列出其中真实包含 `node.exe` / `java.exe` 且不是目标版本的目录（条目按用户级 → 系统级 → 进程的变量顺序展开）；发现冲突时不直接切换，而是弹窗列出条目和手动删除步骤（Win+R → `sysdm.cpl` → 环境变量 → 系统变量 Path），用户删完点“已删除，重新检测”，干净后才继续切换；取消则不改任何变量。
+- **不再修改任何系统级注册表**：移除 Java 的“UAC 提权同步系统 `JAVA_HOME`”整套机制（`--set-system-java-home` 命令、提权子进程、`RuntimeState` 备份/恢复字段），Java 与 Node.js 统一为“只写用户级变量 + 系统级只读检测”；卸载时也不再恢复系统 `JAVA_HOME`。
+- **新增文件**：`Services/SystemPathConflictScanner`（检测器）、`Dialogs/SystemPathConflictPrompt`（弹窗循环检测）；`ILanguageModule` 增加 `GetSystemPathConflicts`。
+- **根因记录**：用户机器系统 PATH 固定了 `D:\develop\nvm\nodejs`（nvm 符号链接，指向 v24.21.0）和 `...\languages\java\21.0.2\bin`，用户级切换永远被系统条目压住；旧实现只弹 5 秒警告且界面仍把版本标成“当前使用”，与实际不符。新流程要么真正切换成功，要么明确中止。
+- **验证**：`dotnet build` 通过（仅剩既有 MSB3774 环境警告）；真实“删系统条目 → 重新检测 → 切换生效”流程需人工验证。
+
+## 最新变更（第四十四轮，2026-11-27）
+
+- **调整安装页版本工具栏布局**：搜索框由普通 `TextBox` 改为带搜索图标和清除按钮的 `AutoSuggestBox`，固定宽度 300，不再缩成一小条；已安装 / 未安装筛选靠右对齐；搜索、筛选、分页整体放入浅色圆角工具栏，避免控件散落在大片空白里。
+- **分页样式**：改为左侧“共 n 个版本”，右侧 32×32 左右箭头按钮 + “第 x / y 页”；按钮带 ToolTip 与无障碍名称，比原来的文字大按钮更紧凑。
+- **验证**：`dotnet build` 通过；实际视觉效果需人工确认。
+
+## 最新变更（第四十三轮，2026-11-27）
+
+- **新增 Node.js（JavaScript）语言支持**：官方 `nodejs.org` ZIP 源，支持 26.13.1 / 26.13.0 / 26.12.1 / 26.12.0 / 26.11.1 / 24.22.3 / 24.22.2 / 24.22.1 / 24.22.0 / 24.21.0 / 22.23.5 / 22.23.4 / 22.23.3 / 22.23.2 / 22.23.1 / 20.20.2 / 20.20.1 / 20.20.0 / 20.19.6 / 20.19.5 共 20 个版本（26.13.1 推荐）；安装目录为 `languages/javascript/<版本>`，ZIP 内含 `node.exe`、`npm.cmd`、`node_modules`，npm 随 Node 一起切换。
+- **版本元数据**：`ComponentDefinition` 增加 `NpmVersion`；每个 Node.js 版本记录随包 npm 版本，安装列表、语言页均展示 “Node.js 版本 + npm 版本”。
+- **安装页版本列表改造**：当某组件版本数超过 `AppConstants.InstallVersionPageSize`（5）时，列表改为倒序分页，每页 5 条；新增版本号搜索框与“已安装 / 未安装”两个筛选复选框（默认都不选；都不选或都勾选 = 全部），带“上一页 / 下一页 / 第 x / y 页 · 共 n 个版本”和“没有符合条件”提示。搜索 / 筛选 / 分页只在内存列表上过滤，不重新下载版本数据；小版本量组件保持原列表不变。
+- **语言页参数化**：同一页面服务 Java / Node.js；Node.js 专属显示 npm 版本、npm 安装源、“切换 npm 安装源”（官方 / 淘宝 / 腾讯 / 华为 / 清华 / 自定义地址）、PATH 目标；环境卡片展示 PATH 中 node、`node -v`、`npm -v`、npm 安装源；切换 / 卸载确认文案按语言区分。
+- **环境切换**：`JavaScriptEnvironmentService` 只维护用户 PATH（把版本目录插到最前，清理本程序写入的旧路径），不修改系统变量、不提权；系统 PATH 中若存在其他 `node.exe`，切换成功但提示用户级 PATH 无法覆盖。数据根目录迁移后自动按新路径重写 Node.js PATH 并恢复激活状态。
+- **npm 安装源**：`NpmRegistryService` 直接读写当前用户 `%USERPROFILE%\.npmrc`，只替换 `registry=` 行、保留其他配置，UTF-8 无 BOM；无 Node.js 版本时也能切换。预设地址集中在 `NpmRegistryCatalog`，界面用“名称（URL）”展示当前源。
+- **菜单迁移**：`MenuCatalogVersion` 3 → 4，老用户升级时自动启用 Node.js 语言菜单并排在 Java 之后；迁移改为按历史版本逐级判断（2 加 Redis、3 加 PostgreSQL、4 加 Node.js），只补本次新增的组件，不会把用户之前手动关闭的 Redis / PostgreSQL 菜单重新打开；仅对 `IsAvailable` 的组件生效。
+- **图标**：官方 Node.js logo 无法拉取，`Assets/nodejs.svg` 为本地绘制的绿色六边形 + “JS”简化图标，后续可替换为官方素材。
+- **验证**：`dotnet build MyEnv/MyEnv.csproj` 通过（仅剩既有 MSB3774 环境警告）；实际下载安装、PATH 切换、npm 源切换与分页交互需人工验证。
+
+## 最新变更（第四十二轮，2026-11-27）
+
+- **修复数据库初始化设置对话框在窗口较矮时底部选项被裁掉**：根因是 WinUI `ContentDialog` 默认模板里的内容滚动容器 `ContentScrollViewer` 为 `VerticalScrollBarVisibility="Disabled"`，内容超过窗口高度时不会滚动，而是直接裁剪（PostgreSQL 的“允许连接的来源范围”在最底部，窗口上下变窄就完全看不到，只能把窗口拉大）。
+- **修复方式**：`DatabaseInstallSettingsDialog` 内容外层包一个 `ScrollViewer`（纵向 Auto、横向 Disabled）；code-behind 在 `Loaded` 时把它的 `MaxHeight` 设为 `XamlRoot.Size.Height - 240`（下限 160），并订阅 `XamlRoot.Changed`，窗口缩放时同步更新，`Closed` 时解除订阅。
+- **效果**：窗口足够高时对话框保持内容自然高度；不够高时由内部滚动条滚动，标题和“开始安装 / 取消”按钮始终可见；校验错误仍通过 `StartBringIntoView` 自动滚入视野。
+- **验证**：`dotnet build` 通过（仅剩既有 MSB3774 环境警告）；实际窗口缩放和滚动行为需人工确认。
+
+## 最新变更（第四十一轮，2026-11-26）
+
+- **清理 34 条 MVVMTK0045 构建警告**：`[ObservableProperty]` 由字段写法统一改为 partial property 写法（`public partial bool IsLoaded { get; set; }`），涉及 `ConfigFileItem`、`DownloadTaskItem`、`InstallVersionItem`、`LanguageVersionItem`、`MenuSettingItem`、`ServiceVersionItem` 六个视图模型；属性名、特性（`NotifyPropertyChangedFor`）与对外行为不变。
+- **默认值迁移**：partial property 不能带初始值，原来写在字段上的默认值（空字符串、`IsProgressIndeterminate = true`、`PauseResumeText = "暂停"` 等）全部移入对应构造函数；`MenuSettingItem` 构造函数中直接给 `_isEnabled` 的赋值改为给属性赋值。
+- **验证**：`dotnet build --no-incremental` 通过，MVVMTK0045 降为 0；仅剩 1 条 `MSB3774`（本机未装 Universal CRT Debug SDK 的环境问题，可忽略）。界面绑定（x:Bind 到这些属性）行为需人工抽查。
+
+## 最新变更（第四十轮，2026-11-26）
+
+- **MySQL / PostgreSQL 常用配置新增“仅保存账号记录（不修改数据库）”复选框**：勾选后超级用户名（仅 PostgreSQL）和密码只写入 MyEnv 本机记录（DPAPI 凭据 + 安装记录），不连接数据库、不启动服务、不执行 `ALTER ROLE` 或重命名；密码留空仍表示不修改。适用于用户已在 Navicat 等工具里改过账号、只想让 MyEnv 记住新值。
+- **服务层**：新增 `SaveAccountOnly` 模型字段；勾选时 MySQL 跳过“root 账号范围未知”拦截，PostgreSQL 跳过启动验证、临时超级用户改名和改密流程；只保存记录且无其他配置改动时直接返回，不启停服务；与其他配置一起保存时按原流程写配置 / 重启，最后更新本机记录，记录写入失败会回滚配置。成功提示明确“账号相关修改只写入本机记录，未修改数据库”，并提醒必须与数据库实际值一致。
+- **文档**：README 中英文补充新选项和使用注意；JOB 记录本方案。
+- **验证**：Debug x64 编译 0 错误（35 条既有 MVVMTK0045 AOT 警告）。复选框布局、保存提示、真实记录更新需人工确认。
 
 ## 最新变更（第三十九轮，2026-11-26）
 
@@ -265,12 +315,13 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 
 - 基础框架：无边框主窗口、NavigationView、主题（浅色 / 深色 / 跟随系统）/ 材质（云母 / 亚克力）、设置即时生效、侧栏与内容双向联动、托盘、全局快捷键、单实例唤醒、可选的“退出时停止所有服务”、默认菜单按组件 `IsAvailable` 生成；设置入口为面板底部 32×32 齿轮按钮，下载菜单位于语言分组之后。
 - 数据目录：单一根目录 + 固定 `MyEnvHome` + 整树迁移（同盘移动重试、跨盘复制、失败回滚）；旧布局首次启动自动迁移并可重试。指针位于 exe 同级，因此不会产生第二个 `MyEnvHome`；迁移时可选择让 exe 在退出后自动搬到新位置并重启，单文件发布版可用。
-- 安装体系：`InstallJobManager` 按“组件 + 版本”后台并发安装，离开页面不中断，支持暂停 / 续传 / 取消（取消会删除该任务的下载缓存，“关闭 / 移除”保留缓存）；多下载源（Nginx 官方；Java OpenJDK / Microsoft / Adoptium；MySQL 仅官方 CDN；PostgreSQL 仅 EnterpriseDB 官方二进制；Redis 社区构建经 gh-proxy）；本地导入先检测版本，可选“复制到安装目录”或“直接使用原目录”；下载后核对程序文件版本；分段并发下载（最多 8 连接）+ `.part` 续传 + 停滞重试 + 单连接回退。
+- 安装体系：`InstallJobManager` 按“组件 + 版本”后台并发安装，离开页面不中断，支持暂停 / 续传 / 取消（取消会删除该任务的下载缓存，“关闭 / 移除”保留缓存）；多下载源（Nginx 官方；Java OpenJDK / Microsoft / Adoptium；Node.js 官方；MySQL 仅官方 CDN；PostgreSQL 仅 EnterpriseDB 官方二进制；Redis 社区构建经 gh-proxy）；本地导入先检测版本，可选“复制到安装目录”或“直接使用原目录”；下载后核对程序文件版本；分段并发下载（最多 8 连接）+ `.part` 续传 + 停滞重试 + 单连接回退。版本数超过 5 个的语言（当前为 Node.js）在安装页使用倒序分页、版本号搜索与已安装 / 未安装筛选。
 - Nginx：安装、启停、端口修改与冲突进程识别、配置编辑（include 递归发现、格式化、`nginx -t` + reload）、错误 / 访问日志、卸载、中文安装目录启动、进程重命名。
-- MySQL：支持 5.7.44 / 8.4.13 / 9.7.4；初始化设置按版本草稿（端口、连接范围、DPAPI 密码）；端口留空自动分配，安装完成后版本行显示实际端口；root 密码查看 / 仅保存 / 同步修改；逐行解析 `my.ini`；启动时增量监控错误日志并快速失败；配置读取时归一化编码；非 ASCII 路径提前提示；多实例 `mysqlx` 与端口冲突处理；连接命令带 `-P`。
-- PostgreSQL：支持 18.7 / 17.12 / 16.16 / 15.20（EnterpriseDB 官方 Windows x64 二进制）；首次安装 initdb 初始化 `data`，默认创建 postgres 超级用户（名称可在安装设置中修改）并设置密码（DPAPI），已有 `data` 的本地导入保留原数据与密码；端口、连接范围（本机 / 任意主机）按版本独立设置；启停、端口修改、“超级用户密码”查看 / 仅保存 / 同步修改、常用配置表单（可重命名超级用户）、配置编辑、日志查看、卸载；`postgresql.auto.conf` 同名键同步；所有支持版本要求 ASCII 安装路径。
+- MySQL：支持 5.7.44 / 8.4.13 / 9.7.4；初始化设置按版本草稿（端口、连接范围、DPAPI 密码）；端口留空自动分配，安装完成后版本行显示实际端口；root 密码查看 / 仅保存 / 同步修改；常用配置可勾选“仅保存账号记录”只同步本机密码记录；逐行解析 `my.ini`；启动时增量监控错误日志并快速失败；配置读取时归一化编码；非 ASCII 路径提前提示；多实例 `mysqlx` 与端口冲突处理；连接命令带 `-P`。
+- PostgreSQL：支持 18.7 / 17.12 / 16.16 / 15.20（EnterpriseDB 官方 Windows x64 二进制）；首次安装 initdb 初始化 `data`，默认创建 postgres 超级用户（名称可在安装设置中修改）并设置密码（DPAPI），已有 `data` 的本地导入保留原数据与密码；端口、连接范围（本机 / 任意主机）按版本独立设置；启停、端口修改、“超级用户密码”查看 / 仅保存 / 同步修改、常用配置表单（可重命名超级用户，勾选“仅保存账号记录”时只同步本机账号记录）、配置编辑、日志查看、卸载；`postgresql.auto.conf` 同名键同步；所有支持版本要求 ASCII 安装路径。
 - Redis：支持 6.2.24 / 7.4.11 / 8.10.3（`redis-windows` 社区 Windows 构建，下载经 `gh-proxy` 代理）；安装时生成或修补 `redis.conf` 并创建 `logs` / `data`；启停、端口修改、“Redis 密码”查看 / 修改 / 清除、配置编辑（保存并重启）、日志查看、打开安装目录、卸载；`redis-cli PING` 判定启动就绪，`SHUTDOWN` 优雅停止；日志与数据默认以相对路径写在安装目录内。
-- Java：多源安装、本地导入、用户级环境切换（必要时提权同步系统 `JAVA_HOME`）、当前版本标记、卸载恢复环境变量。
+- Java：多源安装、本地导入、用户级环境切换（切换前检测系统 PATH 抢占，先引导手动清理再切换）、当前版本标记、卸载清理用户级环境变量。
+- Node.js（JavaScript）：官方 ZIP 20 个版本、本地导入、用户级 PATH 切换（切换前检测系统 PATH 抢占并引导手动清理，不提权）、npm 随版本切换；展示运行中 npm 版本（读不到时回退随包版本）；查看 / 切换 npm 安装源（官方、淘宝、腾讯、华为、清华、自定义）；安装列表倒序分页、版本号搜索、已安装 / 未安装筛选；当前版本标记、卸载清理 PATH。
 - 配置编辑器：独立窗口；`RichEditBox` + 按组件策略高亮；include 文件发现与“未加载”徽标；格式化；保存并重载（Nginx）/ 保存并重启（MySQL、PostgreSQL、Redis）；每文件草稿、光标与撤销历史；纯文本复制粘贴；滚动位置保持；自定义滚动条。
 - 日志查看器：独立窗口、自动刷新、向上翻看时保持滚动位置。
 - 提示与图标：`ToastHost` 浮动提示、`HintIcon`、组件 favicon（缺失回退字体图标）；应用图标为压暗后的浅蓝绿渐变圆角方形 + 深青 `>_`，标题栏、任务栏、托盘与 exe 共用。
@@ -288,13 +339,17 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 数据根目录选择使用“所选目录下的固定 `MyEnvHome`”，用户可以选任意已有文件夹，MyEnv 数据与用户文件天然隔离；只有 `MyEnvHome` 自身非空时才拒绝。
 - 旧布局迁移采用“移动 + 重试 + 失败回滚”，完成判断以 `MyEnvHome\config` / 指针存在为准，不破坏性删除，失败后下次启动可继续。
 - 成功提示用窗口内顶层浮动 Toast，而不是系统通知；错误也必须自动消失且不改变页面布局。页面内 InfoBar 会挤动内容并配合滚动定位导致跳页，已全部移除。
-- Java 切换默认只改用户级变量；系统 PATH 抢占时才提权同步系统 `JAVA_HOME`，同步前备份，卸载时恢复；UAC 取消即整次失败，系统 PATH 写死其他 Java 路径时只警告。
+- Java 与 Node.js 的切换统一为“只写用户级变量 + 系统级只读检测”：系统 PATH 存在抢占条目时先弹窗列出条目与手动删除步骤，用户删干净并点“重新检测”通过后才切换；不请求管理员权限、不修改系统注册表。旧版“UAC 同步系统 `JAVA_HOME`”已移除：系统 PATH 写死其他 JDK 路径时它解决不了问题，还会出现“界面已切换、cmd 没变”的半完成状态。
+- Node.js 只维护用户 PATH，不引入 `NODE_HOME` 等自定义变量，也不提权：官方 Windows ZIP 直接平铺 `node.exe` / `npm.cmd`，PATH 已足够；切换前检测系统 PATH 中真实包含 node.exe 的其他目录（含 nvm 符号链接目录），列出后由用户手动删除，删干净才切换，避免出现“标记成功但实际未生效”。
+- npm 安装源不走 `npm config set` 子进程，而是直接编辑 `%USERPROFILE%\.npmrc`：没有安装 Node 时也能切换，避免 PATH 未生效导致写到别处；保留其他配置行，只维护 `registry`，新行追加在末尾（npm 取最后一次出现的值）。
+- 版本分页 / 搜索 / 筛选只在“版本数 > 5”的组件出现，且只对这一类组件按版本号倒序显示；MySQL 等小版本量组件保持原有目录顺序和“推荐”优先，避免一次改动影响所有组件。
 - Nginx / MySQL 都不注册 SCM，按安装目录匹配进程；停止 / 卸载不误杀其他实例。MySQL 数据、tmp、配置、日志、DPAPI 凭据全部在安装目录内，删目录即零系统残留；MyEnv 自身管理数据保留，MySQL 卸载时额外清除该版本的初始化草稿。
 - MySQL root 密码用 DPAPI（当前用户）加密；连接范围只有“仅本机”（删除 `root@'%'`）和“任意主机”（创建并授权 `root@'%'`）两个固定分支，不接受界面传来的任意 SQL。
 - MySQL 8.4 / 9.7 需要纯 ASCII 安装路径，**不再使用临时盘符映射**（用户明确拒绝盘符出现在资源管理器 / 任务管理器）；安装前提示更换目录、迁移 `MyEnvHome` 或坚持使用当前目录，初始化时再次校验并给出明确错误。
 - PostgreSQL 也走“安装目录内一切”的零系统痕迹模型，但启动方式与 MySQL 不同：用前台 `postgres.exe -D <data>` 常驻，便于重定向输出、按安装目录绑定进程；停止用 `pg_ctl stop -m fast -w`，超时才按“进程名 + 主模块路径”强杀。`initdb` 与 `--pwfile` 在非 ASCII 路径下不可靠，因此所有支持版本统一要求 ASCII 安装路径，不做部分版本放行。
 - PostgreSQL 配置写入必须同时考虑 `postgresql.auto.conf`：它优先于 `postgresql.conf`，只改主文件会出现“表单显示已保存、实际不生效”。只在 auto.conf 已存在同名键时同步，不主动往 auto.conf 写新键，避免改变 PostgreSQL 自身的配置分层。
 - PostgreSQL 密码使用 DPAPI 保存在 `data` 内；连接范围只通过 `listen_addresses` + `pg_hba.conf` 的“仅本机 / 任意主机”固定组合实现。服务页改密码不改变范围，常用配置也不接受任意 SQL。
+- 常用配置的账号 / 密码修改提供“仅保存账号记录”开关：用户已在外部工具改过账号时，只更新 DPAPI 与安装记录，不连接数据库、不启动服务；PostgreSQL 勾选后用户名也按用户声明写入记录，后续 psql 操作可能因实际账号不存在而失败，因此成功提示必须明确风险。
 - PostgreSQL 超级用户名由 MyEnv 记录并用于所有 psql 管理操作，默认 `postgres`；旧记录为空时按默认值处理。改名不能以当前账号编辑自己，统一采用“创建随机临时超级用户 → 由临时账号在事务中改名并验证 → 删除临时账号”的流程；失败必须还原名称、密码和安装记录，临时账号删除失败要在结果中明确提示用户手动清理。
 - MySQL / PostgreSQL 共用通用数据库初始化对话框、ASCII 路径对话框和密码生成对话框，产品名、账号名、连接范围说明、默认端口由调用方传入；不为两个数据库复制两套近乎相同的界面。
 - 默认安装与运行产出必须位于数据根目录内；单个服务可选择数据根目录之外的自定义安装目录，该目录由 MyEnv 独占管理（`IsCustomInstallPath`），卸载可删除，且不能与数据根目录互相包含。
@@ -310,7 +365,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - Redis 安装收尾强制 `daemonize no`：Windows 构建以前台进程运行才能按“进程名 + 主模块路径”绑定安装目录并可靠停止；用户配置里的 `daemonize yes` 会被改写并给出警告。
 - Redis 启动是否成功以 `redis-cli PING` 返回 `PONG` 为准，不只看进程和 TCP 端口；停止优先 `SHUTDOWN`，超时才按安装目录强杀，避免误伤其他实例。
 - Redis 密码认证通过 `REDISCLI_AUTH` 环境变量传递，不出现在命令行；允许空密码表示取消密码，上限 128 字符并禁止控制字符。
-- 新增服务组件要同步提升 `MenuCatalogVersion`：老用户 `EnabledServiceIds` 是持久化列表，只改 `IsAvailable` 不会自动出现在菜单里；迁移后立即写盘，避免每次启动重复追加。
+- 新增服务 / 语言组件要同步提升 `MenuCatalogVersion`：老用户 `EnabledServiceIds` / `EnabledLanguageIds` 是持久化列表，只改 `IsAvailable` 不会自动出现在菜单里；迁移后立即写盘，避免每次启动重复追加。版本号按“服务 + 语言”共用，v4 用于加入 Node.js；迁移必须按历史版本逐级判断，否则升级时会把用户此前关闭的旧组件重新加入。
 - Nginx 中文路径用“安装目录作为工作目录 + 相对 `-p .` / `-c conf/nginx.conf`”解决；限制只存在于中文绝对 `-p` 参数，不要再用 junction。
 - 下载缓存按 URL 哈希区分；缓存清理必须同时删 `.part.json` / `.part.json.tmp`。
 - “取消”与“关闭 / 移除”语义分离：取消表示用户放弃这次下载，必须清掉安装包和断点缓存；关闭进度区域或移除失败任务只是收起界面，保留下载缓存供续传或重新下载，避免误删。运行中取消必须等下载流退出后再删文件。
@@ -364,6 +419,8 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - `AppWindow.Closing` 弹未保存确认框时必须先把 `args.Cancel = true`，否则事件已放行、窗口直接关闭；还要用标志防止重复弹框。
 - WinUI 3 的 `Colors` 类在 `Microsoft.UI` 命名空间，而 `Color` 仍在 `Windows.UI`；只写 `using Windows.UI` 会报 CS0103（找不到 `Colors`）。
 - 横向 `StackPanel` 里的 `Border` 默认会被拉伸到整行高度，内部 `TextBlock` 因此贴顶；“推荐 / 已安装”这类胶囊标签要固定 `Height` + `VerticalAlignment=Center`。
+- WinUI 3 项目中 `[ObservableProperty]` 用字段写法会报 MVVMTK0045（AOT 不兼容），应使用 partial property 写法；partial property 不允许初始化器，默认值必须放进构造函数。CommunityToolkit.Mvvm 8.4+ 支持该写法（需 C# 13+）。
+- `MSB3774 找不到 SDK“Microsoft.UniversalCRT.Debug”` 是 Visual Studio 未安装 UWP C++ / Universal CRT Debug 组件导致的环境警告，与代码无关，可忽略。
 
 ### 窗口 / 控件 / 绑定
 - 页面内 `InfoBar` + `ScrollViewer.ChangeView` 会让“报错”表现成“整页跳到顶部”；提示移到窗口顶层浮层后滚动位置才不受影响。
@@ -377,6 +434,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 显式 `Style` 不写 `BasedOn` 时，Button 仍会拿到主题默认样式里的 `HorizontalAlignment=Left` / `VerticalAlignment=Center`，放进固定尺寸容器后按钮只有内容大小（实测 14.4×14.4），悬停高亮只包住图标且图标靠左。自定义图标按钮必须显式设 `Stretch` 撑满容器。
 - 受限会话里 `SetCursorPos` / `GetCursorPos` / `CopyFromScreen` 会失败（光标不动、屏幕捕获“句柄无效”），不能靠真实鼠标验证悬停。可临时用 `VisualStateManager.GoToState(button, "PointerOver", false)` 驱动状态，并沿可视化树读取模板层 `Opacity`，配合 `PrintWindow` 截图像素对比来验证。
 - 自动化在 ContentDialog 打开时再次点击底层按钮会抛“Only a single ContentDialog can be open at any time”，这是模态层的正常阻挡，不是产品缺陷。
+- WinUI `ContentDialog` 默认模板的内容区 `ContentScrollViewer` 是 `VerticalScrollBarVisibility="Disabled"`（滚动被禁用），内容高于窗口时不会出现滚动条，而是直接裁掉底部；内容长的对话框必须自己包一层 `ScrollViewer`，并按 `XamlRoot.Size` 限制高度（第四十二轮 `DatabaseInstallSettingsDialog` 已修复）。
 - `HintIcon` 若设置 `IsTabStop=True` 并处理 `GotFocus` 打开 ToolTip，会成为窗口打开时第一个获得焦点的控件，提示因此自动弹出，看起来像常驻说明。只做鼠标悬停提示时不要让它参与 Tab 焦点。
 
 ### 配置编辑器 / 日志
@@ -418,9 +476,22 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 
 ### Java 环境
 - “Java 切换后 cmd 版本不变”不是写入失败，而是 Windows 进程 PATH 永远“系统在前、用户在后”；必须同时读 HKLM 的 `Path` / `JAVA_HOME` 并展开 `%JAVA_HOME%` 才能还原真实优先级。
-- 提权子进程必须在单实例检查之前处理，否则管理员实例会被当成“第二次启动”直接唤醒主窗口后退出，系统变量永远写不进去；`App.OnLaunched` 最前面识别 `--set-system-java-home` / `--clear-system-java-home`，写完立即 `Exit()`。
-- 提权结果用“轮询注册表”判断，不能等进程退出；要捕获 `Win32Exception.NativeErrorCode == 1223`（取消 UAC）并让调用方回滚到“不改任何变量”。
-- 系统 `JAVA_HOME` 备份会过期：若备份指向的 JDK 先被卸载，之后恢复会指向已删除目录；卸载任意版本时先清掉指向该版本的备份和 `MachineJavaHomeManagedPath`。
+- 系统 PATH 写死其他 JDK 的 bin（如 `...\languages\java\21.0.2\bin`、Oracle `javapath`）时，提权同步系统 `JAVA_HOME` 也覆盖不了——这是旧 UAC 同步机制被移除的原因。现在统一在切换前只读检测、列出冲突条目让用户手动删除，程序不碰系统级变量。
+- 检测系统 PATH 抢占只认“目录里真实存在 node.exe / java.exe”的条目，不要按目录名猜：nvm 的 `D:\develop\nvm\nodejs` 表面是“nvm 的链接”，实际就是一个含 node.exe 的目录，会被正确识别为 Node 抢占条目。
+
+### Node.js 环境
+- Windows 版官方 ZIP 解压后没有额外的 `nodejs` 外层目录内容差异：`node.exe`、`npm.cmd`、`node_modules` 全在版本目录根，因此 PATH 只需要这一个目录，不要拼接 `bin`。
+- npm 版本查询不能靠 `npm.cmd --version` 的 PATH 解析（未激活时可能调到系统 node / npm）；直接用所选版本的 `node.exe` 执行 `node_modules/npm/bin/npm-cli.js --version`。
+- 换 npm 源不要调用 `npm config set`：未安装任何 Node.js 或 PATH 未生效时会失败或写到非预期位置；直接改 `.npmrc` 才能始终只影响当前用户。
+- 用户 PATH 无法覆盖机器 PATH 中写死的 node 路径；切换前必须检测系统条目并引导用户手动删除，删干净才切换。只弹“切换成功但可能不生效”的警告会让界面状态与 cmd 实际结果矛盾。
+- 卸载 / 取消激活时只能删除本程序写入的 Node.js 路径（含 `languages/javascript/` 下的旧受管路径），不能按“含 node.exe”盲删用户自己的路径。
+- 官方 logo SVG 在当前网络下拉取失败（网页与 CDN 均不可达）；先使用本地绘制的简化图标，不要因为图标缺失阻塞功能。
+
+### 安装页分页 / 搜索
+- 分页数据必须保留完整 `_items`，只把过滤后的子集放进绑定集合；若直接改写绑定源，搜索框输入或取消筛选后无法恢复。
+- 两个状态筛选框是“异或”语义：都不选或都选 = 全部，只选一个才过滤；不要写成“选了几个就交集几个”，否则默认状态会变成空列表。
+- 搜索 / 筛选变化要重置到第 1 页；安装完成刷新列表时也要重算页数和当前页，避免停留在已不存在的页码。
+- `OrderByDescending` 本身已经会反转顺序；如果再传一个“反向比较器”会变成升序（最旧版本在前）。排序用普通升序比较器 + `OrderByDescending` 即可。
 
 ### MySQL
 - 中文安装目录问题：8.4 / 9.7 读取非 ASCII 的 basedir / datadir 会失败，junction 也会因 reparse point 失败；历史盘符映射方案（`DefineDosDevice` / `subst`）已彻底移除，不要再实现。改为安装前提示更换目录 / 迁移 `MyEnvHome` / 坚持安装，初始化时明确报错。
@@ -475,6 +546,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - PostgreSQL 不允许当前会话用户重命名自己：用 `postgres` 账号执行 `ALTER ROLE "postgres" RENAME TO ...` 会返回 `ERROR: session user cannot be renamed`。必须另建一个具有 SUPERUSER 权限的临时角色，由它执行改名；临时密码随机生成、只走 `PGPASSWORD`，完成后立即 `DROP ROLE`。
 - `initdb -U` 只设置首次初始化的超级用户名；对已有 `PG_VERSION` 的导入实例不会再执行 initdb，因此安装设置中的名称只作为记录，不能假设改名已经发生。导入时若名称填错，后续密码等管理操作会连接失败。
 - 超级用户名会进入 SQL 标识符和 `initdb` 参数：限制为 63 字节以内、只允许 `[a-z_][a-z0-9_]*`，并拒绝 `public` / `pg_` 前缀，避免大小写折叠、引号转义和内置角色冲突；写 SQL 时仍统一使用双引号标识符转义。
+- 常用配置的密码字段语义是“要设置的新密码”，不是“当前密码”。密码在外部被修改后直接填入新值，程序会用已保存的旧密码验证而失败；MySQL / PostgreSQL 现已提供“仅保存账号记录”复选框来只同步本机记录，服务页密码入口仍支持填写当前密码同步修改。
 
 ### 数据迁移 / 其他
 - 运行中的 exe 不能被 `File.Move` 覆盖；必须等进程退出后由外部进程移动。辅助进程必须等待父进程真正消失再重试移动，并在移动后启动新 exe；只移动文件不重启，用户会以为程序“消失”了。
@@ -503,12 +575,13 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 可选：下载中心保留已完成 / 已取消任务的历史（当前只展示运行中、暂停和失败）。
 - 可选：迁移成功后清理旧 `config` 备份目录。
 - 可选：开机自启、服务自动启动、代码签名、自动更新。
-- 可选：将 ViewModel 的 `[ObservableProperty]` 字段改为 partial property，消除 MVVMTK0045 AOT 警告。
 - 可选：多源测速 / 自动切换（方案 C）、BITS 后台传输（方案 D），均暂不实施。
 - 不处理：防火墙入站提示（用户明确保持现状；若以后要消除，优先改为仅监听 `127.0.0.1`）。
 
 ## 待人工验证
 
+- 第四十三轮（Node.js）：在安装页打开 Node.js，确认版本倒序、每页 5 条、页码和总数正确；搜索版本号（如 `24`）并切换已安装 / 未安装筛选，确认结果与页数同步、清空后恢复；安装 26.13.1 后确认语言页显示 node 与 npm 版本、环境卡片显示 PATH 中 node / `node -v` / `npm -v`，切换版本后新开终端 `node -v` 生效、npm 随之切换；系统 PATH 中存在其他 node 时确认出现警告；切换 npm 源到淘宝 / 腾讯 / 华为 / 清华再切回官方，确认 `%USERPROFILE%\.npmrc` 只改 `registry` 行、其他配置保留；卸载当前版本后确认 PATH 清理、语言页状态正确；本地导入一个已解压的 Node.js 目录，确认版本识别和 npm 展示正常。
+- 第四十轮（仅保存账号记录）：分别打开 MySQL / PostgreSQL 常用配置，勾选“仅保存账号记录”并填入与数据库不一致的密码，确认保存后提示“未修改数据库”，重启 MyEnv 后重新打开表单显示新记录，且用旧密码仍能连接数据库（确认实际密码未变）；不勾选时输入新密码保存，确认数据库密码真正改变；勾选并同时修改端口 / 参数，确认配置改动生效、账号只写本机；PostgreSQL 同时改超级用户名并勾选仅保存，确认安装记录显示新名称但数据库角色未重命名（旧名称仍可连接），再把记录改回实际名称。
 - 第三十八轮（PostgreSQL 超级用户名）：在安装设置中把超级用户名改为自定义名称（如 `myadmin`），完成安装后用该账号和密码通过 psql 登录，确认 `current_user` 为新名称；打开常用配置确认显示实际超级用户名，改名并保存，确认服务重启后旧名称无法登录、新名称可登录，再次打开常用配置显示新名称；改名时填写错误的新密码或让新账号验证失败，确认名称和密码自动还原、安装记录同步回滚；本地导入一个已有 `data` 的实例，填写实际超级用户名，确认数据保留且后续密码操作使用该名称。
 - 第三十六轮（PostgreSQL）：用 EnterpriseDB 源安装 18.7，确认 ZIP 解压后 `bin/postgres.exe` 能被识别、`initdb` 成功、`data` 下生成 `PG_VERSION` / `postgresql.conf` / `pg_hba.conf`，安装完成能用 postgres 密码通过 psql 登录且 `SHOW server_version` 与安装记录一致；启动 / 停止后确认没有残留 `postgres.exe`，日志窗口能读到 `data/log/postgresql.log`；修改端口、常用配置（含 shared_buffers 等内存参数）并保存，确认服务重启后实际生效；故意写错内存值 / 时区 / 端口被占用，确认被拦截或回滚；在中文路径下选择安装 / 导入，确认弹出 ASCII 路径提示且不能继续；本地导入已有 `data` 的实例，确认数据与密码保留、只改端口；卸载后确认整个安装目录被删除，安装记录与 `postgresql-setup-drafts.json` 中该版本记录消失；服务页“postgres 密码”分别验证仅保存记录与同步修改数据库密码。
 - 第三十五轮（搜索选中 / 提示）：在配置编辑器按 `Ctrl+F` 输入关键词，确认焦点仍在搜索框时编辑器中的命中文字保持可见选中，继续输入时选中位置随结果更新；打开 MySQL / Redis 常用配置，确认不再自动弹出顶部说明，只有鼠标悬浮小问号时才显示，且 MySQL 文案已简化。

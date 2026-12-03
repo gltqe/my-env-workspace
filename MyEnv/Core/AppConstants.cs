@@ -35,9 +35,14 @@ public static class AppConstants
     public const string PostgreSqlSetupDraftsFileName = "postgresql-setup-drafts.json";
 
     // 菜单组件清单版本：旧版本保存的设置里没有这个字段（按 0 处理）。
-    // 升到 2 时把当时新支持的 Redis 加入已启用服务列表；升到 3 时加入 PostgreSQL。
+    // 升到 2 时把当时新支持的 Redis 加入已启用服务列表；升到 3 时加入 PostgreSQL；
+    // 升到 4 时把新支持的 JavaScript 加入已启用语言列表。
     // 只迁移一次，迁移后用户手动关闭某个组件菜单不会被下次启动重新打开。
-    public const int MenuCatalogVersion = 3;
+    // 历史版本号用于逐级迁移：升级时只补入本次新增的组件，不能把用户之前关闭的旧组件重新打开。
+    public const int MenuCatalogVersionRedis = 2;
+    public const int MenuCatalogVersionPostgreSql = 3;
+    public const int MenuCatalogVersionJavaScript = 4;
+    public const int MenuCatalogVersion = MenuCatalogVersionJavaScript;
     public const string CacheFolderName = "cache";
     public const string LogsFolderName = "logs";
 
@@ -380,6 +385,26 @@ public static class AppConstants
 
     // 概览页“正在下载”卡片最多展示的任务数量；更多任务引导用户去“下载”页面查看。
     public const int OverviewDownloadItemLimit = 3;
+
+    // 安装页版本列表的分页大小。支持版本超过这个数量时才显示搜索、筛选和翻页工具条。
+    public const int InstallVersionPageSize = 5;
+
+    // ---------------- JavaScript ----------------
+    // Node.js 官方 Windows 压缩包解压后，根目录直接包含 node.exe、npm.cmd 和 node_modules；
+    // npm 不需要单独安装，切换 Node.js 版本时 npm 会一起切换。
+    public const string JavaScriptExecutableFileName = "node.exe";
+    public const string JavaScriptNpmCommandFileName = "npm.cmd";
+    public const string JavaScriptNodeModulesFolderName = "node_modules";
+    public const string JavaScriptNpmFolderName = "npm";
+    public const string JavaScriptNpmBinFolderName = "bin";
+    public const string JavaScriptNpmCliFileName = "npm-cli.js";
+
+    // npm 的用户级配置文件。切换安装源时只修改这一份，不影响项目的 .npmrc。
+    public const string NpmUserConfigFileName = ".npmrc";
+    public const string NpmRegistryConfigKey = "registry";
+
+    // 读取 npm / node 版本时只执行一次短命令，超时后按失败处理。
+    public const int JavaScriptVersionQueryTimeoutMilliseconds = 8000;
 
     // 图标资源（嵌入到 exe 中，单文件发布时依然可用）
     public const string EmbeddedTrayIconName = "MyEnv.Assets.app.ico";

@@ -129,6 +129,7 @@
             <StackPanel Padding="32,24,32,32" Spacing="16">
                 <Grid>
                     <TextBlock
+                        x:Name="PageTitleText"
                         VerticalAlignment="Center"
                         Style="{StaticResource PageTitleStyle}"
                         Text="Java 环境" />
@@ -193,6 +194,7 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
                                 <StackPanel>
@@ -217,13 +219,40 @@
                                         Text="-" />
                                 </StackPanel>
                                 <StackPanel Grid.Row="1" Grid.Column="1">
-                                    <TextBlock Style="{StaticResource MetaLabelStyle}" Text="环境变量目标" />
+                                    <TextBlock
+                                        x:Name="DetailEnvTargetLabel"
+                                        Style="{StaticResource MetaLabelStyle}"
+                                        Text="环境变量目标" />
                                     <TextBlock
                                         x:Name="DetailJavaHomeValue"
                                         Style="{StaticResource MetaValueStyle}"
                                         Text="-" />
                                 </StackPanel>
-                                <StackPanel Grid.Row="2" Grid.ColumnSpan="2">
+
+                                <!-- npm 信息只在 Node.js 版本详情中显示，Java 等语言自动隐藏。 -->
+                                <StackPanel
+                                    x:Name="NpmVersionPanel"
+                                    Grid.Row="2"
+                                    Visibility="Collapsed">
+                                    <TextBlock Style="{StaticResource MetaLabelStyle}" Text="npm 版本" />
+                                    <TextBlock
+                                        x:Name="DetailNpmVersionValue"
+                                        Style="{StaticResource MetaValueStyle}"
+                                        Text="-" />
+                                </StackPanel>
+                                <StackPanel
+                                    x:Name="NpmRegistryPanel"
+                                    Grid.Row="2"
+                                    Grid.Column="1"
+                                    Visibility="Collapsed">
+                                    <TextBlock Style="{StaticResource MetaLabelStyle}" Text="npm 安装源" />
+                                    <TextBlock
+                                        x:Name="DetailNpmRegistryValue"
+                                        Style="{StaticResource MetaValueStyle}"
+                                        Text="-" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="3" Grid.ColumnSpan="2">
                                     <TextBlock Style="{StaticResource MetaLabelStyle}" Text="安装目录" />
                                     <TextBlock
                                         x:Name="DetailPathValue"
@@ -239,6 +268,12 @@
                                     Click="OpenFolderButton_Click"
                                     Content="打开安装目录"
                                     Style="{StaticResource CardButtonStyle}" />
+                                <Button
+                                    x:Name="SwitchNpmRegistryButton"
+                                    Click="SwitchNpmRegistryButton_Click"
+                                    Content="切换 npm 安装源"
+                                    Style="{StaticResource CardButtonStyle}"
+                                    Visibility="Collapsed" />
                                 <Button
                                     Click="UninstallButton_Click"
                                     Content="卸载"
@@ -260,10 +295,12 @@
                             Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                             Glyph="&#xE783;" />
                         <TextBlock
+                            x:Name="NoVersionTitleText"
                             HorizontalAlignment="Center"
                             FontWeight="SemiBold"
                             Text="还没有可管理的 Java 版本" />
                         <TextBlock
+                            x:Name="NoVersionHintText"
                             HorizontalAlignment="Center"
                             Style="{StaticResource PageSubtitleStyle}"
                             Text="点击左下角的“安装新版本”下载 OpenJDK，安装完成后即可切换环境。"
@@ -275,6 +312,7 @@
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel Spacing="14">
                         <TextBlock
+                            x:Name="EnvironmentCardTitle"
                             FontSize="14"
                             FontWeight="SemiBold"
                             Text="系统 Java 环境" />
@@ -291,30 +329,42 @@
                             </Grid.RowDefinitions>
 
                             <StackPanel>
-                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="用户级 JAVA_HOME" />
                                 <TextBlock
-                                    x:Name="EnvUserJavaHomeText"
+                                    x:Name="EnvLabel1"
+                                    Style="{StaticResource MetaLabelStyle}"
+                                    Text="用户级 JAVA_HOME" />
+                                <TextBlock
+                                    x:Name="EnvValue1Text"
                                     Style="{StaticResource MetaValueStyle}"
                                     Text="正在读取…" />
                             </StackPanel>
                             <StackPanel Grid.Column="1">
-                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="系统级 JAVA_HOME" />
                                 <TextBlock
-                                    x:Name="EnvMachineJavaHomeText"
+                                    x:Name="EnvLabel2"
+                                    Style="{StaticResource MetaLabelStyle}"
+                                    Text="系统级 JAVA_HOME" />
+                                <TextBlock
+                                    x:Name="EnvValue2Text"
                                     Style="{StaticResource MetaValueStyle}"
                                     Text="正在读取…" />
                             </StackPanel>
                             <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
-                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="PATH 中的 java" />
                                 <TextBlock
-                                    x:Name="EnvPathJavaText"
+                                    x:Name="EnvLabel3"
+                                    Style="{StaticResource MetaLabelStyle}"
+                                    Text="PATH 中的 java" />
+                                <TextBlock
+                                    x:Name="EnvValue3Text"
                                     Style="{StaticResource MetaValueStyle}"
                                     Text="正在读取…" />
                             </StackPanel>
                             <StackPanel Grid.Row="2" Grid.ColumnSpan="2">
-                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="java -version" />
                                 <TextBlock
-                                    x:Name="EnvJavaVersionText"
+                                    x:Name="EnvLabel4"
+                                    Style="{StaticResource MetaLabelStyle}"
+                                    Text="java -version" />
+                                <TextBlock
+                                    x:Name="EnvValue4Text"
                                     Style="{StaticResource MetaValueStyle}"
                                     Text="-" />
                             </StackPanel>

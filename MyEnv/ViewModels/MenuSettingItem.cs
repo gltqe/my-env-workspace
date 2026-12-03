@@ -11,7 +11,7 @@ public sealed partial class MenuSettingItem : ObservableObject
     public MenuSettingItem(ComponentDefinition definition, bool isEnabled)
     {
         Definition = definition;
-        _isEnabled = isEnabled;
+        IsEnabled = isEnabled;
     }
 
     public ComponentDefinition Definition { get; }
@@ -37,5 +37,5 @@ public sealed partial class MenuSettingItem : ObservableObject
     public string AvailabilityText => IsAvailable ? string.Empty : "即将支持";
 
     [ObservableProperty]
-    private bool _isEnabled;
+    public partial bool IsEnabled { get; set; }
 }

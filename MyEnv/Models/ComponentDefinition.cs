@@ -12,6 +12,13 @@ public sealed class SupportedVersion
 
     public string FileName { get; init; } = string.Empty;
 
+    /// <summary>
+    /// 该版本附带的 npm 版本（目前仅 Node.js 使用）。
+    /// Node.js 安装包会把 npm 一起打包，安装页和语言页需要同时展示；
+    /// 其他组件没有这个概念，保持为空字符串。
+    /// </summary>
+    public string NpmVersion { get; init; } = string.Empty;
+
     public bool IsRecommended { get; init; }
 }
 
@@ -101,8 +108,8 @@ public sealed class DownloadSource
 }
 
 /// <summary>
-/// 组件定义。服务组件和语言环境共用一套结构，通过 Kind 区分。
-/// 目前真正可安装的只有 Nginx 和 Java，其余条目作为后续扩展占位。
+/// 组件定义。服务组件和语言环境共用一套结构，通过 Kind 区分；
+/// IsAvailable 标记当前版本是否真正支持安装。
 /// </summary>
 public sealed class ComponentDefinition
 {
