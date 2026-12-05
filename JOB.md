@@ -73,6 +73,48 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `ViewModels/*` | 版本列表项、安装进度、配置文件列表项、菜单设置项 |
 | `MainWindow` | 导航、标题栏、托盘、快捷键、关闭行为、主题协调 |
 
+## 最新变更（第五十轮，2026-12-04）
+
+- **README 拆分中英文两个文件**：`README.md` 只保留中文，新增 `README_EN.md` 只保留英文；两个文件顶部各有语言切换链接（`[中文](README.md) · [English](README_EN.md)`），GitHub 默认展示中文版。
+- **中英一致性核对并修正**：
+  - “项目简介”：原中文只写概括，英文写明了具体组件（Nginx / MySQL / PostgreSQL、Java / Node.js）与窗口内能力；中文已补齐为与英文完全对应。
+  - “配置与日志”：原中文写“配置编辑器支持 include 文件”，英文明确为 Nginx 递归解析 include 并运行 `nginx -t`；统一为 Nginx 专属说法，中英文一致。
+  - “仓库结构”：两边同步更新为 `README.md`（中文文档）+ `README_EN.md`（英文文档）。
+  - 其余章节（主要功能、快速开始、版本表、配置目录、环境变量切换、已知限制、截图）逐条核对，内容一致。
+- **“主要功能 / Highlights”精简**：每条压缩为一两句话，只保留功能要点，删去操作细节（如“左侧菜单直接返回”“按钮自动换行”“仅保存账号记录”“postgresql.auto.conf 同步”等）；MySQL / PostgreSQL / Redis 细项归并到各自条目；中英文同步压缩。
+
+## 最新变更（第四十九轮，2026-12-04）
+
+**整体体检：删除旧兼容代码 + 性能优化 + UI 统一（项目尚未上线，按现行逻辑清理）**
+
+- **删除旧兼容代码**：
+  - 删除 `StatusBrushConverter`（按状态返回画刷，内部用 `Application.Current.Resources` 取色且带硬编码兜底色）以及 `App.xaml` 中 `RunStateBrush` / `ActiveStateBrush` 两个转换器资源。
+  - 状态圆点改为静态主题资源：运行中 / 当前使用一律 `SystemFillColorSuccessBrush`；服务列表未运行时用双 `Ellipse`（绿色 / 三级灰）按可见性切换，不再需要转换器。
+  - 其余“为旧版本数据兜底”的分支（如 `ExecutableFileName` 默认值、MySQL/PostgreSQL 记录缺字段）属于反序列化兼容，保留。
+- **性能**：
+  - 新增 `Core/ProcessSnapshot`：一次按进程名快照全部进程及主模块路径；`IServiceModule` 增加默认方法 `GetProcessName` / `IsRunning(service, snapshot)`（默认实现基于快照）；`ServiceManager.GetRunningStatesAsync` 批量返回所有实例运行状态。概览页、服务页的 5 秒轮询从“每个实例各自枚举进程”改为“每个进程名只枚举一次”。启停等关键操作仍走实时 `IsRunningAsync`，不引入缓存陈旧问题。
+  - 修复 `OverviewPage` / `ServicePage` 定时器生命周期：`OnNavigatedFrom` 停止并解绑 Tick，`OnNavigatedTo` 重新订阅；避免页面离开后定时器继续跑（页面不缓存，旧实例会泄漏轮询）。
+  - `AppLog` 改为“并发队列 + 单后台写线程批量 `File.AppendAllTextAsync`”，调用线程（含 UI 线程）不再同步写磁盘；写失败只丢本批日志。
+  - `PortService.FindFreePortAsync` 整个探测循环移入 `Task.Run`（200 次“查监听表 + 试绑定”不再占 UI 线程）。
+  - `WindowMessageRouter` 增加消息白名单 `WatchMessage`：`WndProc` 只对 `WM_HOTKEY`（HotkeyService 注册）和单实例广播消息（MainWindow 注册）构造事件参数，删除每条消息都执行的 `GetInvocationList` 分配；事件分发改为单次 `Invoke`。
+  - `MainWindow.OnSettingsChanged` 增加菜单签名（服务 / 语言顺序 + 启用集合）：设置变化不影响菜单结构时不再重建 `NavigationView` 菜单，避免闪烁与展开状态丢失。
+  - `ComponentIcon.HasAsset` 结果进程内缓存（`ConcurrentDictionary`），菜单重建不再反复 `File.Exists`。
+  - `InstallJobManager` 状态 / 进度事件派发加 try/catch（`Run` 是 `async void`，订阅者异常不再导致进程崩溃）。
+  - `AppRelocationService.CancelPendingRelocation` → `CancelPendingRelocationAsync`（`Kill` 后 `WaitForExitAsync`，超时继续清理计划），`Schedule` → `ScheduleAsync`；修改数据根目录不再因等待旧辅助进程退出而阻塞 UI 最多 5 秒。
+  - `JavaEnvironmentService` / `JavaScriptEnvironmentService.DetectEnvironmentAsync` 的注册表读取与 PATH 扫描移入 `Task.Run`；`LanguagePage` 读取用户 `.npmrc` 改为后台读取、异步回填。
+  - `MySqlService.WaitForServerReadyAsync` 轮询加 `ConfigureAwait(false)`。
+  - csproj 增加 `PublishReadyToRun=true`，降低启动 JIT 开销。
+- **主题取色修正**：
+  - `App.xaml` 新增 `ThemeDictionaries`（Light / Dark）：`StatusSuccessBrush` / `StatusCriticalBrush` / `StatusPrimaryTextBrush` / `StatusSecondaryTextBrush` / `StatusTertiaryTextBrush`，颜色与 WinUI `SystemFillColorSuccess/Critical`、`TextFillColor` 系列一致。
+  - 新增 `Core/ThemeBrushes.Resolve(element, key)`：按 `element.ActualTheme` 从主题字典取色。原因：应用把浅色 / 深色切换在窗口根元素上，`Application.Current.Resources` 按应用级主题解析，代码取色会在切换后失真。
+- **UI 统一**：
+  - 新增共享样式 / 资源：`WindowTitleTextStyle`（13 SemiBold，五个子窗口标题栏统一）、`DialogHeadlineStyle`、`DialogHintTextStyle`、`DialogErrorTextStyle`、`CodeFontFamily`（全部 Consolas 引用收敛到该资源）。
+  - 代码构建的弹窗（新建配置文件、ServicePage 各弹窗）的说明 / 错误文字改用上述样式，去掉 `Opacity = 0.7` 和手写主题资源查找；`GeneratedPasswordDialog` 复制状态按成功 / 失败着色；`RedisCommonConfigWindow` 端口检测结果改用 `ThemeBrushes`。
+  - 间距统一为 16（概览 / 下载 / 设置），空状态图标统一 28，状态圆点统一 8px，设置页侧栏 236 → 264 与其它页面一致；下载页 exe 迁移提示移到页面标题下方。
+  - 徽标字号 10 → 11 且颜色改二级色；文件路径 / 说明文字 11 三级色 → 12 二级色；未选中面板透明度 0.55 → 0.75；纯图标按钮补充 `AutomationProperties.Name`（返回 / 上移 / 下移 / 搜索上一个 / 下一个 / 关闭搜索）。
+  - `LogViewerWindow` 去掉日志框单独的 12px 覆盖，统一 13px；`ConfigEditorWindow` 新增文件弹窗的“保存位置”改为 ComboBox 的 `Header`（可访问性更好），语法高亮默认色在深色主题下回退为白色。
+- **验证**：`dotnet build MyEnv/MyEnv.csproj -c Debug -p:Platform=x64` 通过；主题切换后的状态圆点 / 弹窗颜色、页面轮询与各弹窗交互需人工抽查。
+
 ## 最新变更（第四十八轮，2026-12-03）
 
 - **Java 9.0.4 改用官方 tar.gz**：下载地址改为 jdk.java.net 归档的 `openjdk-9.0.4_windows-x64_bin.tar.gz`，9.0.4 从 Adoptium 源移回 OpenJDK 官方源；Adoptium 源的 AdoptOpenJDK 归档条目、来源说明补充一并移除。
@@ -430,6 +472,8 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 模块与策略边界：管理器只负责跨组件通用流程（下载、端口、版本核对、进度），组件差异进 `IServiceModule` / `ILanguageModule`，MySQL 版本差异进 `IMySqlVersionPolicy`。
 - MySQL 本地版本检测读取 PE 版本资源，不执行 `mysqld --version`（中文路径会截断非 ASCII argv[0]）；Nginx 无版本资源，仍执行 `nginx -v`。
 - 多实例连接歧义交给界面表达：显示文件版本、初始化版本、监听端口和带 `-P` 的连接命令，并提示省略端口可能连到另一个实例。
+- 代码里动态改色的画笔统一走 `ThemeBrushes.Resolve(element, key)`（第四十九轮）：主题切换应用在窗口根元素上，按 `element.ActualTheme` 从 `App.xaml` 的自定义 `ThemeDictionaries` 取色，才能保证切换后颜色正确；不要再用 `Application.Current.Resources` 查含主题变量的画刷。XAML 里能静态确定的颜色直接写 `{ThemeResource ...}`；运行 / 停止这类二态圆点用双 `Ellipse` + 可见性切换，不再用转换器。
+- 运行状态批量检测用共享进程快照（`ProcessSnapshot` + `ServiceManager.GetRunningStatesAsync`，第四十九轮）：轮询场景按进程名只枚举一次进程；启停等关键操作仍用实时 `IsRunningAsync`，避免缓存陈旧导致“停止错进程 / 判定未停止”这类风险。
 
 ## 踩过的坑
 
@@ -459,6 +503,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - `{ThemeResource FocusVisualPrimaryBrush}` 会让应用启动即抛 `XamlParseException`（白屏闪退）：`FocusVisualPrimaryBrush` 只是 `Control` 的属性名，不是资源键。模板聚焦描边要用 `FocusStrokeColorOuterBrush`（或其别名 `SystemControlFocusVisualPrimaryBrush`）。
 - 显式 `Style` 不写 `BasedOn` 时，Button 仍会拿到主题默认样式里的 `HorizontalAlignment=Left` / `VerticalAlignment=Center`，放进固定尺寸容器后按钮只有内容大小（实测 14.4×14.4），悬停高亮只包住图标且图标靠左。自定义图标按钮必须显式设 `Stretch` 撑满容器。
 - 受限会话里 `SetCursorPos` / `GetCursorPos` / `CopyFromScreen` 会失败（光标不动、屏幕捕获“句柄无效”），不能靠真实鼠标验证悬停。可临时用 `VisualStateManager.GoToState(button, "PointerOver", false)` 驱动状态，并沿可视化树读取模板层 `Opacity`，配合 `PrintWindow` 截图像素对比来验证。
+- 主题切换后代码取色失真：`Application.Current.Resources.TryGetValue("SystemFillColorSuccessBrush")` 按应用级主题解析，而本应用把 `RequestedTheme` 设在窗口根元素上，浅色 / 深色切换后会拿到另一套颜色（甚至取不到）。动态改色必须按 `element.ActualTheme` 查自定义 `ThemeDictionaries`（第四十九轮 `ThemeBrushes`）；代码构建的弹窗文字颜色优先用带 `ThemeResource` 的 `Style`，避免无父级元素时无法解析主题。
 - 自动化在 ContentDialog 打开时再次点击底层按钮会抛“Only a single ContentDialog can be open at any time”，这是模态层的正常阻挡，不是产品缺陷。
 - WinUI `ContentDialog` 默认模板的内容区 `ContentScrollViewer` 是 `VerticalScrollBarVisibility="Disabled"`（滚动被禁用），内容高于窗口时不会出现滚动条，而是直接裁掉底部；内容长的对话框必须自己包一层 `ScrollViewer`，并按 `XamlRoot.Size` 限制高度（第四十二轮 `DatabaseInstallSettingsDialog` 已修复）。
 - `HintIcon` 若设置 `IsTabStop=True` 并处理 `GotFocus` 打开 ToolTip，会成为窗口打开时第一个获得焦点的控件，提示因此自动弹出，看起来像常驻说明。只做鼠标悬停提示时不要让它参与 Tab 焦点。

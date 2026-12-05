@@ -25,9 +25,7 @@
                 <Image Width="18" Height="18" Source="Assets/app.png" />
                 <TextBlock
                     x:Name="TitleBarText"
-                    VerticalAlignment="Center"
-                    FontSize="12"
-                    FontWeight="SemiBold"
+                    Style="{StaticResource WindowTitleTextStyle}"
                     Text="编辑配置" />
             </StackPanel>
         </Grid>
@@ -81,6 +79,7 @@
                         <Button
                             x:Name="NewFileButton"
                             Click="NewFileButton_Click"
+                            Style="{StaticResource CardButtonStyle}"
                             ToolTipService.ToolTip="在会被 include 的目录中新建配置文件">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon FontSize="12" Glyph="&#xE710;" />
@@ -90,6 +89,7 @@
                         <Button
                             x:Name="RefreshFilesButton"
                             Click="RefreshFilesButton_Click"
+                            Style="{StaticResource CardButtonStyle}"
                             ToolTipService.ToolTip="重新扫描 include 引用的文件">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon FontSize="12" Glyph="&#xE72C;" />
@@ -100,6 +100,7 @@
                             x:Name="DeleteFileButton"
                             Click="DeleteFileButton_Click"
                             IsEnabled="False"
+                            Style="{StaticResource CardButtonStyle}"
                             ToolTipService.ToolTip="删除当前配置文件（主配置不能删除）">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon FontSize="12" Glyph="&#xE74D;" />
@@ -146,8 +147,8 @@
                                             Text="{x:Bind FileName}"
                                             TextTrimming="CharacterEllipsis" />
                                         <TextBlock
-                                            FontSize="11"
-                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                             Text="{x:Bind DisplayPath}"
                                             TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
@@ -172,7 +173,7 @@
                                             CornerRadius="7"
                                             Visibility="{x:Bind UnloadedBadgeVisibility, Mode=OneWay}">
                                             <TextBlock
-                                                FontSize="10"
+                                                FontSize="11"
                                                 Foreground="{ThemeResource SystemFillColorCautionBrush}"
                                                 Text="未加载" />
                                         </Border>
@@ -182,7 +183,7 @@
                                             CornerRadius="7"
                                             Visibility="{x:Bind MainBadgeVisibility}">
                                             <TextBlock
-                                                FontSize="10"
+                                                FontSize="11"
                                                 Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
                                                 Text="主配置" />
                                         </Border>
@@ -195,8 +196,8 @@
                     <TextBlock
                         x:Name="UnloadedHintText"
                         Grid.Row="3"
-                        FontSize="11"
-                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Text="“未加载”的文件不会被 Nginx 读取，需要在主配置中 include 后才会生效。"
                         TextWrapping="Wrap" />
                 </Grid>
@@ -225,7 +226,7 @@
                             TextTrimming="CharacterEllipsis" />
                         <TextBlock
                             x:Name="CurrentFileHintText"
-                            FontSize="11"
+                            FontSize="12"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             TextTrimming="CharacterEllipsis" />
                     </StackPanel>
@@ -310,6 +311,7 @@
                         <Button
                             Grid.Column="2"
                             MinWidth="32"
+                            AutomationProperties.Name="上一个"
                             Click="SearchPrevious_Click"
                             Style="{StaticResource CardButtonStyle}"
                             ToolTipService.ToolTip="上一个（Shift+Enter）">
@@ -318,6 +320,7 @@
                         <Button
                             Grid.Column="3"
                             MinWidth="32"
+                            AutomationProperties.Name="下一个"
                             Click="SearchNext_Click"
                             Style="{StaticResource CardButtonStyle}"
                             ToolTipService.ToolTip="下一个（Enter）">
@@ -326,6 +329,7 @@
                         <Button
                             Grid.Column="4"
                             MinWidth="32"
+                            AutomationProperties.Name="关闭搜索"
                             Click="CloseSearch_Click"
                             Style="{StaticResource CardButtonStyle}"
                             ToolTipService.ToolTip="关闭搜索（Esc）">
@@ -355,8 +359,8 @@
                 <TextBlock
                     x:Name="FilePathText"
                     Grid.Row="3"
-                    FontSize="11"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     TextTrimming="CharacterEllipsis" />
             </Grid>
         </Grid>

@@ -18,6 +18,7 @@ public sealed partial class OverviewPage : Page, IRefreshablePage
     private readonly AppHost _host;
     private readonly DispatcherQueueTimer _refreshTimer;
     private bool _isRefreshing;
+    private bool _isActive;
 
     public ObservableCollection<ServiceVersionItem> RunningServices { get; } = [];
 
@@ -33,12 +34,14 @@ public sealed partial class OverviewPage : Page, IRefreshablePage
 
         _refreshTimer = DispatcherQueue.CreateTimer();
         _refreshTimer.Interval = TimeSpan.FromMilliseconds(AppConstants.OverviewRefreshIntervalMilliseconds);
-        _refreshTimer.Tick += async (_, _) => await RefreshAsync();
+        _refreshTimer.Tick += OnRefreshTimerTick;
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
+
+        _isActive = true;
 
         // 下载进度变化频繁，用事件即时更新概览卡片，不等待 5 秒轮询。
         _host.InstallJobManager.JobStateChanged += OnDownloadStateChanged;
@@ -46,17 +49,28 @@ public sealed partial class OverviewPage : Page, IRefreshablePage
 
         RefreshDownloadTasks();
         await RefreshAsync();
-        _refreshTimer.Start();
+
+        // 刷新期间用户可能已经切走页面；只有页面仍然可见时才启动定时器，
+        // 否则会出现“页面已离开、定时器却还在后台轮询”的泄漏。
+        if (_isActive)
+        {
+            _refreshTimer.Start();
+        }
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         base.OnNavigatedFrom(e);
 
+        _isActive = false;
         _host.InstallJobManager.JobStateChanged -= OnDownloadStateChanged;
         _host.InstallJobManager.JobProgressChanged -= OnDownloadProgressChanged;
         _refreshTimer.Stop();
+        _refreshTimer.Tick -= OnRefreshTimerTick;
     }
+
+    private async void OnRefreshTimerTick(DispatcherQueueTimer sender, object args) =>
+        await RefreshAsync();
 
     private async Task RefreshAsync()
     {
@@ -69,13 +83,11 @@ public sealed partial class OverviewPage : Page, IRefreshablePage
         try
         {
             var services = _host.Repository.GetAllInstalledServices();
-            var states = await Task.WhenAll(services.Select(async service => (
-                Service: service,
-                IsRunning: await _host.ServiceManager.IsRunningAsync(service))));
 
-            var running = states
-                .Where(state => state.IsRunning)
-                .Select(state => state.Service)
+            // 一次采集共享的进程快照再逐个匹配，避免已安装版本多时重复枚举系统进程。
+            var runningStates = await _host.ServiceManager.GetRunningStatesAsync(services);
+            var running = services
+                .Where(service => runningStates.TryGetValue(service.Id, out var isRunning) && isRunning)
                 .ToList();
 
             RunningServiceCountText.Text = running.Count.ToString();

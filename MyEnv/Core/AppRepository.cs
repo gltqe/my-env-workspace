@@ -44,9 +44,6 @@ public sealed class AppRepository
 
     public void Initialize()
     {
-        // 升级到 MyEnvHome 布局时，先尝试迁移旧数据；迁移失败会自动回退到旧目录。
-        LegacyLayoutMigrator.TryMigrate();
-
         DataRoot = ResolveDataRoot();
         Directory.CreateDirectory(DataRoot);
         Directory.CreateDirectory(ConfigDirectory);
@@ -56,22 +53,7 @@ public sealed class AppRepository
         AppLog.LogDirectory = LogDirectory;
 
         Settings = JsonFile.Load<AppSettings>(SettingsFilePath) ?? new AppSettings();
-        var catalogVersionBeforeNormalize = Settings.MenuCatalogVersion;
         NormalizeSettings();
-
-        // 组件菜单清单升级后立即写回，保证迁移只执行一次：
-        // 否则用户关闭 Redis 菜单后，下次启动又会被旧版本号重新打开。
-        if (Settings.MenuCatalogVersion != catalogVersionBeforeNormalize)
-        {
-            try
-            {
-                JsonFile.Save(SettingsFilePath, Settings);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Warn($"保存组件菜单迁移结果失败：{ex.Message}");
-            }
-        }
 
         ApplyRuntimeDirectories();
 
@@ -306,42 +288,17 @@ public sealed class AppRepository
                     + pointerError);
             }
 
-            string? legacyPointerBackup = null;
-
-            // 只有旧版布局才会在默认 MyEnvHome 里留下 data-root.json 指针。
-            // 切回默认目录时先备份并删除它，迁移失败时再恢复，避免目标目录非空导致移动失败。
-            if (targetIsDefaultRoot && Directory.Exists(target))
+            // 切回默认目录时，目标可能是上次遗留的空目录；只要里面有文件就不能直接切回。
+            if (Directory.Exists(target) &&
+                Directory.EnumerateFileSystemEntries(target).Any())
             {
-                var entries = Directory
-                    .EnumerateFileSystemEntries(target)
-                    .Where(entry => !AppPaths.PathsEqual(entry, AppPaths.LegacyDataRootPointerFilePath))
-                    .ToList();
-
-                if (entries.Count > 0)
-                {
-                    return OperationResult.Fail(
-                        $"默认数据目录中还有其他文件，无法直接切回：{target}。请先手动清理该目录。");
-                }
-
-                if (File.Exists(AppPaths.LegacyDataRootPointerFilePath))
-                {
-                    legacyPointerBackup = await File.ReadAllTextAsync(
-                        AppPaths.LegacyDataRootPointerFilePath, cancellationToken);
-                    File.Delete(AppPaths.LegacyDataRootPointerFilePath);
-                }
+                return OperationResult.Fail(
+                    $"默认数据目录中还有其他文件，无法直接切回：{target}。请先手动清理该目录。");
             }
 
             SaveAllConfigFiles();
 
-            try
-            {
-                await DataRootMigrator.MoveAsync(oldRoot, target, cancellationToken);
-            }
-            catch
-            {
-                RestoreLegacyDataRootPointer(legacyPointerBackup);
-                throw;
-            }
+            await DataRootMigrator.MoveAsync(oldRoot, target, cancellationToken);
 
             DataRoot = target;
 
@@ -374,69 +331,6 @@ public sealed class AppRepository
             ? AppConstants.DefaultAppName
             : Settings.AppName.Trim();
 
-        // 旧版本设置里没有 MenuCatalogVersion，按 0 处理。按历史版本逐级补入当时新增的组件：
-        // 只补本次升级真正新增的组件，不能把用户后来手动关闭的旧组件重新打开。
-        var catalogVersionBeforeUpgrade = Settings.MenuCatalogVersion;
-        if (catalogVersionBeforeUpgrade < AppConstants.MenuCatalogVersion)
-        {
-            Settings.EnabledServiceIds ??= [];
-            Settings.ServiceOrder ??= [];
-            Settings.EnabledLanguageIds ??= [];
-            Settings.LanguageOrder ??= [];
-
-            if (catalogVersionBeforeUpgrade < AppConstants.MenuCatalogVersionRedis)
-            {
-                EnsureServiceEnabled(ComponentCatalog.Redis);
-            }
-
-            if (catalogVersionBeforeUpgrade < AppConstants.MenuCatalogVersionPostgreSql)
-            {
-                EnsureServiceEnabled(ComponentCatalog.PostgreSql);
-
-                // 新服务的菜单位置：PostgreSQL 排在 MySQL 后面、Redis 前面，
-                // 让数据库类组件保持相邻；老用户不需要手动调整顺序。
-                if (!Settings.ServiceOrder.Contains(
-                        ComponentCatalog.PostgreSqlId,
-                        StringComparer.OrdinalIgnoreCase))
-                {
-                    var redisIndex = Settings.ServiceOrder.FindIndex(item =>
-                        string.Equals(item, ComponentCatalog.RedisId, StringComparison.OrdinalIgnoreCase));
-                    if (redisIndex >= 0)
-                    {
-                        Settings.ServiceOrder.Insert(redisIndex, ComponentCatalog.PostgreSqlId);
-                    }
-                    else
-                    {
-                        Settings.ServiceOrder.Add(ComponentCatalog.PostgreSqlId);
-                    }
-                }
-            }
-
-            if (catalogVersionBeforeUpgrade < AppConstants.MenuCatalogVersionJavaScript)
-            {
-                // JavaScript 是新支持的语言，老用户的设置里没有它。
-                // 位置排在 Java 后面，让编程语言保持相邻，老用户不需要手动调整顺序。
-                EnsureLanguageEnabled(ComponentCatalog.JavaScript);
-                if (!Settings.LanguageOrder.Contains(
-                        ComponentCatalog.JavaScriptId,
-                        StringComparer.OrdinalIgnoreCase))
-                {
-                    var javaIndex = Settings.LanguageOrder.FindIndex(item =>
-                        string.Equals(item, ComponentCatalog.JavaId, StringComparison.OrdinalIgnoreCase));
-                    if (javaIndex >= 0)
-                    {
-                        Settings.LanguageOrder.Insert(javaIndex + 1, ComponentCatalog.JavaScriptId);
-                    }
-                    else
-                    {
-                        Settings.LanguageOrder.Add(ComponentCatalog.JavaScriptId);
-                    }
-                }
-            }
-
-            Settings.MenuCatalogVersion = AppConstants.MenuCatalogVersion;
-        }
-
         Settings.EnabledServiceIds = NormalizeIdList(
             Settings.EnabledServiceIds,
             ComponentCatalog.Services.Where(item => item.IsAvailable).Select(item => item.Id));
@@ -448,29 +342,6 @@ public sealed class AppRepository
             Settings.ServiceOrder, ComponentCatalog.Services.Select(item => item.Id));
         Settings.LanguageOrder = NormalizeOrder(
             Settings.LanguageOrder, ComponentCatalog.Languages.Select(item => item.Id));
-
-        // 菜单迁移只负责“把新支持的服务补进列表”，是否可用仍以组件清单为准。
-        void EnsureServiceEnabled(ComponentDefinition definition)
-        {
-            if (definition.IsAvailable &&
-                !Settings.EnabledServiceIds.Contains(
-                    definition.Id,
-                    StringComparer.OrdinalIgnoreCase))
-            {
-                Settings.EnabledServiceIds.Add(definition.Id);
-            }
-        }
-
-        void EnsureLanguageEnabled(ComponentDefinition definition)
-        {
-            if (definition.IsAvailable &&
-                !Settings.EnabledLanguageIds.Contains(
-                    definition.Id,
-                    StringComparer.OrdinalIgnoreCase))
-            {
-                Settings.EnabledLanguageIds.Add(definition.Id);
-            }
-        }
 
         // 配置文件可能被手动修改成不存在的枚举值，回退到默认保留时间。
         if (!Enum.IsDefined(Settings.ArchiveRetention))
@@ -533,25 +404,15 @@ public sealed class AppRepository
     {
         try
         {
-            // 指针文件不再放在 MyEnvHome 内，数据根目录里不应残留。
-            FileSystemHelper.TryDeleteFile(
-                Path.Combine(dataRoot, AppConstants.DataRootPointerFileName));
-
             if (AppPaths.PathsEqual(dataRoot, AppPaths.DefaultHomeDirectory))
             {
                 FileSystemHelper.TryDeleteFile(AppPaths.DataRootPointerFilePath);
-                FileSystemHelper.TryDeleteFile(AppPaths.LegacyDataRootPointerFilePath);
                 return;
             }
 
-            // 先写新指针，确认成功后再清理旧版指针；
-            // 顺序反过来会在写入失败时同时丢掉新旧两个位置记录。
             JsonFile.Save(
                 AppPaths.DataRootPointerFilePath,
                 new DataRootLocation { DataRoot = dataRoot });
-
-            FileSystemHelper.TryDeleteFile(AppPaths.LegacyDataRootPointerFilePath);
-            TryDeleteEmptyDirectory(AppPaths.DefaultHomeDirectory);
         }
         catch (Exception ex)
         {
@@ -559,34 +420,12 @@ public sealed class AppRepository
         }
     }
 
-    private static void RestoreLegacyDataRootPointer(string? pointerContent)
-    {
-        if (pointerContent is null)
-        {
-            return;
-        }
-
-        try
-        {
-            Directory.CreateDirectory(AppPaths.DefaultHomeDirectory);
-            File.WriteAllText(AppPaths.LegacyDataRootPointerFilePath, pointerContent);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("恢复数据根目录指针失败", ex);
-        }
-    }
-
     private static string ResolveDataRoot()
     {
-        // 新指针优先；旧版指针只读取一次，随后迁移到 exe 同级。
+        // 指针文件只记录用户自定义的数据根目录；不存在、损坏或指向默认目录时使用默认位置。
         // 这里刻意不使用 JsonFile.Load：它在文件损坏时会写日志，
         // 可能提前创建默认 MyEnvHome/logs，导致用户以为数据目录仍然存在。
-        var currentPointer = TryReadDataRootPointer(AppPaths.DataRootPointerFilePath);
-        var legacyPointer = currentPointer is null
-            ? TryReadDataRootPointer(AppPaths.LegacyDataRootPointerFilePath)
-            : null;
-        var dataRootText = currentPointer ?? legacyPointer;
+        var dataRootText = TryReadDataRootPointer(AppPaths.DataRootPointerFilePath);
 
         if (!string.IsNullOrWhiteSpace(dataRootText))
         {
@@ -595,24 +434,9 @@ public sealed class AppRepository
                 var dataRoot = AppPaths.NormalizeDirectory(dataRootText);
                 Directory.CreateDirectory(dataRoot);
 
-                var pointerPersisted = currentPointer is not null;
                 if (AppPaths.PathsEqual(dataRoot, AppPaths.DefaultHomeDirectory))
                 {
                     FileSystemHelper.TryDeleteFile(AppPaths.DataRootPointerFilePath);
-                    pointerPersisted = true;
-                }
-                else if (currentPointer is null)
-                {
-                    pointerPersisted = TryWriteDataRootPointer(dataRoot);
-                }
-
-                // 只要当前数据位置已经确认（新指针存在或成功写入），就清理旧版指针。
-                // 即使这次启动只读到了新指针，也要检查旧指针，避免默认 MyEnvHome 里
-                // 一直留着一个孤立的 data-root.json，看起来像第二个数据目录。
-                if (pointerPersisted)
-                {
-                    FileSystemHelper.TryDeleteFile(AppPaths.LegacyDataRootPointerFilePath);
-                    TryDeleteEmptyDirectory(AppPaths.DefaultHomeDirectory);
                 }
 
                 return dataRoot;
@@ -621,13 +445,6 @@ public sealed class AppRepository
             {
                 AppLog.Error($"读取数据根目录指针失败：{dataRootText}", ex);
             }
-        }
-
-        // 旧版允许单独修改配置目录，这个信息无法完整映射到单一数据根目录模型；
-        // 这里保留提示，便于用户手动把旧配置复制回 MyEnvHome/config。
-        if (File.Exists(AppPaths.LegacyConfigPointerFilePath))
-        {
-            AppLog.Warn("检测到旧版 config-location.json，当前版本改为单一数据根目录，旧配置目录指针不再生效。");
         }
 
         return AppPaths.DefaultHomeDirectory;
@@ -657,38 +474,6 @@ public sealed class AppRepository
         catch
         {
             return null;
-        }
-    }
-
-    private static bool TryWriteDataRootPointer(string dataRoot)
-    {
-        try
-        {
-            JsonFile.Save(
-                AppPaths.DataRootPointerFilePath,
-                new DataRootLocation { DataRoot = dataRoot });
-            return true;
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error($"写入数据根目录指针失败：{AppPaths.DataRootPointerFilePath}", ex);
-            return false;
-        }
-    }
-
-    private static void TryDeleteEmptyDirectory(string path)
-    {
-        try
-        {
-            if (Directory.Exists(path) &&
-                !Directory.EnumerateFileSystemEntries(path).Any())
-            {
-                Directory.Delete(path);
-            }
-        }
-        catch
-        {
-            // 目录被占用或仍有文件时保留即可，不影响启动。
         }
     }
 

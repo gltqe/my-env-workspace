@@ -35,6 +35,13 @@ public sealed class WindowMessageEventArgs : EventArgs
 public sealed class WindowMessageRouter : IDisposable
 {
     private readonly NativeMethods.WindowProc _windowProc;
+
+    /// <summary>
+    /// 订阅者关心的消息号。WndProc 会收到窗口的每一条消息（鼠标、键盘、重绘等），
+    /// 不在白名单里的消息直接透传，避免为无关消息分配事件参数。
+    /// </summary>
+    private readonly HashSet<uint> _watchedMessages = [];
+
     private IntPtr _windowHandle;
     private IntPtr _originalWindowProc;
     private bool _isHooked;
@@ -48,6 +55,9 @@ public sealed class WindowMessageRouter : IDisposable
     public IntPtr WindowHandle => _windowHandle;
 
     public event EventHandler<WindowMessageEventArgs>? MessageReceived;
+
+    /// <summary>声明需要监听的消息号。订阅者初始化时调用。</summary>
+    public void WatchMessage(uint message) => _watchedMessages.Add(message);
 
     /// <summary>接管主窗口的消息过程。只需要调用一次。</summary>
     public bool Initialize(IntPtr windowHandle)
@@ -93,16 +103,14 @@ public sealed class WindowMessageRouter : IDisposable
 
     private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
-        if (MessageReceived is { } handlers)
+        // 白名单过滤：绝大多数消息无人关心，直接交给系统默认过程。
+        if (MessageReceived is { } handlers && _watchedMessages.Contains(msg))
         {
             var args = new WindowMessageEventArgs(msg, wParam, lParam);
-            foreach (EventHandler<WindowMessageEventArgs> handler in handlers.GetInvocationList())
+            handlers(this, args);
+            if (args.Handled)
             {
-                handler(this, args);
-                if (args.Handled)
-                {
-                    return args.Result;
-                }
+                return args.Result;
             }
         }
 

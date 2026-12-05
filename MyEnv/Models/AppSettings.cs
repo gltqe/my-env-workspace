@@ -26,10 +26,7 @@ public sealed class AppSettings
 
     public BackdropKind Backdrop { get; set; } = BackdropKind.Mica;
 
-    /// <summary>
-    /// 下载缓存的保留时间。每次启动时后台检查一次；默认保留 30 天，
-    /// 避免旧版本用户升级后缓存被立即全部清空。
-    /// </summary>
+    /// <summary>下载缓存的保留时间。每次启动时后台检查一次；默认保留 30 天。</summary>
     public ArchiveRetentionPolicy ArchiveRetention { get; set; } = ArchiveRetentionPolicy.Keep30Days;
 
     public HotkeySetting? ToggleWindowHotkey { get; set; } = HotkeySetting.CreateDefault();
@@ -41,12 +38,6 @@ public sealed class AppSettings
             .Where(item => item.IsAvailable)
             .Select(item => item.Id)
             .ToList();
-
-    /// <summary>
-    /// 组件菜单清单的版本。旧版本保存的设置里没有这个字段，反序列化后为 0；
-    /// AppRepository 会据此做一次性迁移，把后来新增的服务（例如 Redis）加入菜单。
-    /// </summary>
-    public int MenuCatalogVersion { get; set; }
 
     public List<string> EnabledLanguageIds { get; set; } =
         ComponentCatalog.Languages

@@ -28,6 +28,8 @@ public sealed class HotkeyService : IDisposable
 
         _messageRouter = messageRouter;
         _windowHandle = messageRouter.WindowHandle;
+        // 只监听 WM_HOTKEY，其余窗口消息不进入事件分发。
+        _messageRouter.WatchMessage(NativeMethods.WmHotkey);
         _messageRouter.MessageReceived += OnWindowMessage;
     }
 

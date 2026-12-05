@@ -545,7 +545,7 @@ public sealed partial class SettingsPage : Page
 
         // 先把按钮和进度状态锁住，避免用户在退出前重复点击。
         SetDataRootBusy(true);
-        var scheduleResult = AppRelocationService.Schedule(_host.Repository.DataRoot);
+        var scheduleResult = await AppRelocationService.ScheduleAsync(_host.Repository.DataRoot);
         if (!scheduleResult.Success)
         {
             SetDataRootBusy(false);

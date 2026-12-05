@@ -134,12 +134,32 @@ public sealed partial class LanguagePage : Page, IComponentPage, IRefreshablePag
         SwitchNpmRegistryButton.Visibility = IsJavaScript ? Visibility.Visible : Visibility.Collapsed;
         if (IsJavaScript)
         {
-            DetailNpmRegistryValue.Text = NpmRegistryService.DescribeRegistry(
-                _host.NpmRegistryService.ReadUserRegistry());
+            // 读取用户 .npmrc 是磁盘操作，放到后台并异步回填，选中列表时不卡顿。
+            _ = RefreshNpmRegistryValueAsync();
             _ = RefreshNpmVersionAsync(model);
         }
 
         UpdateActiveVisuals();
+    }
+
+    /// <summary>读取当前用户的 npm 安装源并显示；后台执行，避免选择版本时同步读盘。</summary>
+    private async Task RefreshNpmRegistryValueAsync()
+    {
+        try
+        {
+            var description = await Task.Run(() =>
+                NpmRegistryService.DescribeRegistry(_host.NpmRegistryService.ReadUserRegistry()));
+
+            // 读取期间用户可能已切换到非 JavaScript 组件；只有仍显示 Node.js 详情时才回填。
+            if (IsJavaScript)
+            {
+                DetailNpmRegistryValue.Text = description;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"读取 npm 安装源失败：{ex.Message}");
+        }
     }
 
     private void ShowNoVersion()
@@ -274,7 +294,7 @@ public sealed partial class LanguagePage : Page, IComponentPage, IRefreshablePag
             EnvValue2Text.Text = info.NodeVersion ?? "-";
             EnvValue3Text.Text = info.NpmVersion ?? "-";
             EnvValue4Text.Text = NpmRegistryService.DescribeRegistry(
-                _host.NpmRegistryService.ReadUserRegistry());
+                await Task.Run(() => _host.NpmRegistryService.ReadUserRegistry()));
 
             if (_selectedItem is not null)
             {
@@ -339,7 +359,7 @@ private async void SwitchNpmRegistryButton_Click(object sender, RoutedEventArgs 
         return;
     }
 
-    var currentRegistry = _host.NpmRegistryService.ReadUserRegistry()
+    var currentRegistry = await Task.Run(() => _host.NpmRegistryService.ReadUserRegistry())
                           ?? NpmRegistryCatalog.OfficialUrl;
 
     var registryBox = new TextBox

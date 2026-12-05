@@ -92,7 +92,8 @@ public sealed partial class DataRootMigrationDialog : ContentDialog
         }
 
         // StackPanel 不是 Control，没有 IsEnabled；用透明度表示该区域当前是否生效。
-        ExecutablePanel.Opacity = MoveExecutableCheckBox.IsChecked == true ? 1 : 0.55;
+        // 0.75 既能明显区分禁用状态，又保证文字仍然可读。
+        ExecutablePanel.Opacity = MoveExecutableCheckBox.IsChecked == true ? 1 : 0.75;
         HideError();
     }
 

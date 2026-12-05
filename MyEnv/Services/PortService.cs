@@ -55,27 +55,28 @@ public sealed class PortService
     /// <summary>
     /// 从起始端口向后寻找一个既没有被系统占用、也没有被已安装服务占用的端口。
     /// 已安装但未启动的服务不会占用系统端口，所以必须额外排除它们的端口号。
+    /// 每次探测都要查询系统监听表并尝试绑定套接字，耗时可达数十毫秒，
+    /// 放到线程池执行，避免连续探测时卡住界面。
     /// </summary>
-    public async Task<int?> FindFreePortAsync(
+    public Task<int?> FindFreePortAsync(
         int startPort,
         IReadOnlyCollection<int> excludedPorts,
-        CancellationToken cancellationToken = default)
-    {
-        var port = Math.Clamp(startPort, 1, 65535);
-
-        for (var attempt = 0; attempt < AppConstants.PortCheckAttempts && port <= 65535; attempt++, port++)
+        CancellationToken cancellationToken = default) =>
+        Task.Run<int?>(() =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!excludedPorts.Contains(port) && IsPortAvailable(port))
+            var port = Math.Clamp(startPort, 1, 65535);
+
+            for (var attempt = 0; attempt < AppConstants.PortCheckAttempts && port <= 65535; attempt++, port++)
             {
-                return port;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!excludedPorts.Contains(port) && IsPortAvailable(port))
+                {
+                    return port;
+                }
             }
 
-            await Task.Yield();
-        }
-
-        return null;
-    }
+            return null;
+        }, cancellationToken);
 
     public async Task<IReadOnlyList<PortOwnerInfo>> GetPortOwnersAsync(int port)
     {

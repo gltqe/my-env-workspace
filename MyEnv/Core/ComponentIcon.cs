@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -13,6 +14,12 @@ namespace MyEnv.Core;
 /// </summary>
 public static class ComponentIcon
 {
+    /// <summary>
+    /// 图标文件是否存在的结果缓存。资源目录在运行期间不会变化，
+    /// 菜单重建、页面切换反复调用时无需每次都做磁盘检查。
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, bool> AssetExistsCache = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>判断 Assets 下的图标文件是否真的存在（兼容调试输出目录和单文件解压目录）。</summary>
     public static bool HasAsset(string? assetPath)
     {
@@ -21,6 +28,11 @@ public static class ComponentIcon
             return false;
         }
 
+        return AssetExistsCache.GetOrAdd(assetPath, static path => CheckAssetExists(path));
+    }
+
+    private static bool CheckAssetExists(string assetPath)
+    {
         var relative = assetPath.Replace('/', Path.DirectorySeparatorChar);
         var baseDirectory = AppContext.BaseDirectory;
         if (File.Exists(Path.Combine(baseDirectory, relative)))

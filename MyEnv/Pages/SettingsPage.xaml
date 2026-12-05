@@ -7,7 +7,7 @@
     Background="Transparent">
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="236" />
+            <ColumnDefinition Width="264" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
@@ -108,7 +108,7 @@
                     Tag="general"
                     Style="{StaticResource CardStyle}"
                     Tapped="Section_Tapped">
-                    <StackPanel Spacing="18">
+                    <StackPanel Spacing="16">
                         <TextBlock
                             FontSize="14"
                             FontWeight="SemiBold"
@@ -420,8 +420,8 @@
                                                         CornerRadius="6"
                                                         Visibility="{x:Bind IsAvailable, Converter={StaticResource InverseBoolToVisibility}}">
                                                         <TextBlock
-                                                            FontSize="10"
-                                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                            FontSize="11"
+                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                             Text="{x:Bind AvailabilityText}" />
                                                     </Border>
                                                 </StackPanel>
@@ -435,6 +435,7 @@
                                                 Grid.Column="2"
                                                 MinWidth="36"
                                                 VerticalAlignment="Center"
+                                                AutomationProperties.Name="上移"
                                                 Click="MoveServiceUp_Click"
                                                 Style="{StaticResource CardButtonStyle}"
                                                 Tag="{x:Bind Id}"
@@ -445,6 +446,7 @@
                                                 Grid.Column="3"
                                                 MinWidth="36"
                                                 VerticalAlignment="Center"
+                                                AutomationProperties.Name="下移"
                                                 Click="MoveServiceDown_Click"
                                                 Style="{StaticResource CardButtonStyle}"
                                                 Tag="{x:Bind Id}"
@@ -508,8 +510,8 @@
                                                         CornerRadius="6"
                                                         Visibility="{x:Bind IsAvailable, Converter={StaticResource InverseBoolToVisibility}}">
                                                         <TextBlock
-                                                            FontSize="10"
-                                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                            FontSize="11"
+                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                             Text="{x:Bind AvailabilityText}" />
                                                     </Border>
                                                 </StackPanel>
@@ -523,6 +525,7 @@
                                                 Grid.Column="2"
                                                 MinWidth="36"
                                                 VerticalAlignment="Center"
+                                                AutomationProperties.Name="上移"
                                                 Click="MoveLanguageUp_Click"
                                                 Style="{StaticResource CardButtonStyle}"
                                                 Tag="{x:Bind Id}"
@@ -533,6 +536,7 @@
                                                 Grid.Column="3"
                                                 MinWidth="36"
                                                 VerticalAlignment="Center"
+                                                AutomationProperties.Name="下移"
                                                 Click="MoveLanguageDown_Click"
                                                 Style="{StaticResource CardButtonStyle}"
                                                 Tag="{x:Bind Id}"

@@ -1517,7 +1517,7 @@ public sealed partial class ConfigEditorWindow : Window
 
                 var defaultColor = ConfigEditor.Foreground is SolidColorBrush foreground
                     ? foreground.Color
-                    : Colors.Black;
+                    : ConfigEditor.ActualTheme == ElementTheme.Dark ? Colors.White : Colors.Black;
 
                 // 复用同一个范围对象：先把全文恢复成默认颜色，避免规则变化后残留旧的着色，
                 // 然后逐个区间重新定位并写入颜色。
@@ -2106,6 +2106,7 @@ public sealed partial class ConfigEditorWindow : Window
 
         var directoryComboBox = new ComboBox
         {
+            Header = "保存位置",
             ItemsSource = directoryDisplays,
             SelectedIndex = 0,
             HorizontalAlignment = HorizontalAlignment.Stretch
@@ -2118,35 +2119,20 @@ public sealed partial class ConfigEditorWindow : Window
             PlaceholderText = "例如 extra.conf"
         };
 
+        // 说明文字和错误提示统一使用应用级样式，颜色跟随浅色 / 深色主题。
         var hintText = new TextBlock
         {
             Text = "新建的文件只有在主配置 include 覆盖该目录时才会被 Nginx 加载。",
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = 12,
-            Opacity = 0.7
+            Style = (Style)Application.Current.Resources[AppConstants.DialogHintTextStyleKey]
         };
 
         var errorText = new TextBlock
         {
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = 12,
+            Style = (Style)Application.Current.Resources[AppConstants.DialogErrorTextStyleKey],
             Visibility = Visibility.Collapsed
         };
-        if (Application.Current.Resources.TryGetValue(
-                "SystemFillColorCriticalBrush",
-                out var criticalBrush) &&
-            criticalBrush is Brush brush)
-        {
-            errorText.Foreground = brush;
-        }
 
         var layout = new StackPanel { Spacing = 12 };
-        layout.Children.Add(new TextBlock
-        {
-            Text = "保存位置",
-            FontSize = 12,
-            Opacity = 0.7
-        });
         layout.Children.Add(directoryComboBox);
         layout.Children.Add(fileNameBox);
         layout.Children.Add(hintText);

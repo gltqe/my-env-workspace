@@ -6,7 +6,7 @@
         x:Name="RecorderTextBox"
         Height="36"
         VerticalContentAlignment="Center"
-        FontFamily="Consolas"
+        FontFamily="{StaticResource CodeFontFamily}"
         GotFocus="RecorderTextBox_GotFocus"
         IsReadOnly="True"
         IsSpellCheckEnabled="False"

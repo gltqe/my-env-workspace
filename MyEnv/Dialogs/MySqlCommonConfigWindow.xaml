@@ -25,9 +25,7 @@
                 <Image Width="18" Height="18" Source="Assets/app.png" />
                 <TextBlock
                     x:Name="TitleBarText"
-                    VerticalAlignment="Center"
-                    FontSize="12"
-                    FontWeight="SemiBold"
+                    Style="{StaticResource WindowTitleTextStyle}"
                     Text="MySQL 常用配置" />
             </StackPanel>
         </Grid>
@@ -86,7 +84,7 @@
                             </StackPanel>
                             <TextBox
                                 x:Name="RootPasswordTextBox"
-                                FontFamily="Consolas"
+                                FontFamily="{StaticResource CodeFontFamily}"
                                 TextWrapping="Wrap" />
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <CheckBox

@@ -25,9 +25,7 @@
                 <Image Width="18" Height="18" Source="Assets/app.png" />
                 <TextBlock
                     x:Name="TitleBarText"
-                    VerticalAlignment="Center"
-                    FontSize="12"
-                    FontWeight="SemiBold"
+                    Style="{StaticResource WindowTitleTextStyle}"
                     Text="查看日志" />
             </StackPanel>
         </Grid>
@@ -81,7 +79,6 @@
             x:Name="LogTextBox"
             Grid.Row="2"
             Margin="20,12,20,20"
-            FontSize="12"
             IsReadOnly="True"
             Style="{StaticResource CodeTextBoxStyle}"
             Text="正在读取日志…" />

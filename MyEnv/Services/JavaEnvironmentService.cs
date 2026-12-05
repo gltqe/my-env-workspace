@@ -150,11 +150,15 @@ public sealed class JavaEnvironmentService
     /// </summary>
     public async Task<JavaEnvironmentInfo> DetectEnvironmentAsync(CancellationToken cancellationToken = default)
     {
-        var userJavaHome = ExpandPath(SystemEnvironment.ReadUserValue(SystemEnvironment.JavaHomeVariableName));
-        var machineJavaHome = ExpandPath(SystemEnvironment.ReadMachineValue(SystemEnvironment.JavaHomeVariableName));
-        var effectiveJavaHome = !string.IsNullOrWhiteSpace(userJavaHome) ? userJavaHome : machineJavaHome;
+        // 读注册表和遍历 PATH 都是同步磁盘操作，放到线程池，避免打开设置页时卡住界面。
+        var (userJavaHome, machineJavaHome, effectiveJavaHome, pathJavaExecutable) = await Task.Run(() =>
+        {
+            var userHome = ExpandPath(SystemEnvironment.ReadUserValue(SystemEnvironment.JavaHomeVariableName));
+            var machineHome = ExpandPath(SystemEnvironment.ReadMachineValue(SystemEnvironment.JavaHomeVariableName));
+            var effectiveHome = !string.IsNullOrWhiteSpace(userHome) ? userHome : machineHome;
+            return (userHome, machineHome, effectiveHome, FindFirstEffectiveJavaExecutable());
+        }, cancellationToken);
 
-        var pathJavaExecutable = FindFirstEffectiveJavaExecutable();
         var version = pathJavaExecutable is null
             ? null
             : await GetJavaVersionAsync(pathJavaExecutable, cancellationToken);

@@ -5,7 +5,18 @@
     xmlns:vm="using:MyEnv.ViewModels"
     Background="Transparent">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Padding="32,24,32,32" Spacing="20">
+        <StackPanel Padding="32,24,32,32" Spacing="16">
+            <!-- 页面标题 -->
+            <Grid>
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PageTitleStyle}" Text="下载" />
+                    <TextBlock
+                        Margin="0,4,0,0"
+                        Style="{StaticResource PageSubtitleStyle}"
+                        Text="集中查看所有正在下载、已暂停和失败的任务" />
+                </StackPanel>
+            </Grid>
+
             <!--
                 MyEnv.exe 同步迁移提醒。
                 数据目录在勾选后立即迁移，但 exe 不能在下载 / 安装期间移动，
@@ -17,17 +28,6 @@
                 IsOpen="False"
                 Severity="Informational"
                 Title="MyEnv.exe 迁移等待中" />
-
-            <!-- 页面标题 -->
-            <Grid>
-                <StackPanel>
-                    <TextBlock Style="{StaticResource PageTitleStyle}" Text="下载" />
-                    <TextBlock
-                        Margin="0,4,0,0"
-                        Style="{StaticResource PageSubtitleStyle}"
-                        Text="集中查看所有正在下载、已暂停和失败的任务" />
-                </StackPanel>
-            </Grid>
 
             <!-- 没有任何任务时的说明 -->
             <Border
@@ -142,7 +142,7 @@
 
                                 <TextBlock
                                     FontSize="12"
-                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Text="{x:Bind DetailText, Mode=OneWay}"
                                     Visibility="{x:Bind HasDetail, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
 

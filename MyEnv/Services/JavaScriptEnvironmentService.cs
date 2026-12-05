@@ -149,7 +149,8 @@ public sealed class JavaScriptEnvironmentService
     public async Task<JavaScriptEnvironmentInfo> DetectEnvironmentAsync(
         CancellationToken cancellationToken = default)
     {
-        var nodeExecutable = FindFirstEffectiveNodeExecutable();
+        // 读取注册表和遍历 PATH 是同步磁盘操作，放到线程池，避免打开设置页时卡住界面。
+        var nodeExecutable = await Task.Run(FindFirstEffectiveNodeExecutable, cancellationToken);
         var nodeVersion = await QueryNodeVersionAsync(nodeExecutable, cancellationToken).ConfigureAwait(false);
         var npmVersion = await QueryNpmVersionAsync(nodeExecutable, cancellationToken).ConfigureAwait(false);
         return new JavaScriptEnvironmentInfo(nodeExecutable, nodeVersion, npmVersion);

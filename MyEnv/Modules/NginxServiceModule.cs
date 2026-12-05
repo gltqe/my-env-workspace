@@ -32,17 +32,8 @@ public sealed class NginxServiceModule : IServiceModule
 
     public Task<OperationResult> StopAsync(InstalledService service) => _service.StopAsync(service);
 
-    public async Task<OperationResult> StopForUninstallAsync(InstalledService service)
-    {
-        var result = await _service.StopAsync(service);
-        if (result.Success)
-        {
-            // 清理旧版本为规避中文路径留下的目录联接。
-            _service.CleanupRuntimeLink(service);
-        }
-
-        return result;
-    }
+    public Task<OperationResult> StopForUninstallAsync(InstalledService service) =>
+        _service.StopAsync(service);
 
     public void OnUninstalled(InstalledService service)
     {

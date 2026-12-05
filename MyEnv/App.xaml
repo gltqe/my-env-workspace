@@ -9,12 +9,37 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
+            <!--
+                代码里动态改色用的主题画笔。
+                浅色 / 深色切换应用在窗口根元素上，而 Application.Current.Resources
+                的主题字典按应用级主题取值，拿到另一种主题的颜色就会失真；
+                这里为代码侧准备两份主题字典，统一由 ThemeBrushes 按元素主题取用。
+                颜色值与 WinUI 的 SystemFillColorSuccess / Critical、TextFillColor 系列一致。
+            -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="StatusSuccessBrush" Color="#0F7B0F" />
+                    <SolidColorBrush x:Key="StatusCriticalBrush" Color="#C42B1C" />
+                    <SolidColorBrush x:Key="StatusPrimaryTextBrush" Color="#E4000000" />
+                    <SolidColorBrush x:Key="StatusSecondaryTextBrush" Color="#9E000000" />
+                    <SolidColorBrush x:Key="StatusTertiaryTextBrush" Color="#72000000" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="StatusSuccessBrush" Color="#6CCB5F" />
+                    <SolidColorBrush x:Key="StatusCriticalBrush" Color="#FF99A4" />
+                    <SolidColorBrush x:Key="StatusPrimaryTextBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="StatusSecondaryTextBrush" Color="#C5FFFFFF" />
+                    <SolidColorBrush x:Key="StatusTertiaryTextBrush" Color="#87FFFFFF" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
+            <!-- 代码里创建等宽文本（密码框等）时引用的字体 -->
+            <FontFamily x:Key="CodeFontFamily">Consolas</FontFamily>
+
             <!-- 常用转换器 -->
             <converters:BoolToVisibilityConverter x:Key="BoolToVisibility" />
             <converters:BoolToVisibilityConverter x:Key="InverseBoolToVisibility" Invert="True" />
             <converters:AssetPathToImageSourceConverter x:Key="AssetPathToImage" />
-            <converters:StatusBrushConverter x:Key="RunStateBrush" />
-            <converters:StatusBrushConverter x:Key="ActiveStateBrush" UseAccentWhenActive="True" />
 
             <!-- 页面标题文字 -->
             <Style x:Key="PageTitleStyle" TargetType="TextBlock">
@@ -33,6 +58,34 @@
                 <Setter Property="FontSize" Value="15" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Margin" Value="0,0,0,8" />
+            </Style>
+
+            <!-- 子窗口自定义标题栏的文字样式，与主窗口标题栏保持一致 -->
+            <Style x:Key="WindowTitleTextStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+
+            <!-- 对话框主标题：加粗、可换行，用于代码构建的弹窗 -->
+            <Style x:Key="DialogHeadlineStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="16" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+
+            <!-- 对话框内的说明文字：次要色小字 -->
+            <Style x:Key="DialogHintTextStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+
+            <!-- 对话框内的错误提示文字：错误色小字 -->
+            <Style x:Key="DialogErrorTextStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
 
             <!-- 卡片容器：半透明卡片色，适配 Mica / Acrylic -->
@@ -64,7 +117,7 @@
             </Style>
 
             <Style x:Key="CodeTextBoxStyle" TargetType="TextBox">
-                <Setter Property="FontFamily" Value="Consolas" />
+                <Setter Property="FontFamily" Value="{StaticResource CodeFontFamily}" />
                 <Setter Property="FontSize" Value="13" />
                 <Setter Property="TextWrapping" Value="NoWrap" />
                 <Setter Property="AcceptsReturn" Value="True" />
@@ -79,7 +132,7 @@
 
             <!-- 配置编辑器：等宽字体、不换行、关闭拼写检查，避免波浪线干扰代码阅读 -->
             <Style x:Key="CodeRichEditBoxStyle" TargetType="RichEditBox">
-                <Setter Property="FontFamily" Value="Consolas" />
+                <Setter Property="FontFamily" Value="{StaticResource CodeFontFamily}" />
                 <Setter Property="FontSize" Value="13" />
                 <Setter Property="TextWrapping" Value="NoWrap" />
                 <Setter Property="IsSpellCheckEnabled" Value="False" />

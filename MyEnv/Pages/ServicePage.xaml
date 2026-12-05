@@ -85,11 +85,22 @@
                                         FontWeight="SemiBold"
                                         Text="{x:Bind Version}" />
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <Ellipse
-                                            Width="6"
-                                            Height="6"
-                                            VerticalAlignment="Center"
-                                            Fill="{x:Bind IsRunning, Converter={StaticResource RunStateBrush}, Mode=OneWay}" />
+                                        <!-- 运行中显示绿色圆点，未运行显示灰色圆点 -->
+                                        <Grid
+                                            Width="8"
+                                            Height="8"
+                                            VerticalAlignment="Center">
+                                            <Ellipse
+                                                Width="8"
+                                                Height="8"
+                                                Fill="{ThemeResource SystemFillColorSuccessBrush}"
+                                                Visibility="{x:Bind IsRunning, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                            <Ellipse
+                                                Width="8"
+                                                Height="8"
+                                                Fill="{ThemeResource TextFillColorTertiaryBrush}"
+                                                Visibility="{x:Bind IsRunning, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                                        </Grid>
                                         <TextBlock
                                             FontSize="12"
                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -116,7 +127,7 @@
                     Spacing="6"
                     Visibility="Collapsed">
                     <FontIcon
-                        FontSize="24"
+                        FontSize="28"
                         Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                         Glyph="&#xE7B8;" />
                     <TextBlock
@@ -167,8 +178,8 @@
                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                         <Ellipse
                                             x:Name="DetailStatusDot"
-                                            Width="7"
-                                            Height="7"
+                                            Width="8"
+                                            Height="8"
                                             VerticalAlignment="Center" />
                                         <TextBlock
                                             x:Name="DetailStatusText"
@@ -391,7 +402,7 @@
                 Spacing="10">
                 <FontIcon
                     HorizontalAlignment="Center"
-                    FontSize="32"
+                    FontSize="28"
                     Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                     Glyph="&#xE783;" />
                 <TextBlock

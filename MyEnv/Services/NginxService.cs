@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using MyEnv.Core;
@@ -152,30 +151,6 @@ public sealed class NginxService : IConfigService
 
         return OperationResult.Ok(
             $"可执行文件已重命名为 {newFileName}。启动服务后，任务管理器中的进程名称会随之改变。");
-    }
-
-    /// <summary>
-    /// 旧版本为规避中文路径创建的目录联接位置。
-    /// 现在 Nginx 直接从安装目录启动，这里仅用于卸载时清理历史遗留的联接。
-    /// </summary>
-    private static string GetRuntimeLinkPath(InstalledService service)
-    {
-        var normalizedInstallPath = Path.GetFullPath(service.InstallPath).ToUpperInvariant();
-        var hash = Convert.ToHexString(
-                SHA256.HashData(Encoding.UTF8.GetBytes(normalizedInstallPath)))[..8]
-            .ToLowerInvariant();
-
-        return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            AppConstants.LocalDataFolderName,
-            AppConstants.RuntimeLinksFolderName,
-            $"nginx-{service.Version}-{hash}");
-    }
-
-    /// <summary>卸载时清理旧版本可能留下的运行时目录联接。</summary>
-    public void CleanupRuntimeLink(InstalledService service)
-    {
-        FileSystemHelper.TryDeleteJunction(GetRuntimeLinkPath(service));
     }
 
     public IReadOnlyList<LogFileInfo> GetLogFiles(InstalledService service)

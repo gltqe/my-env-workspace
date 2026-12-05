@@ -35,7 +35,7 @@
                 <TextBlock Style="{StaticResource MetaLabelStyle}" Text="当前默认安装目录" />
                 <TextBlock
                     x:Name="DefaultInstallPathText"
-                    FontFamily="Consolas"
+                    FontFamily="{StaticResource CodeFontFamily}"
                     FontSize="12"
                     IsTextSelectionEnabled="True"
                     TextWrapping="Wrap" />

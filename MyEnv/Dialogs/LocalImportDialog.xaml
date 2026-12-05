@@ -15,9 +15,7 @@
         <StackPanel Spacing="4">
             <TextBlock
                 x:Name="DetectedHeadlineText"
-                FontSize="18"
-                FontWeight="SemiBold"
-                TextWrapping="Wrap" />
+                Style="{StaticResource DialogHeadlineStyle}" />
             <TextBlock
                 x:Name="DetectionDetailText"
                 FontSize="12"
@@ -58,7 +56,7 @@
             <TextBlock
                 x:Name="SourceDirectoryText"
                 FontSize="12"
-                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 IsTextSelectionEnabled="True"
                 TextWrapping="Wrap" />
         </StackPanel>

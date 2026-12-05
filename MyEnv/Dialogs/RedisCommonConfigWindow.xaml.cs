@@ -1,8 +1,6 @@
-using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using MyEnv.Core;
 using MyEnv.Models;
 using MyEnv.Services;
@@ -396,10 +394,9 @@ public sealed partial class RedisCommonConfigWindow : Window
         }
 
         PortCheckResultText.Text = message;
-        PortCheckResultText.Foreground = ResolveBrush(
-            isError
-                ? "SystemFillColorCriticalBrush"
-                : "SystemFillColorSuccessBrush");
+        PortCheckResultText.Foreground = ThemeBrushes.Resolve(
+            PortCheckResultText,
+            isError ? ThemeBrushes.StatusCriticalBrush : ThemeBrushes.StatusSuccessBrush);
         PortCheckResultText.Visibility = Visibility.Visible;
     }
 
@@ -413,11 +410,6 @@ public sealed partial class RedisCommonConfigWindow : Window
         PortCheckResultText.Text = string.Empty;
         PortCheckResultText.Visibility = Visibility.Collapsed;
     }
-
-    private static Brush ResolveBrush(string resourceKey) =>
-        Application.Current.Resources.TryGetValue(resourceKey, out var resource) && resource is Brush brush
-            ? brush
-            : new SolidColorBrush(Colors.Gray);
 
     // ------------------------------------------------------------ 窗口与保存
 

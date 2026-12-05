@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Windows.ApplicationModel.DataTransfer;
 using Microsoft.UI.Xaml;
@@ -46,7 +45,6 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
 
         _refreshTimer = DispatcherQueue.CreateTimer();
         _refreshTimer.Interval = TimeSpan.FromMilliseconds(AppConstants.ServicePageRefreshIntervalMilliseconds);
-        _refreshTimer.Tick += async (_, _) => await RefreshStatusesAsync();
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -98,8 +96,12 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
                 : "查看已保存的 root 密码，或更新密码记录、同步修改数据库密码");
 
         LoadVersions();
+        _refreshTimer.Tick += OnRefreshTimerTick;
         _refreshTimer.Start();
     }
+
+    private async void OnRefreshTimerTick(DispatcherQueueTimer sender, object args) =>
+        await RefreshStatusesAsync();
 
     private bool IsMySql =>
         string.Equals(ComponentId, ComponentCatalog.MysqlId, StringComparison.OrdinalIgnoreCase);
@@ -127,6 +129,8 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
     {
         base.OnNavigatedFrom(e);
         _refreshTimer.Stop();
+        // 页面不会被缓存复用，离开时取消订阅，避免定时器把页面留在内存里。
+        _refreshTimer.Tick -= OnRefreshTimerTick;
     }
 
     private void LoadVersions()
@@ -167,16 +171,23 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         _isRefreshing = true;
         try
         {
-            foreach (var item in _versions.ToList())
+            var items = _versions.ToList();
+            IReadOnlyDictionary<string, bool> runningStates;
+
+            try
             {
-                try
-                {
-                    item.IsRunning = await _host.ServiceManager.IsRunningAsync(item.Model);
-                }
-                catch (Exception ex)
-                {
-                    AppLog.Warn($"刷新服务状态失败：{item.Model.InstallPath}，{ex.Message}");
-                }
+                runningStates = await _host.ServiceManager.GetRunningStatesAsync(
+                    items.Select(item => item.Model).ToList());
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"刷新服务状态失败：{ex.Message}");
+                return;
+            }
+
+            foreach (var item in items)
+            {
+                item.IsRunning = runningStates.TryGetValue(item.Model.Id, out var isRunning) && isRunning;
             }
 
             if (_selectedItem is not null)
@@ -241,7 +252,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         if (IsNginx)
         {
             DetailFileVersionValue.Text = "读取中…";
-            DetailFileVersionValue.Foreground = ResolveBrush("TextFillColorTertiaryBrush");
+            DetailFileVersionValue.Foreground = ThemeBrushes.Resolve(this, ThemeBrushes.StatusTertiaryTextBrush);
             _ = LoadFileVersionAsync(item);
         }
 
@@ -318,7 +329,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         if (string.IsNullOrWhiteSpace(detectedVersion))
         {
             DetailFileVersionValue.Text = "无法识别（可执行文件可能已被重命名）";
-            DetailFileVersionValue.Foreground = ResolveBrush("TextFillColorTertiaryBrush");
+            DetailFileVersionValue.Foreground = ThemeBrushes.Resolve(this, ThemeBrushes.StatusTertiaryTextBrush);
             ToolTipService.SetToolTip(DetailFileVersionValue, detail);
             return;
         }
@@ -328,13 +339,13 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         if (VersionText.Matches(item.Model.Version, detectedVersion))
         {
             DetailFileVersionValue.Text = detectedVersion;
-            DetailFileVersionValue.Foreground = ResolveBrush("TextFillColorPrimaryBrush");
+            DetailFileVersionValue.Foreground = ThemeBrushes.Resolve(this, ThemeBrushes.StatusPrimaryTextBrush);
             return;
         }
 
         DetailFileVersionValue.Text =
             $"{detectedVersion}（与安装记录的 {item.Model.Version} 不一致）";
-        DetailFileVersionValue.Foreground = ResolveBrush("SystemFillColorCriticalBrush");
+        DetailFileVersionValue.Foreground = ThemeBrushes.Resolve(this, ThemeBrushes.StatusCriticalBrush);
     }
 
     private void ShowNoSelection()
@@ -353,8 +364,12 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
 
     private void UpdateStatusVisuals(bool running)
     {
-        var activeBrush = ResolveBrush(running ? "SystemFillColorSuccessBrush" : "TextFillColorTertiaryBrush");
-        var secondaryBrush = ResolveBrush("TextFillColorSecondaryBrush");
+        // 按页面当前主题取色：主题切换在窗口根元素上完成，
+        // 不能使用 Application.Current.Resources（那是应用级主题，可能已过期）。
+        var activeBrush = ThemeBrushes.Resolve(
+            this,
+            running ? ThemeBrushes.StatusSuccessBrush : ThemeBrushes.StatusTertiaryTextBrush);
+        var secondaryBrush = ThemeBrushes.Resolve(this, ThemeBrushes.StatusSecondaryTextBrush);
 
         DetailStatusDot.Fill = activeBrush;
         DetailStatusText.Text = running ? "运行中" : "已停止";
@@ -379,11 +394,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         SavePortButton.IsEnabled = !running && !_isBusy;
     }
 
-    private static Brush ResolveBrush(string resourceKey) =>
-        Application.Current.Resources.TryGetValue(resourceKey, out var resource) && resource is Brush brush
-            ? brush
-            : new SolidColorBrush(Colors.Gray);
-
+    /// <summary>按当前主题刷新的状态色在 UpdateStatusVisuals 中以 ThemeBrushes 统一解析。</summary>
     private async void PrimaryActionButton_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedItem is null || _isBusy)
@@ -514,28 +525,11 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             PlaceholderText = "例如 nginx-8080"
         };
 
-        var hintText = new TextBlock
-        {
-            Text = "无需输入 .exe，程序会自动补全。建议带上端口或用途，例如 nginx-8080；" +
-                   "重命名后任务管理器中的进程名称会随之改变，下次启动生效。",
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = 12,
-            Opacity = 0.7
-        };
+        var hintText = CreateDialogHint(
+            "无需输入 .exe，程序会自动补全。建议带上端口或用途，例如 nginx-8080；" +
+            "重命名后任务管理器中的进程名称会随之改变，下次启动生效。");
 
-        var errorText = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = 12,
-            Visibility = Visibility.Collapsed
-        };
-        if (Application.Current.Resources.TryGetValue(
-                "SystemFillColorCriticalBrush",
-                out var criticalBrush) &&
-            criticalBrush is Brush brush)
-        {
-            errorText.Foreground = brush;
-        }
+        var errorText = CreateDialogErrorText();
 
         var layout = new StackPanel { Spacing = 12 };
         layout.Children.Add(nameBox);
@@ -585,7 +579,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
 
             // 可执行文件改名后，按默认文件名读取的版本会失效，这里重新检测一次并给出提示。
             DetailFileVersionValue.Text = "读取中…";
-            DetailFileVersionValue.Foreground = ResolveBrush("TextFillColorTertiaryBrush");
+            DetailFileVersionValue.Foreground = ThemeBrushes.Resolve(this, ThemeBrushes.StatusTertiaryTextBrush);
             _ = LoadFileVersionAsync(_selectedItem);
         }
         finally
@@ -619,12 +613,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
 
         var layout = new StackPanel { Spacing = 12 };
 
-        layout.Children.Add(new TextBlock
-        {
-            Text = $"{productName} {service.Version} · 端口 {service.Port}",
-            FontSize = 12,
-            Opacity = 0.7
-        });
+        layout.Children.Add(CreateDialogHint($"{productName} {service.Version} · 端口 {service.Port}"));
 
         // 已保存的密码直接显示在只读框中，用户在别处改过密码后也能回来核对记录。
         if (!string.IsNullOrEmpty(storedPassword))
@@ -634,7 +623,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
                 Header = $"当前保存的 {accountLabel} 密码",
                 Text = storedPassword,
                 IsReadOnly = true,
-                FontFamily = new FontFamily("Consolas"),
+                FontFamily = CodeFontFamily,
                 TextWrapping = TextWrapping.Wrap
             };
             layout.Children.Add(passwordBox);
@@ -642,15 +631,10 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         }
         else
         {
-            layout.Children.Add(new TextBlock
-            {
-                Text = $"当前没有保存的 {accountLabel} 密码。常见原因是本地导入时沿用了原实例的密码，"
-                       + "或者凭据文件被删除、无法由当前 Windows 用户解密。"
-                       + "你仍然可以在下面输入密码并保存记录。",
-                TextWrapping = TextWrapping.Wrap,
-                FontSize = 12,
-                Opacity = 0.7
-            });
+            layout.Children.Add(CreateDialogHint(
+                $"当前没有保存的 {accountLabel} 密码。常见原因是本地导入时沿用了原实例的密码，"
+                + "或者凭据文件被删除、无法由当前 Windows 用户解密。"
+                + "你仍然可以在下面输入密码并保存记录。"));
         }
 
         var currentPasswordBox = new PasswordBox
@@ -671,34 +655,17 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         layout.Children.Add(newPasswordBox);
         layout.Children.Add(confirmPasswordBox);
 
-        layout.Children.Add(new TextBlock
-        {
-            Text = "仅保存记录：只更新本机加密保存的密码，不会连接数据库。"
-                   + "适合你已经在别处改过密码、只想让程序记住新密码。"
-                   + Environment.NewLine
-                   + $"同步修改数据库密码：会通过 {productName} 真正修改密码；"
-                   + "服务未运行时会临时启动，完成后再恢复为停止状态。"
-                   + (isPostgreSql
-                       ? Environment.NewLine + "PostgreSQL 的连接来源范围在安装或导入时已经确定，这里只修改密码本身。"
-                       : string.Empty),
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = 12,
-            Opacity = 0.7
-        });
+        layout.Children.Add(CreateDialogHint(
+            "仅保存记录：只更新本机加密保存的密码，不会连接数据库。"
+            + "适合你已经在别处改过密码、只想让程序记住新密码。"
+            + Environment.NewLine
+            + $"同步修改数据库密码：会通过 {productName} 真正修改密码；"
+            + "服务未运行时会临时启动，完成后再恢复为停止状态。"
+            + (isPostgreSql
+                ? Environment.NewLine + "PostgreSQL 的连接来源范围在安装或导入时已经确定，这里只修改密码本身。"
+                : string.Empty)));
 
-        var errorText = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = 12,
-            Visibility = Visibility.Collapsed
-        };
-        if (Application.Current.Resources.TryGetValue(
-                "SystemFillColorCriticalBrush",
-                out var criticalBrush) &&
-            criticalBrush is Brush brush)
-        {
-            errorText.Foreground = brush;
-        }
+        var errorText = CreateDialogErrorText();
 
         layout.Children.Add(errorText);
 
@@ -823,15 +790,12 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         }
 
         var service = _selectedItem.Model;
-        var storedPassword = _host.RedisService.GetConfiguredPassword(service);
+
+        // redis.conf 的读取是同步磁盘 IO，放到后台线程，避免打开对话框时卡住界面。
+        var storedPassword = await Task.Run(() => _host.RedisService.GetConfiguredPassword(service));
 
         var layout = new StackPanel { Spacing = 12 };
-        layout.Children.Add(new TextBlock
-        {
-            Text = $"Redis {service.Version} · 端口 {service.Port}",
-            FontSize = 12,
-            Opacity = 0.7
-        });
+        layout.Children.Add(CreateDialogHint($"Redis {service.Version} · 端口 {service.Port}"));
 
         if (!string.IsNullOrEmpty(storedPassword))
         {
@@ -840,7 +804,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
                 Header = "当前密码（来自 redis.conf）",
                 Text = storedPassword,
                 IsReadOnly = true,
-                FontFamily = new FontFamily("Consolas"),
+                FontFamily = CodeFontFamily,
                 TextWrapping = TextWrapping.Wrap
             };
             layout.Children.Add(passwordBox);
@@ -848,14 +812,9 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         }
         else
         {
-            layout.Children.Add(new TextBlock
-            {
-                Text = "当前没有设置密码（redis.conf 中没有 requirepass）。"
-                       + "只要能访问该端口的本机程序都可以直接连接，建议设置密码。",
-                TextWrapping = TextWrapping.Wrap,
-                FontSize = 12,
-                Opacity = 0.7
-            });
+            layout.Children.Add(CreateDialogHint(
+                "当前没有设置密码（redis.conf 中没有 requirepass）。"
+                + "只要能访问该端口的本机程序都可以直接连接，建议设置密码。"));
         }
 
         var currentPasswordBox = new PasswordBox
@@ -876,31 +835,14 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         layout.Children.Add(newPasswordBox);
         layout.Children.Add(confirmPasswordBox);
 
-        layout.Children.Add(new TextBlock
-        {
-            Text = "服务运行中：保存后立即生效，不需要重启。"
-                   + Environment.NewLine
-                   + "服务已停止：只写入 redis.conf，下次启动后生效。"
-                   + Environment.NewLine
-                   + "如果密码已在外部被修改，请填写“当前密码”后再保存。",
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = 12,
-            Opacity = 0.7
-        });
+        layout.Children.Add(CreateDialogHint(
+            "服务运行中：保存后立即生效，不需要重启。"
+            + Environment.NewLine
+            + "服务已停止：只写入 redis.conf，下次启动后生效。"
+            + Environment.NewLine
+            + "如果密码已在外部被修改，请填写“当前密码”后再保存。"));
 
-        var errorText = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = 12,
-            Visibility = Visibility.Collapsed
-        };
-        if (Application.Current.Resources.TryGetValue(
-                "SystemFillColorCriticalBrush",
-                out var criticalBrush) &&
-            criticalBrush is Brush brush)
-        {
-            errorText.Foreground = brush;
-        }
+        var errorText = CreateDialogErrorText();
 
         layout.Children.Add(errorText);
 
@@ -1127,6 +1069,25 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             : "两次输入的新密码不一致。";
     }
 
+    /// <summary>对话框里的说明文字：统一 12px + 次要文字色，不靠整体透明度模拟灰字。</summary>
+    private static TextBlock CreateDialogHint(string text) =>
+        new()
+        {
+            Text = text,
+            Style = (Style)Application.Current.Resources[AppConstants.DialogHintTextStyleKey]
+        };
+
+    /// <summary>对话框里的错误文字：默认隐藏，校验失败时由调用方填入文本并显示。</summary>
+    private static TextBlock CreateDialogErrorText() =>
+        new()
+        {
+            Style = (Style)Application.Current.Resources[AppConstants.DialogErrorTextStyleKey],
+            Visibility = Visibility.Collapsed
+        };
+
+    private static FontFamily CodeFontFamily =>
+        (FontFamily)Application.Current.Resources[AppConstants.CodeFontFamilyKey];
+
     /// <summary>创建“复制密码”按钮，复制结果统一用浮动提示反馈。</summary>
     private static Button CreateCopyPasswordButton(string password)
     {
@@ -1173,17 +1134,19 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         ConfigEditorWindow.Show(_selectedItem.Model, configService);
     }
 
-    private void ViewLogsButton_Click(object sender, RoutedEventArgs e)
+    private async void ViewLogsButton_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedItem is null)
         {
             return;
         }
 
+        // MySQL / PostgreSQL / Redis 需要读取配置文件来确定日志路径，放到后台线程执行。
+        var logFiles = await Task.Run(() => _host.ServiceManager.GetLogFiles(_selectedItem.Model));
         var window = new LogViewerWindow(
             _definition?.DisplayName ?? _selectedItem.DisplayName,
             _selectedItem.Model,
-            _host.ServiceManager.GetLogFiles(_selectedItem.Model));
+            logFiles);
         window.Activate();
     }
 

@@ -1643,7 +1643,8 @@ public sealed class MySqlService : IConfigService
                 }
             }
 
-            if (await CanConnectAsync(service.Port, 500, cancellationToken))
+            // 轮询运行在后台，ConfigureAwait(false) 避免每 250ms 一次的回调切回 UI 线程。
+            if (await CanConnectAsync(service.Port, 500, cancellationToken).ConfigureAwait(false))
             {
                 return (true, null);
             }
@@ -1658,7 +1659,8 @@ public sealed class MySqlService : IConfigService
                     $"也没有检测到端口 {service.Port} 监听，已提前停止等待。");
             }
 
-            await Task.Delay(AppConstants.MySqlStartupLogPollIntervalMilliseconds, cancellationToken);
+            await Task.Delay(AppConstants.MySqlStartupLogPollIntervalMilliseconds, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         return (false, $"等待 {timeoutMilliseconds / 1000} 秒后仍未检测到 MySQL 监听端口 {service.Port}。");
@@ -2207,7 +2209,7 @@ public sealed class MySqlService : IConfigService
     /// <summary>
     /// 确保安装目录内存在 tmp 目录，并让 my.ini 的 [mysqld] 段声明 tmpdir。
     /// 用户已经显式设置 tmpdir 时不覆盖（避免改动用户意图），但目录仍会创建。
-    /// 对旧版本安装的实例也会在下次启动时补齐，保证临时文件不落到系统临时目录。
+    /// 本地导入的实例缺少 tmpdir 时也会在启动时补齐，保证临时文件不落到系统临时目录。
     /// </summary>
     private async Task EnsureLocalTempAsync(InstalledService service)
     {

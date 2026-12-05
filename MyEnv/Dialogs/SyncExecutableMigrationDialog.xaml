@@ -34,7 +34,7 @@
                 <TextBlock Style="{StaticResource MetaLabelStyle}" Text="MyEnv.exe 将移动到" />
                 <TextBlock
                     x:Name="TargetExecutableText"
-                    FontFamily="Consolas"
+                    FontFamily="{StaticResource CodeFontFamily}"
                     FontSize="12"
                     IsTextSelectionEnabled="True"
                     TextWrapping="Wrap" />

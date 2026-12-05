@@ -237,7 +237,9 @@ public static class AppRelocationService
     /// 安排“应用退出后迁移 exe”。成功后辅助进程会一直等待当前进程结束。
     /// sourceDescription 会写进计划文件，供下载页显示是哪个安装任务触发了迁移。
     /// </summary>
-    public static OperationResult Schedule(string newDataRoot, string? sourceDescription = null)
+    public static async Task<OperationResult> ScheduleAsync(
+        string newDataRoot,
+        string? sourceDescription = null)
     {
         string targetExecutable;
         try
@@ -261,7 +263,7 @@ public static class AppRelocationService
         }
 
         // 上一次未完成的计划如果还在，先取消，避免两个辅助进程同时移动同一个 exe。
-        var cancelResult = CancelPendingRelocation();
+        var cancelResult = await CancelPendingRelocationAsync();
         if (!cancelResult.Success)
         {
             return cancelResult;
@@ -415,8 +417,9 @@ public static class AppRelocationService
     /// <summary>
     /// 取消尚未执行的 exe 迁移。用户再次修改数据根目录时必须调用，
     /// 否则旧计划会在退出后把 exe 搬到已经不再使用的位置。
+    /// 结束辅助进程并等待其退出可能耗时数秒，异步执行避免阻塞界面。
     /// </summary>
-    public static OperationResult CancelPendingRelocation()
+    public static async Task<OperationResult> CancelPendingRelocationAsync()
     {
         var planPath = PlanFilePath;
         var plan = TryReadPlan(planPath);
@@ -433,7 +436,18 @@ public static class AppRelocationService
             {
                 using var process = Process.GetProcessById(plan.HelperProcessId);
                 process.Kill(entireProcessTree: true);
-                process.WaitForExit(AppConstants.ProcessStopWaitMilliseconds);
+
+                // 等待旧辅助进程完全退出，避免它仍在监听当前进程退出。
+                // 超时也继续往下走：进程已被结束，删除计划后旧辅助进程不会再移动 exe。
+                using var timeout = new CancellationTokenSource(AppConstants.ProcessStopWaitMilliseconds);
+                try
+                {
+                    await process.WaitForExitAsync(timeout.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    AppLog.Warn("等待 exe 迁移辅助进程退出超时，继续清理迁移计划。");
+                }
             }
             catch (Exception ex)
             {

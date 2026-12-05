@@ -16,6 +16,7 @@
                 <Button
                     Margin="0,0,14,0"
                     VerticalAlignment="Top"
+                    AutomationProperties.Name="返回"
                     Click="BackButton_Click"
                     ToolTipService.ToolTip="返回"
                     Style="{StaticResource CardButtonStyle}">

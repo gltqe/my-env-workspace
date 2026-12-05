@@ -15,9 +15,7 @@ public static class AppConstants
     // 所有运行时数据默认集中在 exe 同级的 MyEnvHome 目录，方便整体备份或迁移。
     // 用户只能修改“数据根目录”，config/cache/logs/services/languages 都由它派生。
     public const string HomeFolderName = "MyEnvHome";
-    public const string MigrationStagingFolderName = "MyEnvHome.migrating";
     public const string DataRootPointerFileName = "data-root.json";
-    public const string LegacyConfigPointerFileName = "config-location.json";
 
     // 迁移 MyEnv.exe 时使用：计划文件放在旧 exe 旁边，由退出后运行的辅助进程读取；
     // 结果文件放在临时目录，下一次启动时读取并向用户提示迁移成功或失败。
@@ -34,15 +32,6 @@ public static class AppConstants
     public const string MySqlSetupDraftsFileName = "mysql-setup-drafts.json";
     public const string PostgreSqlSetupDraftsFileName = "postgresql-setup-drafts.json";
 
-    // 菜单组件清单版本：旧版本保存的设置里没有这个字段（按 0 处理）。
-    // 升到 2 时把当时新支持的 Redis 加入已启用服务列表；升到 3 时加入 PostgreSQL；
-    // 升到 4 时把新支持的 JavaScript 加入已启用语言列表。
-    // 只迁移一次，迁移后用户手动关闭某个组件菜单不会被下次启动重新打开。
-    // 历史版本号用于逐级迁移：升级时只补入本次新增的组件，不能把用户之前关闭的旧组件重新打开。
-    public const int MenuCatalogVersionRedis = 2;
-    public const int MenuCatalogVersionPostgreSql = 3;
-    public const int MenuCatalogVersionJavaScript = 4;
-    public const int MenuCatalogVersion = MenuCatalogVersionJavaScript;
     public const string CacheFolderName = "cache";
     public const string LogsFolderName = "logs";
 
@@ -54,10 +43,6 @@ public static class AppConstants
     public const int ArchiveRetentionOneHundredFiftyDays = 150;
     public const string ServicesFolderName = "services";
     public const string LanguagesFolderName = "languages";
-
-    // 旧版本曾用目录联接规避 Nginx 中文路径问题；现在仅保留路径常量用于卸载时清理遗留联接。
-    public const string LocalDataFolderName = "MyEnv";
-    public const string RuntimeLinksFolderName = "links";
 
     // 窗口尺寸
     public const int DefaultWindowWidth = 1280;
@@ -326,6 +311,11 @@ public static class AppConstants
 
     // App.xaml 中“滚动条跨满整个末端”的 ScrollViewer 样式键。
     public const string FullLengthScrollViewerStyleKey = "FullLengthScrollViewerStyle";
+
+    // App.xaml 中共用的文字样式 / 字体资源键，代码创建界面元素时按主题资源引用。
+    public const string DialogHintTextStyleKey = "DialogHintTextStyle";
+    public const string DialogErrorTextStyleKey = "DialogErrorTextStyle";
+    public const string CodeFontFamilyKey = "CodeFontFamily";
 
     // 配置编辑器：输入停顿后再重新着色，避免每敲一个字符都全量扫描。
     public const int ConfigHighlightDebounceMilliseconds = 180;

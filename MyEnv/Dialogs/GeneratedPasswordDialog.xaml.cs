@@ -37,11 +37,11 @@ public sealed partial class GeneratedPasswordDialog : ContentDialog
     {
         if (TryCopyPassword(out var error))
         {
-            ShowStatus("已复制到剪贴板。");
+            ShowStatus("已复制到剪贴板。", isError: false);
         }
         else
         {
-            ShowStatus(error);
+            ShowStatus(error, isError: true);
         }
     }
 
@@ -55,7 +55,7 @@ public sealed partial class GeneratedPasswordDialog : ContentDialog
         }
 
         args.Cancel = true;
-        ShowStatus(error);
+        ShowStatus(error, isError: true);
         PasswordTextBox.SelectAll();
         PasswordTextBox.Focus(FocusState.Programmatic);
     }
@@ -80,9 +80,13 @@ public sealed partial class GeneratedPasswordDialog : ContentDialog
         }
     }
 
-    private void ShowStatus(string message)
+    /// <summary>显示复制结果：成功用绿色，失败用错误色，一眼区分两种状态。</summary>
+    private void ShowStatus(string message, bool isError)
     {
         StatusText.Text = message;
+        StatusText.Foreground = ThemeBrushes.Resolve(
+            StatusText,
+            isError ? ThemeBrushes.StatusCriticalBrush : ThemeBrushes.StatusSuccessBrush);
         StatusText.Visibility = Visibility.Visible;
     }
 }

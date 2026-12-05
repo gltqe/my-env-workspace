@@ -147,40 +147,4 @@ public static class FileSystemHelper
         return candidate.StartsWith(root, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// 读取目录联接（Junction）指向的目标路径。普通目录或读取失败时返回 null。
-    /// 即使目标目录已被删除，这个信息仍然可读，便于清理悬空的联接。
-    /// </summary>
-    public static string? GetJunctionTarget(string path)
-    {
-        try
-        {
-            return new DirectoryInfo(path).LinkTarget;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// 删除目录联接本身。只对 ReparsePoint 生效，绝不会递归删除联接指向的真实目录。
-    /// </summary>
-    public static void TryDeleteJunction(string linkPath)
-    {
-        try
-        {
-            if (GetJunctionTarget(linkPath) is null)
-            {
-                return;
-            }
-
-            // 对 Junction 使用非递归删除，只会移除链接本身。
-            Directory.Delete(linkPath, recursive: false);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn($"清理目录联接失败：{linkPath}，{ex.Message}");
-        }
-    }
 }

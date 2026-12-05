@@ -40,6 +40,7 @@ public sealed partial class MainWindow : Window
     private HotkeySetting? _appliedHotkey;
     private NavigationViewItem? _downloadsNavItem;
     private uint _showWindowMessage;
+    private string? _menuSignature;
     private bool _suppressSelectionChange;
     private bool _isExiting;
     private bool _isStoppingServicesOnExit;
@@ -237,6 +238,7 @@ public sealed partial class MainWindow : Window
     {
         var currentTag = GetCurrentPageTag();
         var settings = _host.Repository.Settings;
+        _menuSignature = BuildMenuSignature(settings);
 
         _suppressSelectionChange = true;
         Navigation.MenuItems.Clear();
@@ -559,8 +561,26 @@ public sealed partial class MainWindow : Window
         UpdateAppName();
         _themeService.Apply(settings);
         ApplyHotkeyIfChanged(settings.ToggleWindowHotkey);
-        BuildMenu();
+
+        // 只有影响菜单结构的设置变化时才重建菜单。
+        // 窗口尺寸、主题等改动会频繁触发 SettingsChanged，重建菜单会闪烁并丢失展开状态。
+        if (!string.Equals(BuildMenuSignature(settings), _menuSignature, StringComparison.Ordinal))
+        {
+            BuildMenu();
+        }
     }
+
+    /// <summary>
+    /// 菜单内容只由“服务顺序 / 启用的服务 / 语言顺序 / 启用的语言”决定，
+    /// 把它们拼成一个签名用于判断是否需要重建。
+    /// </summary>
+    private static string BuildMenuSignature(AppSettings settings) =>
+        string.Join(
+            '\u001F',
+            string.Join(',', settings.ServiceOrder),
+            string.Join(',', settings.EnabledServiceIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase)),
+            string.Join(',', settings.LanguageOrder),
+            string.Join(',', settings.EnabledLanguageIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase)));
 
     /// <summary>
     /// 安装、卸载或迁移数据后触发。事件可能来自后台线程，
@@ -807,6 +827,12 @@ public sealed partial class MainWindow : Window
 
         if (_windowMessageRouter.Initialize(handle))
         {
+            // 只把单实例唤醒消息加入白名单，其余窗口消息不会进入事件分发。
+            if (_showWindowMessage != 0)
+            {
+                _windowMessageRouter.WatchMessage(_showWindowMessage);
+            }
+
             _windowMessageRouter.MessageReceived += OnWindowMessage;
         }
 

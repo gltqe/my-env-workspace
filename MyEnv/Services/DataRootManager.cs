@@ -85,12 +85,7 @@ public sealed class DataRootManager
         {
             try
             {
-                var entries = Directory
-                    .EnumerateFileSystemEntries(target)
-                    .Where(entry => !IsDataRootPointer(entry))
-                    .ToList();
-
-                if (entries.Count > 0)
+                if (Directory.EnumerateFileSystemEntries(target).Any())
                 {
                     return new DataRootChangeOutcome(
                         false,
@@ -173,7 +168,7 @@ public sealed class DataRootManager
 
         // 之前可能已经安排过一次 exe 迁移，但用户又改了数据根目录。
         // 旧计划指向的目录已经作废，必须先取消，否则退出后 exe 会被搬到错误的位置。
-        var cancelResult = AppRelocationService.CancelPendingRelocation();
+        var cancelResult = await AppRelocationService.CancelPendingRelocationAsync();
         if (!cancelResult.Success)
         {
             return new DataRootChangeOutcome(false, cancelResult.Message);
@@ -188,7 +183,7 @@ public sealed class DataRootManager
         var relocationScheduled = false;
         if (needsExecutableMove)
         {
-            var scheduleResult = AppRelocationService.Schedule(
+            var scheduleResult = await AppRelocationService.ScheduleAsync(
                 target,
                 executableRelocationSource);
             if (scheduleResult.Success)
@@ -223,14 +218,6 @@ public sealed class DataRootManager
             relocationScheduled,
             targetExecutable);
     }
-
-    /// <summary>
-    /// 旧版会在默认 MyEnvHome 下留下 data-root.json 指针文件，它表示“数据在别处”。
-    /// 判断目录是否为空时要忽略它，否则升级后永远无法切回默认目录。
-    /// 新版指针位于 exe 同级，不在目标目录内。
-    /// </summary>
-    private static bool IsDataRootPointer(string path) =>
-        AppPaths.PathsEqual(path, AppPaths.LegacyDataRootPointerFilePath);
 
     /// <summary>
     /// 数据整体搬走后，已激活 Java 的安装路径发生了变化，

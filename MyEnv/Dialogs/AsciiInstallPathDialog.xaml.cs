@@ -149,13 +149,14 @@ public sealed partial class AsciiInstallPathDialog : ContentDialog
     private void UpdateChoicePanels()
     {
         // StackPanel 不是 Control，没有 IsEnabled；用命中测试和透明度表示该选项当前未选中。
+        // 0.75 既能明显区分未选中状态，又保证文字仍然可读。
         var customSelected = CustomDirectoryRadioButton.IsChecked == true;
         CustomDirectoryPanel.IsHitTestVisible = customSelected;
-        CustomDirectoryPanel.Opacity = customSelected ? 1 : 0.55;
+        CustomDirectoryPanel.Opacity = customSelected ? 1 : 0.75;
 
         var migrateSelected = MigrateDataRootRadioButton.IsChecked == true;
         MigrateDataRootPanel.IsHitTestVisible = migrateSelected;
-        MigrateDataRootPanel.Opacity = migrateSelected ? 1 : 0.55;
+        MigrateDataRootPanel.Opacity = migrateSelected ? 1 : 0.75;
     }
 
     private async void ChooseInstallParentButton_Click(object sender, RoutedEventArgs e)
@@ -434,10 +435,8 @@ public sealed partial class AsciiInstallPathDialog : ContentDialog
 
         try
         {
-            // 旧版指针文件不算数据；升级后的默认 MyEnvHome 里可能只剩它。
             if (Directory.Exists(target) &&
-                Directory.EnumerateFileSystemEntries(target).Any(entry =>
-                    !AppPaths.PathsEqual(entry, AppPaths.LegacyDataRootPointerFilePath)))
+                Directory.EnumerateFileSystemEntries(target).Any())
             {
                 error = $"所选目录下已经存在非空的 MyEnvHome：{target}。"
                         + "请选择其他目录，或先把该 MyEnvHome 备份并移走。";

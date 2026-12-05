@@ -1,3 +1,5 @@
+using System.IO;
+using MyEnv.Core;
 using MyEnv.Models;
 using MyEnv.Services.ConfigEditing;
 
@@ -20,6 +22,21 @@ public interface IServiceModule
     string GetExecutableFileName(InstalledService service);
 
     Task<bool> IsRunningAsync(InstalledService service);
+
+    /// <summary>
+    /// 批量检查运行状态时使用的进程名（可执行文件名去掉扩展名）。
+    /// 各组件都是按进程名匹配，默认实现即可满足，特殊组件可以覆盖。
+    /// </summary>
+    string GetProcessName(InstalledService service) =>
+        Path.GetFileNameWithoutExtension(GetExecutableFileName(service));
+
+    /// <summary>
+    /// 用共享的进程快照判断服务是否在运行。
+    /// 列表页同一轮要刷新多个版本，共享快照可以避免每个版本都做一次全量进程枚举。
+    /// 只用于展示状态；启动 / 停止等关键操作仍然使用 IsRunningAsync 实时判断。
+    /// </summary>
+    bool IsRunning(InstalledService service, ProcessSnapshot snapshot) =>
+        snapshot.IsRunningInDirectory(GetProcessName(service), service.InstallPath);
 
     Task<OperationResult> StartAsync(InstalledService service);
 

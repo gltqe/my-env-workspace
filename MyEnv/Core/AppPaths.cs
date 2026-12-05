@@ -28,45 +28,8 @@ public static class AppPaths
     public static string DataRootPointerFilePath =>
         Path.Combine(AppDirectory, AppConstants.DataRootPointerFileName);
 
-    /// <summary>
-    /// 旧版指针文件：曾经放在默认 MyEnvHome 内。启动时仍会读取一次，
-    /// 成功读取后自动迁移到 exe 同级，并清理旧的指针目录。
-    /// </summary>
-    public static string LegacyDataRootPointerFilePath =>
-        Path.Combine(DefaultHomeDirectory, AppConstants.DataRootPointerFileName);
-
-    public static string DefaultConfigDirectory => GetConfigDirectory(DefaultHomeDirectory);
-
-    public static string DefaultCacheDirectory => GetCacheDirectory(DefaultHomeDirectory);
-
+    /// <summary>默认数据根目录下的日志目录，应用初始化完成前作为日志的保底位置。</summary>
     public static string DefaultLogDirectory => GetLogDirectory(DefaultHomeDirectory);
-
-    public static string DefaultServicesRoot => GetServicesRoot(DefaultHomeDirectory);
-
-    public static string DefaultLanguagesRoot => GetLanguagesRoot(DefaultHomeDirectory);
-
-    // 以下是旧版（数据直接放在 exe 同级）的路径，只在升级迁移时读取。
-    public static string LegacyConfigPointerFilePath =>
-        Path.Combine(AppDirectory, AppConstants.LegacyConfigPointerFileName);
-
-    public static string LegacyConfigDirectory =>
-        Path.Combine(AppDirectory, AppConstants.DefaultConfigFolderName);
-
-    public static string LegacyServicesRoot =>
-        Path.Combine(AppDirectory, AppConstants.ServicesFolderName);
-
-    public static string LegacyLanguagesRoot =>
-        Path.Combine(AppDirectory, AppConstants.LanguagesFolderName);
-
-    public static string LegacyCacheDirectory =>
-        Path.Combine(LegacyConfigDirectory, AppConstants.CacheFolderName);
-
-    public static string LegacyLogDirectory =>
-        Path.Combine(LegacyConfigDirectory, AppConstants.LogsFolderName);
-
-    /// <summary>迁移旧目录时使用的临时目录，成功后整体改名为 MyEnvHome。</summary>
-    public static string MigrationStagingDirectory =>
-        Path.Combine(AppDirectory, AppConstants.MigrationStagingFolderName);
 
     public static string GetConfigDirectory(string dataRoot) =>
         Path.Combine(dataRoot, AppConstants.DefaultConfigFolderName);

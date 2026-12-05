@@ -26,7 +26,7 @@
                     <TextBlock Style="{StaticResource MetaLabelStyle}" Text="当前位置" />
                     <TextBlock
                         x:Name="CurrentRootText"
-                        FontFamily="Consolas"
+                        FontFamily="{StaticResource CodeFontFamily}"
                         FontSize="12"
                         IsTextSelectionEnabled="True"
                         TextWrapping="Wrap" />
@@ -35,7 +35,7 @@
                     <TextBlock Style="{StaticResource MetaLabelStyle}" Text="迁移到" />
                     <TextBlock
                         x:Name="TargetRootText"
-                        FontFamily="Consolas"
+                        FontFamily="{StaticResource CodeFontFamily}"
                         FontSize="12"
                         IsTextSelectionEnabled="True"
                         TextWrapping="Wrap" />
@@ -70,7 +70,7 @@
                 <TextBlock Style="{StaticResource MetaLabelStyle}" Text="MyEnv.exe 的新位置" />
                 <TextBlock
                     x:Name="TargetExecutableText"
-                    FontFamily="Consolas"
+                    FontFamily="{StaticResource CodeFontFamily}"
                     FontSize="12"
                     IsTextSelectionEnabled="True"
                     TextWrapping="Wrap" />

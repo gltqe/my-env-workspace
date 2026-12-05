@@ -187,7 +187,7 @@ public sealed class InstallJobManager
             }
 
             job.Progress = info;
-            JobProgressChanged?.Invoke(this, job);
+            RaiseProgress(job);
         });
 
         try
@@ -260,7 +260,34 @@ public sealed class InstallJobManager
         }
     }
 
-    private void RaiseState(InstallJob job) => JobStateChanged?.Invoke(this, job);
+    /// <summary>
+    /// 通知订阅者任务状态变化。
+    /// Run 是 async void，订阅者异常若直接抛出会终止进程，
+    /// 这里兜底捕获，只掉一次通知，不影响安装任务本身。
+    /// </summary>
+    private void RaiseState(InstallJob job)
+    {
+        try
+        {
+            JobStateChanged?.Invoke(this, job);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"派发安装状态通知失败：{ex.Message}");
+        }
+    }
+
+    private void RaiseProgress(InstallJob job)
+    {
+        try
+        {
+            JobProgressChanged?.Invoke(this, job);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"派发安装进度通知失败：{ex.Message}");
+        }
+    }
 
     /// <summary>任务可能在后台线程结束；Toast 控件只能在 UI 线程操作。</summary>
     private static void ShowToast(string message, InfoBarSeverity severity)

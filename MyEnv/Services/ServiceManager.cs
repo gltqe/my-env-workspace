@@ -39,6 +39,28 @@ public sealed class ServiceManager
     public Task<bool> IsRunningAsync(InstalledService service) =>
         _modules.Find(service)?.IsRunningAsync(service) ?? Task.FromResult(false);
 
+    /// <summary>
+    /// 一次性检查多个服务的运行状态，返回“安装记录 Id → 是否运行”。
+    /// 所有版本共享同一份进程快照，避免列表页每轮刷新都按版本重复枚举系统进程。
+    /// </summary>
+    public Task<IReadOnlyDictionary<string, bool>> GetRunningStatesAsync(
+        IReadOnlyList<InstalledService> services) =>
+        Task.Run<IReadOnlyDictionary<string, bool>>(() =>
+        {
+            var entries = services
+                .Select(service => (Service: service, Module: _modules.Find(service)))
+                .ToList();
+
+            var snapshot = ProcessSnapshot.Capture(
+                entries
+                    .Where(entry => entry.Module is not null)
+                    .Select(entry => entry.Module!.GetProcessName(entry.Service)));
+
+            return entries.ToDictionary(
+                entry => entry.Service.Id,
+                entry => entry.Module is not null && entry.Module.IsRunning(entry.Service, snapshot));
+        });
+
     public Task<OperationResult> StartAsync(InstalledService service) =>
         _modules.Find(service)?.StartAsync(service)
         ?? Task.FromResult(OperationResult.Fail("该服务暂未支持启动操作。"));

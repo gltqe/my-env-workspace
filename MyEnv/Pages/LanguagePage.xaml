@@ -79,10 +79,10 @@
                                     Spacing="6"
                                     Visibility="{x:Bind IsActive, Converter={StaticResource BoolToVisibility}, Mode=OneWay}">
                                     <Ellipse
-                                        Width="6"
-                                        Height="6"
+                                        Width="8"
+                                        Height="8"
                                         VerticalAlignment="Center"
-                                        Fill="{x:Bind IsActive, Converter={StaticResource ActiveStateBrush}, Mode=OneWay}" />
+                                        Fill="{ThemeResource SystemFillColorSuccessBrush}" />
                                     <TextBlock
                                         FontSize="12"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -100,7 +100,7 @@
                     Spacing="6"
                     Visibility="Collapsed">
                     <FontIcon
-                        FontSize="24"
+                        FontSize="28"
                         Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                         Glyph="&#xE7B8;" />
                     <TextBlock
@@ -169,8 +169,8 @@
                                         Visibility="Collapsed">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
                                             <Ellipse
-                                                Width="7"
-                                                Height="7"
+                                                Width="8"
+                                                Height="8"
                                                 VerticalAlignment="Center"
                                                 Fill="{ThemeResource SystemFillColorSuccessBrush}" />
                                             <TextBlock

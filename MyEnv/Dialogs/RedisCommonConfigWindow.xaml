@@ -25,9 +25,7 @@
                 <Image Width="18" Height="18" Source="Assets/app.png" />
                 <TextBlock
                     x:Name="TitleBarText"
-                    VerticalAlignment="Center"
-                    FontSize="12"
-                    FontWeight="SemiBold"
+                    Style="{StaticResource WindowTitleTextStyle}"
                     Text="Redis 常用配置" />
             </StackPanel>
         </Grid>
@@ -88,9 +86,10 @@
                                 <Button
                                     x:Name="CheckPortButton"
                                     Grid.Column="1"
+                                    VerticalAlignment="Stretch"
                                     Click="CheckPortButton_Click"
                                     Content="检测"
-                                    VerticalAlignment="Stretch" />
+                                    Style="{StaticResource CardButtonStyle}" />
                             </Grid>
                             <TextBlock
                                 x:Name="PortCheckResultText"
@@ -106,7 +105,7 @@
                             </StackPanel>
                             <TextBox
                                 x:Name="PasswordTextBox"
-                                FontFamily="Consolas"
+                                FontFamily="{StaticResource CodeFontFamily}"
                                 TextWrapping="Wrap" />
                         </StackPanel>
 
@@ -213,9 +212,10 @@
                                 Visibility="Collapsed" />
                             <Button
                                 x:Name="AddRdbRuleButton"
+                                HorizontalAlignment="Left"
                                 Click="AddRdbRuleButton_Click"
                                 Content="新增规则"
-                                HorizontalAlignment="Left" />
+                                Style="{StaticResource CardButtonStyle}" />
                         </StackPanel>
                     </Grid>
                 </Border>
