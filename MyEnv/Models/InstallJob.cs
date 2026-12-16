@@ -20,7 +20,8 @@ public sealed class InstallJob
 
     public required SupportedVersion Version { get; init; }
 
-    public required InstallSourceSelection Source { get; init; }
+    /// <summary>任务开始时冻结的下载包信息，暂停、继续或重试都沿用同一地址。</summary>
+    public required InstallPackage Package { get; init; }
 
     /// <summary>组件专用安装选项；没有专用选项的组件为 null。</summary>
     public ComponentInstallOptions? InstallOptions { get; init; }

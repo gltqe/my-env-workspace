@@ -53,27 +53,14 @@ public sealed class PostgreSqlServiceModule : IServiceModule
     public IReadOnlyList<LogFileInfo> GetLogFiles(InstalledService service) =>
         _service.GetLogFiles(service);
 
-    public string? ValidateInstallOptions(
-        InstallSourceSelection source,
-        ComponentInstallOptions? options)
+    public string? ValidateInstallOptions(ComponentInstallOptions? options)
     {
         var postgreSqlOptions = options as PostgreSqlInstallOptions;
-
-        // 超级用户名校验不区分是否首次初始化：本地导入已有 data 时，
-        // 填写的名称会作为该实例现有账号记录下来。
         if (postgreSqlOptions is not null &&
             PostgreSqlService.ValidateSuperUserName(postgreSqlOptions.SuperUserName)
                 is string userNameError)
         {
             return userNameError;
-        }
-
-        // 本地导入的目录如果已经有 data，会沿用原密码，不需要强制填写。
-        var needsInitialization = source.Kind != InstallSourceKind.Local
-                                  || !PostgreSqlService.HasInitializedData(source.Location);
-        if (!needsInitialization)
-        {
-            return null;
         }
 
         return postgreSqlOptions is not null

@@ -330,6 +330,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
                             <StackPanel>
@@ -371,6 +372,18 @@
                                     x:Name="EnvValue4Text"
                                     Style="{StaticResource MetaValueStyle}"
                                     Text="-" />
+                            </StackPanel>
+                            <StackPanel
+                                x:Name="ActiveJavaSourcePanel"
+                                Grid.Row="3"
+                                Grid.ColumnSpan="2">
+                                <TextBlock
+                                    Style="{StaticResource MetaLabelStyle}"
+                                    Text="当前生效来源" />
+                                <TextBlock
+                                    x:Name="ActiveJavaSourceText"
+                                    Style="{StaticResource MetaValueStyle}"
+                                    Text="未设置" />
                             </StackPanel>
                         </Grid>
                     </StackPanel>

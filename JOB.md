@@ -73,6 +73,49 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `ViewModels/*` | 版本列表项、安装进度、配置文件列表项、菜单设置项 |
 | `MainWindow` | 导航、标题栏、托盘、快捷键、关闭行为、主题协调 |
 
+## 最新变更（第五十二轮，2026-12-16）
+
+- **GitHub 代理默认开启**：`AppSettings.UseGitHubDownloadProxy` 默认值改为 `true`（旧 `settings.json` 中已保存的显式 `false` 保持不变）。
+- **“下载与代理”更名“下载配置”**：设置页第二侧栏、卡片标题、启动失败提示以及 README / README_EN / `docs/catalog-format.md` 中的引用统一更名。
+- **清单设置直达下载配置**：`SettingsSection` 枚举补齐 `Cache` / `Download` 并新增 `SettingsPageParameter`；安装页“清单设置”按钮调用 `MainWindow.NavigateToSettings(SettingsSection.Download)`，设置页通过导航参数在加载完成后定位并滚动到“下载配置”卡片；已在设置页时直接调用 `SettingsPage.NavigateToSection`。
+- **Java 图标本地化**：新增 `Assets/java.ico`（java.com favicon，Java 语言菜单单元图标）、`Assets/oraclejdk.ico`（oracle.com favicon）、`Assets/zulujdk.png`（azul.com favicon）；`MainWindow` 中 Java 二级父菜单改用语言单元自身图标（不再复用 OpenJDK 图标），`ComponentCatalog` 为 OracleJDK / ZuluJDK 绑定各自图标，OpenJDK 保持 `openjdk.ico`。
+- **验证**：`dotnet build MyEnv/MyEnv.csproj -c Debug -r win-x64 -p:Platform=x64 --nologo` 通过（0 错误，仅既有 MSB3774 警告）。
+
+## 最新变更（第五十一轮，2026-12-15）
+
+**在线版本清单、Java 三来源、按需提权、删除本地导入与安装页重构**
+
+- **在线版本清单**：
+  - 版本号与下载地址从 `ComponentCatalog` 全部迁移到 `catalog/download-catalog.json`（固定 v1：`schemaVersion` + `components[].id/versions[]`，版本条目 `version/downloadUrl/fileName/可选 npmVersion`），新增 `Models/DownloadCatalog.cs`、`Models/DownloadUrlResolver.cs`、`Models/InstallPackage.cs` 与 `Services/Catalog/CatalogService.cs`、`CatalogValidator.cs`、`CatalogCacheStore.cs`。
+  - 支持内置 GitHub / Gitee、自定义在线地址与本地 JSON 文件；启动先同步读 `config/download-catalog-cache.json`（放 `config` 而非 `cache`，避免被 `ArchiveCacheMaintenance` 清理），主窗口显示后后台刷新一次；刷新失败保留旧快照和缓存，首次无缓存提示重试 / 换源；换源先抓取校验候选，再写缓存和设置，失败回滚。
+  - 新增 GitHub 代理开关（默认关闭，代理站 `gh-proxy.com`）；只有 GitHub 主机地址走代理，安装包和 GitHub 清单共用；默认清单源 GitHub，切换后记住。
+- **删除本地导入与旧数据清理**：
+  - 删除 `LocalImportDialog`（已备份到 `.trash/`）、`InstallSourceKind`、`LocalImportMode`、`InstallPhase.Importing`、`DownloadSourceType`、`IsInPlace`、`ConfigIsGenerated` 等本地导入 / 多来源概念与文案；`ArchiveInstaller` 只保留解压；本地版本检测器更名为 `InstalledVersionDetector`；`InstallJob` 改用冻结的 `InstallPackage`，暂停 / 继续 / 重试沿用同一 URL 与缓存键。
+  - 新增 `Core/LegacyDataCleaner.cs` 与 `AppSettings.DataSchemaVersion`（当前 2）：加载安装记录前只读原始 JSON，删除 `isInPlace=true` 及已不存在的语言 ID 记录（只删记录不删磁盘目录），清理指向被移除记录或旧受管 `languages/java/...` 的运行时状态和用户环境变量，幂等且失败下次启动重试。
+- **Java 三来源**：新增 `java-openjdk` / `java-oracle` / `java-zulu` 三个语言 ID 与模块，共享唯一 `JAVA_HOME` / 用户 PATH；语言菜单单元仍用 `java` 作为顶层键，左侧渲染为不可直接选中、可展开的父项，子项顺序 OpenJDK → OracleJDK → ZuluJDK，支持重建菜单保留展开状态和递归展开祖先。
+- **按需管理员权限**：
+  - 新增 `Core/AccessGuard.cs`（无副作用探测目录 / 文件 / HKCU Environment 可写性，不预建目标目录）、`Services/ElevationService.cs`、`Models/NavigationRoute.cs`、`Core/StartupOptions.cs`、`Core/NativeMessageBox.cs`；替换并删除会创建目录的 `FileSystemHelper.CanWriteDirectory`。
+  - `app.manifest` 保持默认 `asInvoker`。启动顺序：解析内部参数 → `--wait-for-pid` 等待旧进程退出 → 单实例互斥 → 完成待执行迁移 → 只读解析数据根并预检权限（不可写且未提权时原生 MessageBox 询问，同意后无路权重启）→ 创建 AppHost 与主窗口 → 恢复路由 → 后台刷新清单。提权参数为 `--wait-for-pid`、`--elevated-restart`、`--route`；仅同意启动新进程成功后才 `ShutdownForElevation` 退出，跳过托盘拦截、停服和关闭确认。
+  - 安装（选项确定后、创建任务前）、卸载服务 / 语言、启停服务、改端口 / 进程名 / 密码、常用配置、打开配置编辑器、切换环境变量、迁移数据根目录、迁移程序位置均已接入权限预检；路由仅支持 `install:/service:/language:/settings`，重启只回原主页面，不自动重放操作、不恢复弹窗或表单；UAC 取消（1223）静默留在原实例。
+- **安装页重构**：页头 / 清单状态卡片（来源、时间、网络 / 本地文件 / 缓存、刷新与错误）、空态 / 搜索 / 筛选 / 分页、版本行下载主机与代理展示、热刷新合并任务、Java 家族激活提示；取消全部“推荐”字段与标签。
+- **文档**：新增 `docs/catalog-format.md`（字段表、示例、兼容约定、校验规则、发布方法）；`README.md`、`README_EN.md` 同步更新在线清单、GitHub 代理、按需提权、Java 三来源与新安装页说明，删除本地导入和旧来源描述。
+- **验证**：`dotnet build MyEnv/MyEnv.csproj -c Debug -p:Platform=x64 --nologo -v minimal` 通过（0 错误，仅剩环境既有 MSB3774 警告）；`catalog/download-catalog.json` 结构与重复校验通过。
+- **外部清单核验（补全）**：逐条请求官方下载地址确认可下载为 ZIP，并用 Range 读取 ZIP 内 `release` 元数据与实际 `bin/java.exe` 路径核对版本：
+  - OracleJDK 加入 25.0.5 / 21.0.12.1 / 17.0.12（官方公开直链）；8 / 11 的官方 ZIP 下载链接需要 Oracle 登录，按要求不加入清单。
+  - ZuluJDK 加入 25.0.5.1 / 21.0.13.1 / 17.0.21.1 / 11.0.33.1 / 8.0.514；ZIP 顶层均为单一目录，检测器对 JDK 8 的 `1.8.0_514` 已规范化为 `8.0.514`。
+- **仍需人工验证**：权限提权重启（同意 / 取消 UAC / 已提权拒绝 / 启动前数据根不可写）、Java 三来源菜单与安装切换、清单换源与代理、旧数据清理等 UI 流程。
+- **补充修正**：`LanguagePage` 环境卡片增加“当前生效来源”（按 `ActiveJavaPath` 反查来源与版本）；安装完成后的“立即切换”提示带具体 JDK 来源名，并在切换环境前预检 HKCU Environment；安装页遵循“先冻结 `InstallPackage` 再权限预检”；下载页继续 / 失败重试与安装页继续前均预检权限。
+- **补充验证**：临时逻辑测试工程全部通过，覆盖实际 `catalog/download-catalog.json` 解析（8 组件 / 47 版本）、清单校验拒绝场景、GitHub 代理解析、`InstallPackage` 冻结、路由 / 启动参数、`AccessGuard` 无副作用探测、`AppPaths` 指针读取、`LegacyDataCleaner` 只删记录与幂等；实际下载解压 ZuluJDK 8 并运行 `java -version` 得到 `1.8.0_514`，与检测器 `8.0.514` 规范化一致。
+
+### 本轮关键决策与踩坑
+
+- 提权不能先释放 Mutex 再启动新进程：新进程带 `--wait-for-pid` 等待旧进程自然退出，再竞争单实例互斥量。
+- 提权退出使用专用标志，不触发托盘拦截、退出时停服和关闭确认；服务继续运行，下载断点与安装任务状态保留在数据目录。
+- 批处理类操作（如 404 处理）先探权限再执行；权限只按实际访问能力判断，不按 C 盘盘符一刀切；预检通过后实际执行偶发失败只显示普通错误，不再二次弹窗。
+- 清单缓存必须放在 `config/`；换源失败不能污染当前来源的 `LastError`，也不能留下半切换状态。
+- 安装任务在创建时冻结 `InstallPackage`（原始 / 最终 URL、展示名），后续切代理不影响已暂停 / 重试任务。
+- Java 三个来源共用同一组 `JAVA_HOME` / PATH，切换互斥；旧 `languages/java` 受管路径只做一次性环境清理，不迁移旧安装。
+
 ## 最新变更（第五十轮，2026-12-04）
 
 - **README 拆分中英文两个文件**：`README.md` 只保留中文，新增 `README_EN.md` 只保留英文；两个文件顶部各有语言切换链接（`[中文](README.md) · [English](README_EN.md)`），GitHub 默认展示中文版。

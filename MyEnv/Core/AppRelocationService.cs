@@ -207,17 +207,21 @@ public static class AppRelocationService
                 return OperationResult.Fail("无法确定当前 exe 所在目录。");
             }
 
-            if (!FileSystemHelper.CanWriteDirectory(
-                    Path.GetDirectoryName(targetExecutable)!,
-                    out var targetError))
+            var targetAccess = AccessGuard.CheckDirectoryWritable(Path.GetDirectoryName(targetExecutable)!);
+            if (!targetAccess.IsAllowed)
             {
-                return OperationResult.Fail($"目标位置不可写：{targetError}");
+                return OperationResult.Fail(targetAccess.RequiresElevation
+                    ? $"目标位置需要管理员权限才能写入：{targetAccess.Detail}"
+                    : $"目标位置不可写：{targetAccess.Detail}");
             }
 
             // 移动 exe 需要删除旧文件，因此旧目录也必须可写。
-            if (!FileSystemHelper.CanWriteDirectory(oldDirectory, out var oldError))
+            var oldAccess = AccessGuard.CheckDirectoryWritable(oldDirectory);
+            if (!oldAccess.IsAllowed)
             {
-                return OperationResult.Fail($"当前程序目录不可写，无法移动 exe：{oldError}");
+                return OperationResult.Fail(oldAccess.RequiresElevation
+                    ? $"当前程序目录需要管理员权限才能写入，无法移动 exe：{oldAccess.Detail}"
+                    : $"当前程序目录不可写，无法移动 exe：{oldAccess.Detail}");
             }
 
             if ((File.GetAttributes(AppPaths.ExecutablePath) & FileAttributes.ReadOnly) != 0)

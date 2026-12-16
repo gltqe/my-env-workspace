@@ -1,3 +1,4 @@
+using MyEnv.Models;
 using MyEnv.Modules;
 using MyEnv.Services;
 
@@ -46,6 +47,9 @@ public sealed class AppHost
     public InstallJobManager InstallJobManager { get; }
 
     /// <summary>数据根目录迁移的统一入口。</summary>
+    /// <summary>在线版本清单：启动读缓存、后台刷新和换源统一通过它完成。</summary>
+    public Services.Catalog.CatalogService CatalogService { get; }
+
     public DataRootManager DataRootManager { get; }
 
     private AppHost(
@@ -64,6 +68,7 @@ public sealed class AppHost
         MySqlSetupDraftStore mySqlSetupDrafts,
         PostgreSqlSetupDraftStore postgreSqlSetupDrafts,
         InstallJobManager installJobManager,
+        Services.Catalog.CatalogService catalogService,
         DataRootManager dataRootManager)
     {
         Repository = repository;
@@ -81,6 +86,7 @@ public sealed class AppHost
         MySqlSetupDrafts = mySqlSetupDrafts;
         PostgreSqlSetupDrafts = postgreSqlSetupDrafts;
         InstallJobManager = installJobManager;
+        CatalogService = catalogService;
         DataRootManager = dataRootManager;
     }
 
@@ -93,6 +99,9 @@ public sealed class AppHost
 
         var repository = new AppRepository();
         repository.Initialize();
+
+        var catalogService = new Services.Catalog.CatalogService(repository);
+        catalogService.InitializeFromCache();
 
         var portService = new PortService();
         var downloadService = new DownloadService();
@@ -125,7 +134,9 @@ public sealed class AppHost
         var npmRegistryService = new NpmRegistryService();
         var languageModules = new LanguageModuleRegistry(
         [
-            new JavaLanguageModule(javaEnvironmentService),
+            new JavaLanguageModule(ComponentCatalog.JavaOpenJdkId, javaEnvironmentService),
+            new JavaLanguageModule(ComponentCatalog.JavaOracleId, javaEnvironmentService),
+            new JavaLanguageModule(ComponentCatalog.JavaZuluId, javaEnvironmentService),
             new JavaScriptLanguageModule(javaScriptEnvironmentService)
         ]);
         var languageManager = new LanguageManager(repository, downloadService, languageModules);
@@ -154,6 +165,7 @@ public sealed class AppHost
             mySqlSetupDrafts,
             postgreSqlSetupDrafts,
             installJobManager,
+            catalogService,
             dataRootManager);
         return Current;
     }

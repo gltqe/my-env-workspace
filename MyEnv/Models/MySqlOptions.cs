@@ -6,7 +6,7 @@ namespace MyEnv.Models;
 /// </summary>
 public sealed class MySqlInstallOptions : ComponentInstallOptions
 {
-    /// <summary>首次初始化时设置的 root 密码。本地导入已有 data 目录时不会使用。</summary>
+    /// <summary>首次初始化时设置的 root 密码。</summary>
     public string RootPassword { get; init; } = string.Empty;
 
     /// <summary>root 账号允许的连接来源。</summary>

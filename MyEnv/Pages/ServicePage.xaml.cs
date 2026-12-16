@@ -297,14 +297,14 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         }
 
         // MySQL 的识别器读取 exe 版本资源，不会启动程序；其他组件才会运行版本命令。
-        var detector = LocalVersionDetectorRegistry.Find(ComponentId);
+        var detector = InstalledVersionDetectorRegistry.Find(ComponentId);
         if (detector is null)
         {
             ApplyFileVersionText(item, null, "当前组件没有配置版本识别器。");
             return;
         }
 
-        LocalVersionDetectionResult result;
+        InstalledVersionDetectionResult result;
         try
         {
             result = await detector.DetectAsync(_definition, item.Model.InstallPath, CancellationToken.None);
@@ -312,7 +312,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         catch (Exception ex)
         {
             AppLog.Warn($"读取 {item.DisplayName} 程序文件版本失败：{item.Model.InstallPath}，{ex.Message}");
-            result = new LocalVersionDetectionResult(null, ex.Message);
+            result = new InstalledVersionDetectionResult(null, ex.Message);
         }
 
         ApplyFileVersionText(item, result.Version, result.Detail);
@@ -394,10 +394,40 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         SavePortButton.IsEnabled = !running && !_isBusy;
     }
 
+    /// <summary>探测当前选中服务的安装目录是否可写，必要时再带上数据根目录。</summary>
+    private AccessCheckResult CheckSelectedServiceAccess(bool includeDataRoot = false)
+    {
+        if (_selectedItem is null)
+        {
+            return AccessCheckResult.Allowed;
+        }
+
+        var checks = new List<AccessCheckResult>
+        {
+            AccessGuard.CheckDirectoryWritable(_selectedItem.Model.InstallPath)
+        };
+
+        if (includeDataRoot)
+        {
+            checks.Add(AccessGuard.CheckDirectoryWritable(_host.Repository.DataRoot));
+        }
+
+        return AccessGuard.Combine(checks.ToArray());
+    }
+
     /// <summary>按当前主题刷新的状态色在 UpdateStatusVisuals 中以 ThemeBrushes 统一解析。</summary>
     private async void PrimaryActionButton_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedItem is null || _isBusy)
+        {
+            return;
+        }
+
+        // 启动会写入运行日志 / 临时文件，停止可能更新配置状态，先确认安装目录可写。
+        if (await ElevationService.EnsureAccessAsync(
+                CheckSelectedServiceAccess(),
+                "操作服务失败",
+                XamlRoot) != AccessDecision.Proceed)
         {
             return;
         }
@@ -466,6 +496,14 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         if (double.IsNaN(PortNumberBox.Value))
         {
             App.ShowToast("请输入 1 到 65535 之间的端口号。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        if (await ElevationService.EnsureAccessAsync(
+                CheckSelectedServiceAccess(),
+                "修改端口失败",
+                XamlRoot) != AccessDecision.Proceed)
+        {
             return;
         }
 
@@ -562,6 +600,14 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             return;
         }
 
+        if (await ElevationService.EnsureAccessAsync(
+                CheckSelectedServiceAccess(),
+                "修改进程名失败",
+                XamlRoot) != AccessDecision.Proceed)
+        {
+            return;
+        }
+
         _isBusy = true;
         RenameExecutableButton.IsEnabled = false;
 
@@ -632,8 +678,8 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         else
         {
             layout.Children.Add(CreateDialogHint(
-                $"当前没有保存的 {accountLabel} 密码。常见原因是本地导入时沿用了原实例的密码，"
-                + "或者凭据文件被删除、无法由当前 Windows 用户解密。"
+                $"当前没有保存的 {accountLabel} 密码。可能是凭据文件被删除、"
+                + "由其他 Windows 用户保存，或无法由当前 Windows 用户解密。"
                 + "你仍然可以在下面输入密码并保存记录。"));
         }
 
@@ -662,7 +708,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             + $"同步修改数据库密码：会通过 {productName} 真正修改密码；"
             + "服务未运行时会临时启动，完成后再恢复为停止状态。"
             + (isPostgreSql
-                ? Environment.NewLine + "PostgreSQL 的连接来源范围在安装或导入时已经确定，这里只修改密码本身。"
+                ? Environment.NewLine + "PostgreSQL 的连接来源范围在安装时已经确定，这里只修改密码本身。"
                 : string.Empty)));
 
         var errorText = CreateDialogErrorText();
@@ -705,6 +751,14 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
 
         var newPassword = newPasswordBox.Password;
 
+        if (await ElevationService.EnsureAccessAsync(
+                CheckSelectedServiceAccess(),
+                "保存密码失败",
+                XamlRoot) != AccessDecision.Proceed)
+        {
+            return;
+        }
+
         // 仅保存记录：不连接数据库、不启动服务，只更新 DPAPI 凭据和安装记录。
         if (action == ContentDialogResult.Secondary)
         {
@@ -734,7 +788,7 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             OperationResult result;
             if (isPostgreSql)
             {
-                // 连接范围在安装 / 导入时已经写入，这里传 null 表示只改密码。
+                // 连接范围在安装时已经写入，这里传 null 表示只改密码。
                 result = await _host.PostgreSqlService.ChangeRootPasswordAsync(
                     service,
                     currentPassword,
@@ -743,17 +797,12 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             }
             else
             {
-                // MySQL 连接范围在详情中不再展示，沿用安装或导入时记录的范围；
-                // 导入的实例范围未知时按更安全的“仅本机”处理。
-                var accessScope = service.MySqlRootAccessScope == MySqlRootAccessScope.Unknown
-                    ? MySqlRootAccessScope.LocalOnly
-                    : service.MySqlRootAccessScope;
-
+                // MySQL 连接范围沿用安装时记录的范围。
                 result = await _host.MySqlService.ChangeRootPasswordAsync(
                     service,
                     currentPassword,
                     newPassword,
-                    accessScope);
+                    service.MySqlRootAccessScope);
             }
 
             if (!result.Success)
@@ -881,6 +930,14 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             return;
         }
 
+        if (await ElevationService.EnsureAccessAsync(
+                CheckSelectedServiceAccess(),
+                "修改 Redis 密码失败",
+                XamlRoot) != AccessDecision.Proceed)
+        {
+            return;
+        }
+
         _isBusy = true;
         RedisPasswordButton.IsEnabled = false;
 
@@ -944,6 +1001,14 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
     private async void CommonConfigButton_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedItem is null || _isBusy)
+        {
+            return;
+        }
+
+        if (await ElevationService.EnsureAccessAsync(
+                CheckSelectedServiceAccess(),
+                "修改常用配置失败",
+                XamlRoot) != AccessDecision.Proceed)
         {
             return;
         }
@@ -1131,6 +1196,14 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
             return;
         }
 
+        if (await ElevationService.EnsureAccessAsync(
+                CheckSelectedServiceAccess(),
+                "打开配置编辑器失败",
+                XamlRoot) != AccessDecision.Proceed)
+        {
+            return;
+        }
+
         ConfigEditorWindow.Show(_selectedItem.Model, configService);
     }
 
@@ -1175,18 +1248,16 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
 
         var item = _selectedItem;
         var name = _definition?.DisplayName ?? item.DisplayName;
-        var uninstallContent = item.Model.IsInPlace
-            ? "该版本直接使用原目录。卸载会先停止服务，然后只移除安装记录，不会删除原目录中的文件。"
-            : IsMySql
-                ? "卸载会先停止 MySQL（普通进程，不注册 Windows 服务），然后删除整个安装目录，"
-                  + "包括 data 数据、my.ini 配置和加密保存的 root 密码。此操作无法撤销。"
-                : IsPostgreSql
-                    ? "卸载会先停止 PostgreSQL（普通进程，不注册 Windows 服务），然后删除整个安装目录，"
-                      + "包括 data 数据、postgresql.conf / pg_hba.conf 配置和加密保存的超级用户密码。此操作无法撤销。"
-                    : IsRedis
-                        ? "卸载会先停止 Redis（普通进程，不注册 Windows 服务），然后删除整个安装目录，"
-                          + "包括 redis.conf、data 持久化数据和 logs 日志。此操作无法撤销。"
-                        : "卸载会先停止服务，然后删除安装目录和其中的配置。此操作无法撤销。";
+        var uninstallContent = IsMySql
+            ? "卸载会先停止 MySQL（普通进程，不注册 Windows 服务），然后删除整个安装目录，"
+              + "包括 data 数据、my.ini 配置和加密保存的 root 密码。此操作无法撤销。"
+            : IsPostgreSql
+                ? "卸载会先停止 PostgreSQL（普通进程，不注册 Windows 服务），然后删除整个安装目录，"
+                  + "包括 data 数据、postgresql.conf / pg_hba.conf 配置和加密保存的超级用户密码。此操作无法撤销。"
+                : IsRedis
+                    ? "卸载会先停止 Redis（普通进程，不注册 Windows 服务），然后删除整个安装目录，"
+                      + "包括 redis.conf、data 持久化数据和 logs 日志。此操作无法撤销。"
+                    : "卸载会先停止服务，然后删除安装目录和其中的配置。此操作无法撤销。";
         var confirm = new ContentDialog
         {
             Title = $"卸载 {name} {item.Version}？",
@@ -1198,6 +1269,14 @@ public sealed partial class ServicePage : Page, IComponentPage, IRefreshablePage
         };
 
         if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        if (await ElevationService.EnsureAccessAsync(
+                CheckSelectedServiceAccess(includeDataRoot: true),
+                "卸载失败",
+                XamlRoot) != AccessDecision.Proceed)
         {
             return;
         }

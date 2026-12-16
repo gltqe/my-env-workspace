@@ -247,7 +247,7 @@ public sealed class MySqlService : IConfigService
         if (!HasInitializedData(service.InstallPath))
         {
             return OperationResult.Fail(
-                "MySQL 数据目录尚未初始化。请卸载后重新安装，或通过“本地导入”导入一个已经初始化的实例。");
+                "MySQL 数据目录尚未初始化。请卸载后重新安装。");
         }
 
         var configPath = GetConfigPath(service);
@@ -364,7 +364,7 @@ public sealed class MySqlService : IConfigService
         }
 
         // 先尝试通过 mysqladmin 正常关闭，让 InnoDB 完成刷盘；
-        // 不知道密码（本地导入的已有实例）或密码已被外部修改时，退回强制结束进程。
+        // 不知道密码（凭据缺失或已失效）或密码已被外部修改时，退回强制结束进程。
         var credential = ReadStoredCredential(service);
         await TryShutdownWithAdminAsync(service, credential);
 
@@ -480,7 +480,7 @@ public sealed class MySqlService : IConfigService
     /// <summary>
     /// 读取常用配置表单的初始值。
     /// my.ini 中缺失的项返回 MySQL 的常见默认值，用户不修改就不会写回配置；
-    /// root 密码来自本机加密凭据，读取失败（例如本地导入的实例）时显示为空。
+    /// root 密码来自本机加密凭据，读取失败时显示为空。
     /// </summary>
     public async Task<(MySqlCommonSettings Settings, string? Error)> LoadCommonSettingsAsync(
         InstalledService service)
@@ -542,14 +542,6 @@ public sealed class MySqlService : IConfigService
         // 勾选“仅保存账号记录”时，密码只写入本机记录，不连接数据库，也不触发启动或改密。
         var saveAccountOnly = settings.SaveAccountOnly;
         var dbPasswordChanged = passwordChanged && !saveAccountOnly;
-
-        if (dbPasswordChanged &&
-            service.MySqlRootAccessScope == MySqlRootAccessScope.Unknown)
-        {
-            return OperationResult.Fail(
-                "这个实例的 root 账号范围未知（通常是本地导入的实例），无法安全地只修改密码。" +
-                "请先使用“修改密码”功能，选择允许的连接范围并设置密码。");
-        }
 
         string originalContent;
         try
@@ -1253,7 +1245,6 @@ public sealed class MySqlService : IConfigService
 
     /// <summary>
     /// 安装尾声：生成 / 更新 my.ini，首次安装时初始化数据目录并设置 root 密码。
-    /// 本地导入已有 data 目录时只保留原数据，不会重置密码。
     /// </summary>
     public async Task<OperationResult> PrepareInstallAsync(
         InstalledService service,
@@ -1267,44 +1258,13 @@ public sealed class MySqlService : IConfigService
         var dataHadEntries = dataExistedBefore &&
                              Directory.EnumerateFileSystemEntries(dataDirectory).Any();
         var configExistedBefore = File.Exists(configPath);
-        var initialized = HasInitializedData(service.InstallPath);
 
         try
         {
-            if (initialized)
-            {
-                progress?.Report(new InstallProgressInfo(
-                    InstallPhase.Finalizing,
-                    "检测到已有数据目录，正在保留原有实例…"));
-
-                if (!configExistedBefore)
-                {
-                    await WriteDefaultConfigAsync(service);
-                }
-                else
-                {
-                    await EnsurePortInConfigAsync(service);
-                }
-
-                // 本地导入的实例也要把临时文件限制在安装目录内。
-                await EnsureLocalTempAsync(service);
-
-                // 已有实例的 root 账号范围无法安全推断，只能沿用；密码也许是从其他
-                // MyEnv 安装目录复制过来的，凭据文件仍在 data 下，可以尝试读取。
-                service.MySqlRootAccessScope = MySqlRootAccessScope.Unknown;
-                service.HasStoredMySqlRootPassword = ReadStoredCredential(service) is not null;
-                service.MySqlActualVersion = string.Empty;
-
-                return OperationResult.Ok(
-                    "检测到已有 data 数据目录，已保留原有数据与 root 密码。");
-            }
-
             var passwordError = ValidatePassword(options.RootPassword);
             if (passwordError is not null)
             {
-                return OperationResult.Fail(
-                    passwordError +
-                    " 如果本地目录中已有 data 数据目录，则无需填写密码；首次初始化必须设置密码。");
+                return OperationResult.Fail(passwordError);
             }
 
             if (!configExistedBefore)
@@ -1466,7 +1426,7 @@ public sealed class MySqlService : IConfigService
             return OperationResult.Fail(passwordError);
         }
 
-        if (accessScope == MySqlRootAccessScope.Unknown)
+        if (!Enum.IsDefined(accessScope))
         {
             return OperationResult.Fail("请选择 root 允许连接的来源范围。");
         }
@@ -1945,7 +1905,7 @@ public sealed class MySqlService : IConfigService
                 OperationResult.Fail(
                     "设置 root 密码失败。" +
                     Environment.NewLine +
-                    "如果这是本地导入的已有实例，或 root 密码在外部被修改过，请填写当前密码后重试。" +
+                    "如果 root 密码在外部被修改过，请填写当前密码后重试。" +
                     Environment.NewLine + Environment.NewLine + TrimOutput(result.Output)),
                 null);
         }
@@ -2209,7 +2169,7 @@ public sealed class MySqlService : IConfigService
     /// <summary>
     /// 确保安装目录内存在 tmp 目录，并让 my.ini 的 [mysqld] 段声明 tmpdir。
     /// 用户已经显式设置 tmpdir 时不覆盖（避免改动用户意图），但目录仍会创建。
-    /// 本地导入的实例缺少 tmpdir 时也会在启动时补齐，保证临时文件不落到系统临时目录。
+    /// 安装目录缺少 tmpdir 时也会在启动时补齐，保证临时文件不落到系统临时目录。
     /// </summary>
     private async Task EnsureLocalTempAsync(InstalledService service)
     {
@@ -2709,7 +2669,7 @@ public sealed class MySqlService : IConfigService
             }
 
             // tmp 是本次安装创建的辅助目录；只有为空时才删除，
-            // 避免误删本地导入实例中用户自己放进去的文件。
+            // 避免误删用户自己放进去的文件。
             var tempDirectory = Path.Combine(
                 service.InstallPath,
                 AppConstants.MySqlTempFolderName);

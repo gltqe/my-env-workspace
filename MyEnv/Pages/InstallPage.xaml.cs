@@ -11,15 +11,12 @@ using MyEnv.ViewModels;
 namespace MyEnv.Pages;
 
 /// <summary>
-/// 安装页：列出组件支持的版本，安装来源支持“下载源”或“本地目录导入”。
+/// 安装页：列出在线版本清单中该组件支持的版本，安装包始终通过下载获得。
 /// 安装任务交给 InstallJobManager 持有，因此离开本页不会中断下载，下载完成后也会自动解压并写入安装记录。
 /// 同一个组件可以同时安装多个版本，每个版本单独暂停 / 继续 / 取消。
 /// </summary>
 public sealed partial class InstallPage : Page, IComponentPage
 {
-    private const string LocalSourceDisplayName = "本地导入";
-    private const string LocalInPlaceSourceDisplayName = "本地导入（原目录）";
-
     private readonly AppHost _host;
 
     // 当前组件的全部版本行；筛选、分页只改变 _visibleItems，不丢弃进度和安装状态。
@@ -31,9 +28,8 @@ public sealed partial class InstallPage : Page, IComponentPage
     private readonly Queue<InstallJob> _activationQueue = [];
 
     private ComponentDefinition? _definition;
-    private DownloadSource? _selectedSource;
-    private bool _isDetectingLocalVersion;
     private bool _isSubscribedToJobs;
+    private bool _isSubscribedToCatalog;
     private bool _isActivationPromptOpen;
 
     // 版本列表分页状态：只在支持版本超过一页时启用。
@@ -65,10 +61,13 @@ public sealed partial class InstallPage : Page, IComponentPage
         }
 
         _definition = ComponentCatalog.Find(ComponentId);
-        if (_definition is null || !_definition.IsAvailable || _definition.DownloadSources.Count == 0)
+        if (_definition is null || !_definition.IsAvailable)
         {
             PageTitleText.Text = "安装新版本";
             PageSubtitleText.Text = "该组件暂未支持安装。";
+            OfficialSiteLink.Visibility = Visibility.Collapsed;
+            VersionStatePanel.Visibility = Visibility.Visible;
+            VersionStateText.Text = "该组件暂未支持安装。";
             var availableNames = string.Join(
                 "、",
                 ComponentCatalog.All.Where(item => item.IsAvailable).Select(item => item.DisplayName));
@@ -77,17 +76,17 @@ public sealed partial class InstallPage : Page, IComponentPage
         }
 
         PageTitleText.Text = $"安装 {_definition.DisplayName}";
-        PageSubtitleText.Text = "选择需要安装的版本与安装来源";
-        LocalDirectoryHintText.Text = BuildLocalImportHint(_definition);
-
-        DownloadSourceRadioButton.IsChecked = true;
-        UpdateVersionListState();
-
-        SourceComboBox.ItemsSource = _definition.DownloadSources;
-        SelectInitialSource();
-        LoadVersions();
+        PageSubtitleText.Text = _definition.Description;
+        UpdatePageHeader();
+        UpdateCatalogStatus();
         SubscribeJobEvents();
-        RestoreRunningJobs();
+        SubscribeCatalogEvents();
+        LoadVersions(resetPage: true);
+
+        if (_host.CatalogService.Current is null && !_host.CatalogService.IsRefreshing)
+        {
+            _ = _host.CatalogService.RefreshAsync();
+        }
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -96,94 +95,153 @@ public sealed partial class InstallPage : Page, IComponentPage
 
         // 只取消界面订阅，不取消安装任务：下载和安装由 InstallJobManager 在后台继续。
         UnsubscribeJobEvents();
+        UnsubscribeCatalogEvents();
     }
 
-    // ------------------------------------------------------------ 下载源
+    // ------------------------------------------------------------ 页面头部与清单状态
 
-    /// <summary>
-    /// 打开页面时优先选中“正在安装 / 已暂停 / 上次失败”任务使用的来源，
-    /// 这样进度行和来源列表保持一致；没有历史任务时使用目录里的默认来源。
-    /// </summary>
-    private void SelectInitialSource()
+    /// <summary>显示当前组件图标、官网入口，图标缺失时退回字体图标。</summary>
+    private void UpdatePageHeader()
     {
         if (_definition is null)
         {
             return;
         }
 
-        var jobs = _host.InstallJobManager.GetJobs(ComponentId);
-        var sourceId = jobs.FirstOrDefault(job => job.State == InstallJobState.Running)?.Source.SourceId
-                       ?? jobs.FirstOrDefault(job => job.State == InstallJobState.Paused)?.Source.SourceId
-                       ?? jobs.FirstOrDefault(job => job.State == InstallJobState.Failed)?.Source.SourceId;
+        var iconImage = ComponentIcon.CreateImageSource(_definition.IconSource);
+        PageIconImage.Source = iconImage;
+        PageIconImage.Visibility = iconImage is null ? Visibility.Collapsed : Visibility.Visible;
+        PageIconGlyph.Glyph = _definition.Glyph;
+        PageIconGlyph.Visibility = iconImage is null ? Visibility.Visible : Visibility.Collapsed;
 
-        var source = _definition.DownloadSources.FirstOrDefault(item =>
-                         !string.IsNullOrWhiteSpace(sourceId)
-                         && string.Equals(item.Id, sourceId, StringComparison.OrdinalIgnoreCase))
-                     ?? _definition.DownloadSources.FirstOrDefault(item => item.IsDefault)
-                     ?? _definition.DownloadSources.FirstOrDefault();
-
-        _selectedSource = source;
-        SourceComboBox.SelectedItem = source;
-
-        // SelectedItem 在一些情况下不会触发 SelectionChanged（例如同一对象重复赋值），这里兜底刷新一次。
-        UpdateSelectedSourceInfo();
+        if (!string.IsNullOrWhiteSpace(_definition.DownloadPageUrl))
+        {
+            OfficialSiteLink.Content = "访问官网";
+            OfficialSiteLink.Visibility = Visibility.Visible;
+            ToolTipService.SetToolTip(OfficialSiteLink, _definition.DownloadPageUrl);
+        }
+        else
+        {
+            OfficialSiteLink.Visibility = Visibility.Collapsed;
+        }
     }
 
-    private void SourceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void OfficialSiteLink_Click(object sender, RoutedEventArgs e)
     {
-        _selectedSource = SourceComboBox.SelectedItem as DownloadSource;
-        UpdateSelectedSourceInfo();
-        RefreshVersionAvailability();
+        if (!string.IsNullOrWhiteSpace(_definition?.DownloadPageUrl))
+        {
+            FileSystemHelper.OpenUrl(_definition.DownloadPageUrl);
+        }
     }
 
-    private void UpdateSelectedSourceInfo()
+    private void SubscribeCatalogEvents()
     {
-        if (SelectedSourceDescriptionText is null || SelectedSourceHomeLink is null)
+        if (_isSubscribedToCatalog)
         {
             return;
         }
 
-        var source = _selectedSource;
-        // 下拉框只放图标、名称和站点，来源类型（官方 / 厂商 / GitHub / 镜像）在说明行里点明，
-        // 这样单行选择器不会因为多一个徽标而显得拥挤。
-        SelectedSourceDescriptionText.Text = source is null
-            ? string.Empty
-            : $"{source.TypeLabel} · {source.Description}";
+        _isSubscribedToCatalog = true;
+        _host.CatalogService.StateChanged += OnCatalogStateChanged;
+    }
 
-        var homePage = source?.HomePageUrl;
-        SelectedSourceHomeLink.Content = "打开官方下载页";
-        SelectedSourceHomeLink.Visibility = string.IsNullOrWhiteSpace(homePage)
+    private void UnsubscribeCatalogEvents()
+    {
+        if (!_isSubscribedToCatalog)
+        {
+            return;
+        }
+
+        _isSubscribedToCatalog = false;
+        _host.CatalogService.StateChanged -= OnCatalogStateChanged;
+    }
+
+    private void OnCatalogStateChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_isSubscribedToCatalog || _definition is null)
+            {
+                return;
+            }
+
+            UpdateCatalogStatus();
+            LoadVersions(resetPage: false);
+        });
+    }
+
+    /// <summary>刷新版本清单或源信息变化时更新顶部状态区。</summary>
+    private void UpdateCatalogStatus()
+    {
+        if (CatalogSourceText is null || CatalogStateText is null)
+        {
+            return;
+        }
+
+        var service = _host.CatalogService;
+        var location = service.ActiveLocation;
+        var snapshot = service.Current;
+        var source = snapshot?.Source ?? location;
+
+        CatalogSourceText.Text = source is null
+            ? "版本清单 · 未配置来源"
+            : $"版本清单 · {source.DisplayName}";
+
+        if (snapshot is null)
+        {
+            CatalogStateText.Text = service.IsRefreshing
+                ? "正在获取在线版本清单…"
+                : "尚未获取到可用的版本清单。";
+        }
+        else
+        {
+            var provenance = snapshot.Provenance switch
+            {
+                CatalogProvenance.Remote => "网络获取",
+                CatalogProvenance.LocalFile => "本地文件",
+                CatalogProvenance.Cache => "本地缓存",
+                _ => "未知"
+            };
+            CatalogStateText.Text = $"{provenance} · 更新时间 {snapshot.FetchedAt.ToLocalTime():yyyy-MM-dd HH:mm}";
+        }
+
+        CatalogRefreshRing.IsActive = service.IsRefreshing;
+        CatalogRefreshRing.Visibility = service.IsRefreshing ? Visibility.Visible : Visibility.Collapsed;
+        RefreshCatalogButton.IsEnabled = !service.IsRefreshing && location is not null;
+
+        var error = service.LastError;
+        CatalogErrorText.Text = error ?? string.Empty;
+        CatalogErrorText.Visibility = string.IsNullOrWhiteSpace(error)
             ? Visibility.Collapsed
             : Visibility.Visible;
-
-        // 下拉框里已经显示了来源站点，这里把完整地址放进悬停提示即可，避免卡片里出现长链接。
-        ToolTipService.SetToolTip(SelectedSourceHomeLink, homePage);
     }
 
-    private void SelectedSourceHomeLink_Click(object sender, RoutedEventArgs e)
+    private async void RefreshCatalogButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!string.IsNullOrWhiteSpace(_selectedSource?.HomePageUrl))
+        var result = await _host.CatalogService.RefreshAsync();
+        if (result.Success)
         {
-            FileSystemHelper.OpenUrl(_selectedSource.HomePageUrl);
+            App.ShowToast(result.Message);
+        }
+        else
+        {
+            App.ShowToast(result.Message, InfoBarSeverity.Error);
         }
     }
 
-    /// <summary>切换来源后，逐个版本更新“该来源是否提供此版本”。</summary>
-    private void RefreshVersionAvailability()
+    private void CatalogSettingsButton_Click(object sender, RoutedEventArgs e)
     {
-        foreach (var item in _items)
-        {
-            item.SetDownload(FindDownload(_selectedSource, item.VersionNumber));
-        }
+        // 清单来源与 GitHub 代理都在设置页的“下载配置”分类中，直接跳转到该分类。
+        App.Shell?.NavigateToSettings(SettingsSection.Download);
     }
-
-    private static SupportedVersion? FindDownload(DownloadSource? source, string version) =>
-        source?.Versions.FirstOrDefault(entry =>
-            string.Equals(entry.Version, version, StringComparison.OrdinalIgnoreCase));
 
     // ------------------------------------------------------------ 版本列表
 
-    private void LoadVersions()
+    /// <summary>
+    /// 按当前清单快照重建版本行。热刷新时 resetPage 为 false，
+    /// 保留搜索词、筛选和页码，页码越界会自动收敛。
+    /// </summary>
+    private void LoadVersions(bool resetPage)
     {
         _items.Clear();
 
@@ -193,27 +251,35 @@ public sealed partial class InstallPage : Page, IComponentPage
             return;
         }
 
-        // 版本数量超过一页时按“新版本在前”排列；少量版本的组件保持目录顺序，
-        // 让各组件自己强调推荐版本。
-        var versions = _definition.Versions.Count > AppConstants.InstallVersionPageSize
-            ? _definition.Versions
-                .OrderByDescending(item => item.Version, VersionText.VersionComparer)
-                .ToList()
-            : _definition.Versions;
-
-        foreach (var version in versions)
+        var settings = _host.Repository.Settings;
+        foreach (var version in _host.CatalogService.GetVersions(_definition.Id))
         {
             var item = new InstallVersionItem(version)
             {
                 IsInstalled = _host.Repository.IsVersionInstalled(_definition.Id, version.Version)
             };
-            item.SetDownload(FindDownload(_selectedSource, version.Version));
+            item.DownloadHostText = DescribeDownloadAddress(version, settings);
             UpdateItemSettings(item);
             _items.Add(item);
         }
 
+        // 任务可能对应清单已下架的版本，恢复任务时会补行并合并进来。
+        RestoreRunningJobs();
         RefreshAllInstalledHint();
-        RefreshVisibleItems(resetPage: true);
+        RefreshVisibleItems(resetPage: resetPage);
+    }
+
+    private static string DescribeDownloadAddress(SupportedVersion version, AppSettings settings)
+    {
+        try
+        {
+            var resolved = DownloadUrlResolver.Resolve(version.DownloadUrl, settings);
+            return $"下载：{resolved.DisplayName}";
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 
     // ------------------------------------------------------------ 版本筛选与分页
@@ -247,6 +313,17 @@ public sealed partial class InstallPage : Page, IComponentPage
             return;
         }
 
+        if (_items.Count == 0)
+        {
+            VersionToolbar.Visibility = Visibility.Collapsed;
+            AllInstalledHintText.Visibility = Visibility.Collapsed;
+            NoMatchHintText.Visibility = Visibility.Collapsed;
+            ReplaceVisibleItems([]);
+            UpdateVersionState();
+            return;
+        }
+
+        VersionStatePanel.Visibility = Visibility.Collapsed;
         var pageSize = AppConstants.InstallVersionPageSize;
         var enablePagination = _items.Count > pageSize;
         VersionToolbar.Visibility = enablePagination ? Visibility.Visible : Visibility.Collapsed;
@@ -307,21 +384,6 @@ public sealed partial class InstallPage : Page, IComponentPage
         }
     }
 
-    private void SourceRadioButtons_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (DownloadSourcePanel is null || LocalSourcePanel is null)
-        {
-            return;
-        }
-
-        // 只切换面板，不主动弹出目录选择器；由用户点击“选择文件夹”后再打开。
-        var isLocal = LocalSourceRadioButton.IsChecked == true;
-        DownloadSourcePanel.Visibility = isLocal ? Visibility.Collapsed : Visibility.Visible;
-        SourceComboBox.Visibility = isLocal ? Visibility.Collapsed : Visibility.Visible;
-        LocalSourcePanel.Visibility = isLocal ? Visibility.Visible : Visibility.Collapsed;
-        UpdateVersionListState();
-    }
-
     private bool IsMySql =>
         _definition is not null &&
         string.Equals(_definition.Id, ComponentCatalog.MysqlId, StringComparison.OrdinalIgnoreCase);
@@ -332,7 +394,7 @@ public sealed partial class InstallPage : Page, IComponentPage
 
     private bool IsJava =>
         _definition is not null &&
-        string.Equals(_definition.Id, ComponentCatalog.JavaId, StringComparison.OrdinalIgnoreCase);
+        ComponentCatalog.IsJavaLanguageId(_definition.Id);
 
     private bool IsJavaScript =>
         _definition is not null &&
@@ -359,7 +421,7 @@ public sealed partial class InstallPage : Page, IComponentPage
 
     /// <summary>
     /// 确认 MySQL / PostgreSQL 的安装目录。
-    /// 下载安装和复制导入时，如果默认安装目录包含中文，会让用户选择“更换目录 / 迁移 MyEnvHome / 仍然继续”，
+    /// 安装时如果默认安装目录包含中文，会让用户选择“更换目录 / 迁移 MyEnvHome / 仍然继续”，
     /// 不会强制阻断安装。返回值中的字符串是自定义安装目录，null 表示使用默认目录；
     /// ExecutableRelocationScheduled 表示已经安排“安装完成后退出并迁移 MyEnv.exe”。
     /// </summary>
@@ -426,6 +488,15 @@ public sealed partial class InstallPage : Page, IComponentPage
 
                 // 迁移会移动整棵 MyEnvHome，运行中的服务和活动安装任务由 DataRootManager 统一拦截。
                 // exe 不会立刻移动，而是在本次安装结束、应用退出后由辅助进程完成。
+                var dataRootAccess = _host.DataRootManager.CheckAccess(newDataRoot, moveExecutable);
+                if (await ElevationService.EnsureAccessAsync(
+                        dataRootAccess,
+                        "迁移数据根目录失败",
+                        XamlRoot) != AccessDecision.Proceed)
+                {
+                    return (false, null, false);
+                }
+
                 ShowInfoBar(
                     moveExecutable
                         ? "正在迁移 MyEnvHome，并准备在安装完成后迁移 MyEnv.exe，请稍候…"
@@ -485,35 +556,6 @@ public sealed partial class InstallPage : Page, IComponentPage
     }
 
     /// <summary>
-    /// 本地“直接使用原目录”导入时无法更换安装目录，只能在导入前提示路径可能无法运行。
-    /// 返回 true 表示用户仍然要继续导入。
-    /// </summary>
-    private async Task<bool> ConfirmUnsupportedInPlacePathAsync(
-        SupportedVersion version,
-        string folder)
-    {
-        if (IsPathSupportedForCurrentComponent(version.Version, folder))
-        {
-            return true;
-        }
-
-        var displayName = CurrentDatabaseProductName;
-        var dialog = new ContentDialog
-        {
-            Title = $"该目录无法运行当前 {displayName} 版本",
-            Content = BuildUnsupportedPathMessageForCurrentComponent(version.Version, folder)
-                      + Environment.NewLine + Environment.NewLine
-                      + $"“直接使用原目录”不能更换安装路径，导入后需要手动把 {displayName} 移到英文目录才能启动。是否继续导入？",
-            PrimaryButtonText = "仍然导入",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Close,
-            XamlRoot = XamlRoot
-        };
-
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
-    }
-
-    /// <summary>
     /// 得到本次安装使用的 MySQL 选项。
     /// 该版本已经保存过设置、且端口仍然可用时直接复用，不再弹出对话框；
     /// 只有首次安装、或保存的端口已被占用时才需要用户确认。
@@ -552,9 +594,7 @@ public sealed partial class InstallPage : Page, IComponentPage
             {
                 Port = draft.Port,
                 RootPassword = password,
-                RootAccessScope = requiresInitialization
-                    ? draft.RootAccessScope
-                    : MySqlRootAccessScope.Unknown,
+                RootAccessScope = draft.RootAccessScope,
                 InstallDirectory = customInstallDirectory
             });
         }
@@ -632,9 +672,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         {
             Port = port,
             RootPassword = password,
-            RootAccessScope = requiresInitialization
-                ? scope
-                : MySqlRootAccessScope.Unknown,
+            RootAccessScope = scope,
             InstallDirectory = customInstallDirectory
         });
     }
@@ -676,9 +714,7 @@ public sealed partial class InstallPage : Page, IComponentPage
                 SuperUserName = draft.SuperUserName,
                 Port = draft.Port,
                 PostgresPassword = password,
-                AccessScope = requiresInitialization
-                    ? draft.AccessScope
-                    : PostgreSqlAccessScope.Unknown,
+                AccessScope = draft.AccessScope,
                 InstallDirectory = customInstallDirectory
             });
         }
@@ -764,9 +800,7 @@ public sealed partial class InstallPage : Page, IComponentPage
             SuperUserName = superUserName,
             Port = port,
             PostgresPassword = password,
-            AccessScope = requiresInitialization
-                ? scope
-                : PostgreSqlAccessScope.Unknown,
+            AccessScope = scope,
             InstallDirectory = customInstallDirectory
         });
     }
@@ -1096,276 +1130,27 @@ public sealed partial class InstallPage : Page, IComponentPage
         return await _host.PortService.FindFreePortAsync(startPort, usedPorts);
     }
 
-    /// <summary>
-    /// 本地导入时版本号来自目录检测，不需要用户再点版本列表里的“安装”。
-    /// 列表仍然可交互（进度行里的暂停/关闭按钮需要它可用），但点击安装会提示改用上方入口。
-    /// </summary>
-    private void UpdateVersionListState()
+    /// <summary>首次无缓存、正在刷新、清单没有版本时的空状态提示。</summary>
+    private void UpdateVersionState()
     {
-        var isLocal = LocalSourceRadioButton.IsChecked == true;
-        LocalModeVersionHint.Visibility = isLocal ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    // ------------------------------------------------------------ 本地导入
-
-    private async void ChooseLocalDirectoryButton_Click(object sender, RoutedEventArgs e)
-    {
-        await PickLocalDirectoryAsync();
-    }
-
-    /// <summary>
-    /// 选择本地目录后的完整流程：校验目录 → 检测版本 → 弹出确认框（是否导入、是否复制）→ 开始导入。
-    /// 界面上不直接展示所选路径，避免“选完就显示路径但还没导入”的误导。
-    /// </summary>
-    private async Task PickLocalDirectoryAsync()
-    {
-        if (_definition is null || _isDetectingLocalVersion || _isStartingInstall)
+        var service = _host.CatalogService;
+        if (service.Current is null)
         {
+            VersionStatePanel.Visibility = Visibility.Visible;
+            VersionStateRing.IsActive = service.IsRefreshing;
+            VersionStateRing.Visibility = service.IsRefreshing ? Visibility.Visible : Visibility.Collapsed;
+            VersionStateText.Text = service.IsRefreshing
+                ? "正在加载版本清单…"
+                : string.IsNullOrWhiteSpace(service.LastError)
+                    ? "尚未获取到版本清单，请点击上方“刷新”重试，或到清单设置更换来源。"
+                    : $"无法加载版本清单：{service.LastError}";
             return;
         }
 
-        var folder = await FolderPickerHelper.PickFolderAsync();
-        if (folder is null)
-        {
-            return;
-        }
-
-        if (!TryValidateLocalDirectory(folder, out var error))
-        {
-            ShowInfoBar(error, InfoBarSeverity.Error);
-            return;
-        }
-
-        var detector = LocalVersionDetectorRegistry.Find(_definition.Id);
-        if (detector is null)
-        {
-            ShowInfoBar($"{_definition.DisplayName} 暂不支持自动检测版本。", InfoBarSeverity.Warning);
-            return;
-        }
-
-        _isDetectingLocalVersion = true;
-        SetLocalDetectionBusy(true);
-        LocalVersionDetectionResult detection;
-        try
-        {
-            detection = await detector.DetectAsync(_definition, folder, CancellationToken.None);
-        }
-        finally
-        {
-            _isDetectingLocalVersion = false;
-            SetLocalDetectionBusy(false);
-        }
-
-        var dialog = new LocalImportDialog(_definition, folder, detection, _definition.Versions)
-        {
-            XamlRoot = XamlRoot
-        };
-
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
-        {
-            return;
-        }
-
-        var versionText = dialog.SelectedVersion?.Trim();
-        if (string.IsNullOrWhiteSpace(versionText))
-        {
-            ShowInfoBar("请选择要导入的版本。", InfoBarSeverity.Warning);
-            return;
-        }
-
-        if (_host.Repository.IsVersionInstalled(_definition.Id, versionText))
-        {
-            ShowInfoBar(
-                $"{_definition.DisplayName} {versionText} 已经安装，请勿重复导入。",
-                InfoBarSeverity.Warning);
-            return;
-        }
-
-        // 同一版本已经在下载或导入时不再重复启动，避免两个任务写同一个目录。
-        var existingJob = _host.InstallJobManager.Find(_definition.Id, versionText);
-        if (existingJob is { State: InstallJobState.Running or InstallJobState.Paused })
-        {
-            ShowInfoBar(
-                $"{_definition.DisplayName} {versionText} 正在导入或安装中，请等待完成。",
-                InfoBarSeverity.Informational);
-            return;
-        }
-
-        // 检测到的新版本即使不在内置列表中也可以导入，因此这里允许临时创建版本对象。
-        var version = ComponentCatalog.FindVersion(_definition, versionText)
-                      ?? new SupportedVersion { Version = versionText };
-
-        var item = FindItem(version.Version);
-        if (item is null)
-        {
-            item = new InstallVersionItem(version);
-            item.SetDownload(FindDownload(_selectedSource, version.Version));
-            UpdateItemSettings(item);
-            _items.Insert(0, item);
-
-            // 本地导入的版本通常不在内置列表里，回到第一页让用户能看到它的进度。
-            RefreshVisibleItems(resetPage: true);
-        }
-
-        var source = new InstallSourceSelection(
-            InstallSourceKind.Local,
-            dialog.ImportMode == LocalImportMode.CopyToInstallDirectory
-                ? LocalSourceDisplayName
-                : LocalInPlaceSourceDisplayName,
-            folder,
-            dialog.ImportMode);
-
-        // 数据库组件的初始化设置按版本单独读取和保存，并且只作用于本次安装任务。
-        // 版本号以用户在确认框里最终选择的为准，这样草稿不会挂到错误的版本上。
-        ComponentInstallOptions? installOptions = null;
-        var restartAfterRelocation = false;
-        if (IsDatabase)
-        {
-            _isStartingInstall = true;
-            try
-            {
-                var requiresInitialization = IsPostgreSql
-                    ? !PostgreSqlService.HasInitializedData(folder)
-                    : !MySqlService.HasInitializedData(folder);
-                var copyToInstallDirectory =
-                    dialog.ImportMode == LocalImportMode.CopyToInstallDirectory;
-
-                string? customInstallDirectory = null;
-                if (copyToInstallDirectory)
-                {
-                    var (proceed, installDirectory, relocationScheduled) =
-                        await ResolveDatabaseInstallDirectoryAsync(version);
-                    if (!proceed)
-                    {
-                        return;
-                    }
-
-                    customInstallDirectory = installDirectory;
-                    restartAfterRelocation = relocationScheduled;
-                }
-                else if (!await ConfirmUnsupportedInPlacePathAsync(version, folder))
-                {
-                    return;
-                }
-
-                if (IsPostgreSql)
-                {
-                    var (configured, options) = await ResolvePostgreSqlInstallOptionsAsync(
-                        version,
-                        requiresInitialization,
-                        customInstallDirectory);
-                    if (!configured)
-                    {
-                        return;
-                    }
-
-                    installOptions = options;
-                }
-                else
-                {
-                    var (configured, options) = await ResolveMySqlInstallOptionsAsync(
-                        version,
-                        requiresInitialization,
-                        customInstallDirectory);
-                    if (!configured)
-                    {
-                        return;
-                    }
-
-                    installOptions = options;
-                }
-
-                // 首次导入时可能刚在对话框里保存了设置，同步刷新版本行摘要。
-                UpdateItemSettings(item);
-            }
-            finally
-            {
-                _isStartingInstall = false;
-            }
-        }
-
-        _host.InstallJobManager.Start(
-            _definition,
-            version,
-            source,
-            installOptions,
-            restartAfterRelocation);
-    }
-
-    private void SetLocalDetectionBusy(bool busy)
-    {
-        ChooseLocalDirectoryButton.IsEnabled = !busy;
-        LocalDetectProgressRing.IsActive = busy;
-        LocalDetectProgressRing.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    /// <summary>检查所选目录是否是该组件的解压根目录，服务组件还要求配置文件存在。</summary>
-    private bool TryValidateLocalDirectory(string path, out string error)
-    {
-        error = string.Empty;
-        if (_definition is null)
-        {
-            error = "组件信息尚未加载完成，请稍后再试。";
-            return false;
-        }
-
-        var executableRelativePath = _definition.ExecutableRelativePath;
-        if (string.IsNullOrWhiteSpace(executableRelativePath))
-        {
-            error = "该组件暂不支持从本地导入。";
-            return false;
-        }
-
-        if (!File.Exists(Path.Combine(path, executableRelativePath)))
-        {
-            error = $"所选目录中未找到 {executableRelativePath}。请选择解压后的 {_definition.DisplayName} 根目录。";
-            return false;
-        }
-
-        var configRelativePath = _definition.ConfigRelativePath;
-        if (_definition.Kind == ComponentKind.Service
-            && !_definition.ConfigIsGenerated
-            && !string.IsNullOrWhiteSpace(configRelativePath)
-            && !File.Exists(Path.Combine(path, configRelativePath)))
-        {
-            error = $"所选目录中未找到 {configRelativePath}。请选择完整的 {_definition.DisplayName} 根目录。";
-            return false;
-        }
-
-        return true;
-    }
-
-    /// <summary>生成“目录规范”说明，明确需要选择的目录层级。</summary>
-    private static string BuildLocalImportHint(ComponentDefinition definition)
-    {
-        var executable = definition.ExecutableRelativePath ?? string.Empty;
-        var common = $"请选择解压后的 {definition.DisplayName} 根目录，目录下应直接包含 {executable}；"
-                     + "选择后会先检测版本，再由你决定是否复制到安装目录。";
-
-        if (string.Equals(definition.Id, ComponentCatalog.MysqlId, StringComparison.OrdinalIgnoreCase))
-        {
-            return common + "目录中没有 data 时会初始化并生成 my.ini；已有 data 则保留原数据与 root 密码。";
-        }
-
-        if (string.Equals(definition.Id, ComponentCatalog.PostgreSqlId, StringComparison.OrdinalIgnoreCase))
-        {
-            return common + "目录中没有 data 时会执行 initdb 并生成 postgresql.conf；"
-                            + "已有 data 则保留原数据与密码，只需确认超级用户名。";
-        }
-
-        if (string.Equals(definition.Id, ComponentCatalog.RedisId, StringComparison.OrdinalIgnoreCase))
-        {
-            return common + "目录中没有 redis.conf 时会生成一份默认配置；已有配置会保留，并写入分配的端口、日志和数据目录。";
-        }
-
-        if (string.Equals(definition.Id, ComponentCatalog.JavaScriptId, StringComparison.OrdinalIgnoreCase))
-        {
-            return common + "npm 随 Node.js 一起提供，不需要单独安装；导入后不会自动切换 PATH。";
-        }
-
-        return definition.Kind == ComponentKind.Service
-            ? common + "复制或直接使用时都会分配可用端口并写入配置文件。"
-            : common + "导入后不会自动切换环境变量。";
+        VersionStatePanel.Visibility = Visibility.Visible;
+        VersionStateRing.IsActive = false;
+        VersionStateRing.Visibility = Visibility.Collapsed;
+        VersionStateText.Text = "当前清单中没有该组件的可用版本。可以稍后刷新清单，或到清单设置更换来源。";
     }
 
     // ------------------------------------------------------------ 开始安装
@@ -1379,45 +1164,16 @@ public sealed partial class InstallPage : Page, IComponentPage
             return;
         }
 
-        if (LocalSourceRadioButton.IsChecked == true)
-        {
-            ShowInfoBar("本地导入请点击上方“选择文件夹”。", InfoBarSeverity.Informational);
-            return;
-        }
-
         var item = FindItem(version);
         if (item is null || item.IsInstalled)
         {
             return;
         }
 
-        var source = _selectedSource;
-        if (source is null)
-        {
-            ShowInfoBar("请先选择一个下载源。", InfoBarSeverity.Warning);
-            return;
-        }
-
-        var download = item.Download;
-        if (download is null)
-        {
-            ShowInfoBar(
-                $"{source.DisplayName} 暂未提供 {_definition.DisplayName} {item.VersionNumber}，请切换其他来源。",
-                InfoBarSeverity.Warning);
-            return;
-        }
-
-        var selection = new InstallSourceSelection(
-            InstallSourceKind.Download,
-            source.DisplayName,
-            source.ResolveDownloadUrl(download),
-            SourceId: source.Id);
-
         _isStartingInstall = true;
         try
         {
-            // 下载安装解压出来的一定是没有 data 的新目录，必须确认该版本的初始化设置。
-            // 路径检查和设置都只影响当前这一次安装。
+            // 所有安装包都来自在线清单；解压出来的一定是没有 data 的新目录，必须确认数据库初始化设置。
             ComponentInstallOptions? installOptions = null;
             var restartAfterRelocation = false;
             if (IsDatabase)
@@ -1458,15 +1214,37 @@ public sealed partial class InstallPage : Page, IComponentPage
                     installOptions = options;
                 }
 
-                // 首次安装时可能刚在对话框里保存了设置，同步刷新版本行摘要。
                 UpdateItemSettings(item);
             }
 
-            // 同版本已暂停时，Start 会沿用任务原来的来源继续下载，不会切换到当前列表选中的来源。
+            // 点击安装时按当前清单与代理设置冻结下载地址，之后刷新清单或改代理不影响该任务。
+            InstallPackage package;
+            try
+            {
+                package = InstallPackage.Create(_definition, item.Version, _host.Repository.Settings);
+            }
+            catch (Exception ex)
+            {
+                ShowInfoBar($"下载地址无效，无法开始安装：{ex.Message}", InfoBarSeverity.Error);
+                return;
+            }
+
+            // 安装前按实际写入目标探测权限；权限不足时询问是否提权重启，不创建安装任务。
+            if (await ElevationService.EnsureInstallAccessAsync(
+                    _definition,
+                    item.Version,
+                    installOptions,
+                    _host.Repository,
+                    "开始安装失败",
+                    XamlRoot) != AccessDecision.Proceed)
+            {
+                return;
+            }
+
             _host.InstallJobManager.Start(
                 _definition,
-                download,
-                selection,
+                item.Version,
+                package,
                 installOptions,
                 restartAfterRelocation);
         }
@@ -1629,7 +1407,8 @@ public sealed partial class InstallPage : Page, IComponentPage
     }
 
     /// <summary>
-    /// 找到任务对应的版本行；本地导入的版本号可能不在内置列表中，需要临时补一行。
+    /// 找到任务对应的版本行；清单热刷新后版本可能已下架，
+    /// 此时用任务冻结的版本信息补一行，保证进度和操作按钮仍能看到。
     /// </summary>
     private InstallVersionItem? EnsureItem(InstallJob job)
     {
@@ -1643,11 +1422,11 @@ public sealed partial class InstallPage : Page, IComponentPage
         {
             IsInstalled = _host.Repository.IsVersionInstalled(job.ComponentId, job.VersionNumber)
         };
-        item.SetDownload(FindDownload(_selectedSource, job.VersionNumber));
+        item.DownloadHostText = $"下载：{job.Package.DisplayName}";
         UpdateItemSettings(item);
         _items.Insert(0, item);
 
-        // 后台任务可能对应本地导入的临时版本；补进列表后同步到当前页。
+        // 下架版本补进列表后同步到当前页。
         RefreshVisibleItems();
         return item;
     }
@@ -1656,7 +1435,6 @@ public sealed partial class InstallPage : Page, IComponentPage
     private void ApplyProgress(InstallVersionItem item, InstallJob job)
     {
         var info = job.Progress;
-        var isLocal = job.Source.Kind == InstallSourceKind.Local;
 
         item.ShowProgress = true;
         item.ProgressMessage = info.Message;
@@ -1666,7 +1444,7 @@ public sealed partial class InstallPage : Page, IComponentPage
         switch (info.Phase)
         {
             case InstallPhase.Downloading:
-                item.ProgressTitle = BuildProgressTitle(item, isLocal ? "正在导入" : "正在安装");
+                item.ProgressTitle = BuildProgressTitle(item, "正在安装");
                 item.IsProgressRingActive = true;
                 item.IsProgressIndeterminate = info.Percentage is null;
                 if (info.Percentage is double percentage)
@@ -1688,9 +1466,8 @@ public sealed partial class InstallPage : Page, IComponentPage
                 break;
 
             case InstallPhase.Extracting:
-            case InstallPhase.Importing:
             case InstallPhase.Finalizing:
-                item.ProgressTitle = BuildProgressTitle(item, isLocal ? "正在导入" : "正在安装");
+                item.ProgressTitle = BuildProgressTitle(item, "正在安装");
                 item.IsProgressRingActive = true;
                 item.IsProgressIndeterminate = true;
                 item.ProgressPercent = string.Empty;
@@ -1714,7 +1491,7 @@ public sealed partial class InstallPage : Page, IComponentPage
                 break;
 
             case InstallPhase.Completed:
-                item.ProgressTitle = BuildProgressTitle(item, isLocal ? "导入完成" : "安装完成");
+                item.ProgressTitle = BuildProgressTitle(item, "安装完成");
                 item.IsProgressRingActive = false;
                 item.IsProgressIndeterminate = false;
                 item.ProgressValue = 100;
@@ -1726,7 +1503,7 @@ public sealed partial class InstallPage : Page, IComponentPage
                 break;
 
             case InstallPhase.Failed:
-                item.ProgressTitle = BuildProgressTitle(item, isLocal ? "导入失败" : "安装失败");
+                item.ProgressTitle = BuildProgressTitle(item, "安装失败");
                 item.IsProgressRingActive = false;
                 item.IsProgressIndeterminate = false;
                 item.ProgressPercent = "失败";
@@ -1737,7 +1514,7 @@ public sealed partial class InstallPage : Page, IComponentPage
                 break;
 
             default:
-                item.ProgressTitle = BuildProgressTitle(item, isLocal ? "正在导入" : "正在安装");
+                item.ProgressTitle = BuildProgressTitle(item, "正在安装");
                 item.IsProgressRingActive = true;
                 item.IsProgressIndeterminate = true;
                 item.ProgressPercent = string.Empty;
@@ -1777,7 +1554,7 @@ public sealed partial class InstallPage : Page, IComponentPage
 
     // ------------------------------------------------------------ 单行操作按钮
 
-    private void ItemPauseResumeButton_Click(object sender, RoutedEventArgs e)
+    private async void ItemPauseResumeButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string version })
         {
@@ -1806,6 +1583,24 @@ public sealed partial class InstallPage : Page, IComponentPage
                 break;
 
             case InstallJobState.Paused:
+                // 继续会重新写安装目录和缓存，先确认权限。
+                if (await ElevationService.EnsureInstallAccessAsync(
+                        job.Definition,
+                        job.Package.ToSupportedVersion(),
+                        job.InstallOptions,
+                        _host.Repository,
+                        "继续安装失败",
+                        XamlRoot) != AccessDecision.Proceed)
+                {
+                    return;
+                }
+
+                if (!ReferenceEquals(_host.InstallJobManager.Find(ComponentId, version), job) ||
+                    job.State != InstallJobState.Paused)
+                {
+                    return;
+                }
+
                 item.CanPauseResume = false;
                 _host.InstallJobManager.Resume(job);
                 break;
@@ -1929,8 +1724,17 @@ public sealed partial class InstallPage : Page, IComponentPage
             return;
         }
 
-        // 直接写入用户级环境变量；系统 PATH 抢占时切换结果会带警告，
-        // 由用户按 README 自行删除系统 PATH 中配置的条目。
+        // 切换环境会写入当前用户环境变量，先确认 HKCU\Environment 可写。
+        if (await ElevationService.EnsureAccessAsync(
+                AccessGuard.CheckUserEnvironmentWritable(),
+                "切换环境失败",
+                XamlRoot) != AccessDecision.Proceed)
+        {
+            return;
+        }
+
+        // 尚未提权且权限不足时上面已退出；这里直接写入用户级环境变量，
+        // 系统 PATH 抢占时切换结果会带警告，由用户按 README 自行删除。
         var result = await _host.LanguageManager.ActivateAsync(installed);
         if (result.Success)
         {
@@ -1954,7 +1758,8 @@ private string BuildActivationPromptContent(string version)
 
     if (IsJava)
     {
-        return $"Java {version} 已安装。是否立即把当前用户的 JAVA_HOME 切换到此版本？";
+        var sourceName = _definition?.DisplayName ?? "Java";
+        return $"{sourceName} {version} 已安装。是否立即把当前用户的 JAVA_HOME 切换到此版本？";
     }
 
     return $"{_definition?.DisplayName} {version} 已安装。是否立即切换到此版本？";

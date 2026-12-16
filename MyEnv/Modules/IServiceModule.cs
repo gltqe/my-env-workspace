@@ -62,9 +62,7 @@ public interface IServiceModule
     /// <summary>
     /// 安装前校验组件专用选项。返回 null 表示通过，否则返回给用户看的错误信息。
     /// </summary>
-    string? ValidateInstallOptions(
-        InstallSourceSelection source,
-        ComponentInstallOptions? options);
+    string? ValidateInstallOptions(ComponentInstallOptions? options);
 
     /// <summary>
     /// 文件已经复制 / 解压到目标目录后的组件专用收尾（写端口配置、初始化数据目录等）。

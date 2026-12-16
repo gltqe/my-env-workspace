@@ -301,14 +301,14 @@ public sealed class PostgreSqlService : IConfigService
         if (!HasInitializedData(service.InstallPath))
         {
             return OperationResult.Fail(
-                "PostgreSQL 数据目录尚未初始化。请卸载后重新安装，或通过“本地导入”导入一个已经初始化的实例。");
+                "PostgreSQL 数据目录尚未初始化。请卸载后重新安装。");
         }
 
         var configPath = GetConfigPath(service);
         if (!File.Exists(configPath))
         {
             return OperationResult.Fail(
-                "data 目录中缺少 postgresql.conf。请确认导入的是完整的 PostgreSQL data 目录。");
+                "data 目录中缺少 postgresql.conf。请确认 data 目录内容完整。");
         }
 
         // postgresql.conf 与 postgresql.auto.conf 中实际生效的端口才是服务器监听的端口；
@@ -489,7 +489,7 @@ public sealed class PostgreSqlService : IConfigService
     /// <summary>
     /// 读取常用配置表单的初始值。
     /// 配置里缺失的项返回 PostgreSQL 的常见默认值，用户不修改就不会写回配置；
-    /// 密码来自本机加密凭据，读取失败（例如本地导入的实例）时显示为空。
+    /// 密码来自本机加密凭据，读取失败时显示为空。
     /// </summary>
     public async Task<(PostgreSqlCommonSettings Settings, string? Error)> LoadCommonSettingsAsync(
         InstalledService service)
@@ -1189,7 +1189,6 @@ public sealed class PostgreSqlService : IConfigService
 
     /// <summary>
     /// 安装尾声：初始化 data 目录、生成配置和 pg_hba.conf、设置 postgres 密码。
-    /// 本地导入已有 data 目录时只保留原数据，不会重置密码。
     /// </summary>
     public async Task<OperationResult> PrepareInstallAsync(
         InstalledService service,
@@ -1201,7 +1200,6 @@ public sealed class PostgreSqlService : IConfigService
         var dataExistedBefore = Directory.Exists(dataDirectory);
         var dataHadEntries = dataExistedBefore &&
                              Directory.EnumerateFileSystemEntries(dataDirectory).Any();
-        var initialized = HasInitializedData(service.InstallPath);
         var superUserName = NormalizeSuperUserName(options.SuperUserName);
 
         if (ValidateSuperUserName(superUserName) is string userNameError)
@@ -1211,54 +1209,18 @@ public sealed class PostgreSqlService : IConfigService
 
         try
         {
-            if (initialized)
-            {
-                progress?.Report(new InstallProgressInfo(
-                    InstallPhase.Finalizing,
-                    "检测到已有 data 数据目录，正在保留原有实例…"));
-
-                var configPath = GetConfigPath(service);
-                if (!File.Exists(configPath))
-                {
-                    return OperationResult.Fail(
-                        "data 目录中缺少 postgresql.conf，无法作为已有实例导入。" +
-                        "请选择完整的 PostgreSQL data 目录，或清理 data 后重新初始化。");
-                }
-
-                // 导入的实例原先可能监听 5432，而安装流程已经为本次安装预留了新的端口。
-                // 写入端口后，第一次启动才会使用这个独立端口，避免多个版本互相冲突。
-                await WritePortAsync(service, service.Port);
-
-                // 已有实例可能没有启用日志收集；补齐缺失项，但保留用户已经显式配置的值。
-                await EnsureLoggingOptionsAsync(service, overwriteExisting: false);
-
-                // 已有实例的连接范围无法安全推断，只能沿用；密码也许是从其他
-                // MyEnv 安装目录复制过来的，凭据文件仍在 data 下，可以尝试读取。
-                // 超级用户名也不会在此处重命名，只把用户在设置里确认的名称记录下来。
-                service.PostgreSqlSuperUserName = superUserName;
-                service.PostgreSqlAccessScope = PostgreSqlAccessScope.Unknown;
-                service.HasStoredPostgreSqlPassword = ReadStoredCredential(service) is not null;
-                service.PostgreSqlActualVersion = string.Empty;
-                _repository.UpdateInstalledService(service);
-
-                return OperationResult.Ok(
-                    $"检测到已有 data 数据目录，已保留原有数据和密码，超级用户名记录为 {superUserName}。");
-            }
-
             var passwordError = ValidatePassword(options.PostgresPassword);
             if (passwordError is not null)
             {
-                return OperationResult.Fail(
-                    passwordError +
-                    " 如果本地目录中已有 data 数据目录，则无需填写密码；首次初始化必须设置密码。");
+                return OperationResult.Fail(passwordError);
             }
 
             if (dataHadEntries)
             {
                 CleanupFailedInstall(service, dataHadEntries);
                 return OperationResult.Fail(
-                    "data 目录不为空，但没有找到 PG_VERSION，无法作为已有实例导入。" +
-                    "请选择完整的 data 目录，或清空 data 后重新初始化。");
+                    "data 目录不为空，但安装目录是首次初始化的新目录，无法继续。" +
+                    "请清理安装目录后重新安装。");
             }
 
             if (!EnsureRuntimeRoot(service, out var runtimeRoot, out var pathError))
@@ -1423,7 +1385,7 @@ public sealed class PostgreSqlService : IConfigService
         }
 
         var accountName = GetSuperUserName(service);
-        if (accessScope == PostgreSqlAccessScope.Unknown)
+        if (accessScope is not null && !Enum.IsDefined(accessScope.Value))
         {
             return OperationResult.Fail($"请选择 {accountName} 允许连接的来源范围。");
         }
@@ -1811,7 +1773,7 @@ public sealed class PostgreSqlService : IConfigService
             return OperationResult.Fail(
                 "修改超级用户名失败。" +
                 Environment.NewLine +
-                "如果这是本地导入的实例，请确认安装信息中记录的超级用户名正确。" +
+                "请确认安装信息中记录的超级用户名正确。" +
                 Environment.NewLine + TrimOutput(renameResult.Output) +
                 cleanup);
         }
@@ -2013,7 +1975,7 @@ public sealed class PostgreSqlService : IConfigService
                 OperationResult.Fail(
                     $"设置 {accountName} 密码失败。" +
                     Environment.NewLine +
-                    "如果这是本地导入的已有实例，或密码在外部被修改过，请填写当前密码后重试。" +
+                    "如果密码在外部被修改过，请填写当前密码后重试。" +
                     Environment.NewLine + Environment.NewLine + TrimOutput(result.Output)),
                 null);
         }

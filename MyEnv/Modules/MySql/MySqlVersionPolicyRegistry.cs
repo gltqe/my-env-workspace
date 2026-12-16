@@ -3,7 +3,7 @@ namespace MyEnv.Modules.MySql;
 /// <summary>
 /// MySQL 版本策略注册表。
 /// 按顺序匹配，找不到明确策略时使用最新的 9.x 策略：
-/// 本地导入的未来版本至少可以按现代 MySQL 的默认行为尝试运行。
+/// 未知的未来版本至少可以按现代 MySQL 的默认行为尝试运行。
 /// </summary>
 public static class MySqlVersionPolicyRegistry
 {

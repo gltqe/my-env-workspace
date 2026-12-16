@@ -10,11 +10,11 @@ public sealed class PostgreSqlInstallOptions : ComponentInstallOptions
 {
     /// <summary>
     /// 首次初始化时创建的超级用户名，默认 postgres。
-    /// 本地导入已有 data 目录时不会重命名，只会把这个名称记录到安装信息里。
+    /// 首次初始化时创建的超级用户名，默认 postgres。
     /// </summary>
     public string SuperUserName { get; init; } = AppConstants.PostgreSqlSuperUserName;
 
-    /// <summary>首次初始化时设置的超级用户密码。本地导入已有 data 目录时不会使用。</summary>
+    /// <summary>首次初始化时设置的超级用户密码。</summary>
     public string PostgresPassword { get; init; } = string.Empty;
 
     /// <summary>超级用户允许的连接来源。</summary>

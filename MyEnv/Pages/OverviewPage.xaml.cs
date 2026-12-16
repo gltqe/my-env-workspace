@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using MyEnv.Core;
 using MyEnv.Models;
+using MyEnv.Services;
 using MyEnv.ViewModels;
 
 namespace MyEnv.Pages;
@@ -204,6 +205,14 @@ public sealed partial class OverviewPage : Page, IRefreshablePage
     private async void StopService_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: InstalledService service } button)
+        {
+            return;
+        }
+
+        if (await ElevationService.EnsureAccessAsync(
+                AccessGuard.CheckDirectoryWritable(service.InstallPath),
+                "停止服务失败",
+                XamlRoot) != AccessDecision.Proceed)
         {
             return;
         }

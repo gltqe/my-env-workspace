@@ -96,5 +96,21 @@ public static partial class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    // ---------------- 原生消息框 ----------------
+    // 主窗口尚未创建或无法创建时（例如启动前发现数据根目录不可写），
+    // 无法使用 WinUI ContentDialog，只能使用系统自带的消息框进行询问和报错。
+    public const uint MbOk = 0x00000000;
+    public const uint MbYesNo = 0x00000004;
+    public const uint MbIconError = 0x00000010;
+    public const uint MbIconQuestion = 0x00000020;
+    public const uint MbIconWarning = 0x00000030;
+    public const uint MbIconInformation = 0x00000040;
+    public const uint MbDefaultButton2 = 0x00000100;
+    public const int DialogResultYes = 6;
+    public const int DialogResultNo = 7;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 }
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MyEnv.Interop;
 
 namespace MyEnv.Core;
@@ -6,11 +7,35 @@ namespace MyEnv.Core;
 /// 单实例控制。通过命名互斥量判断是否已有实例在运行；
 /// 如果已有实例，则先等待它完成窗口初始化，再广播一个注册窗口消息，
 /// 让已运行的实例把主窗口显示出来。这样重复双击 exe 不会产生第二个进程。
+/// 提权重启时新进程会在获取互斥量前先等待旧进程自然退出，避免竞态。
 /// </summary>
 public static class SingleInstanceService
 {
     private static Mutex? _instanceMutex;
     private static EventWaitHandle? _readyEvent;
+
+    /// <summary>
+    /// 等待指定进程退出，最多等待 timeoutMilliseconds 毫秒。
+    /// 进程已经不存在时直接返回 true；超时仍在运行返回 false。
+    /// </summary>
+    public static bool WaitForProcessExit(int processId, int timeoutMilliseconds)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            return process.WaitForExit(timeoutMilliseconds);
+        }
+        catch (ArgumentException)
+        {
+            // 进程已经退出，GetProcessById 会抛出 ArgumentException。
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"等待旧进程退出失败：{ex.Message}");
+            return false;
+        }
+    }
 
     /// <summary>尝试获取单实例所有权。返回 false 表示已经有实例在运行。</summary>
     public static bool TryAcquire()

@@ -47,21 +47,3 @@ public sealed record InstallProgressInfo(
         ? Math.Clamp(ReceivedBytes.Value * 100d / TotalBytes.Value, 0, 100)
         : null;
 }
-
-/// <summary>
-/// 一次安装来源选择结果。
-/// 下载源时 Location 是安装包下载地址，本地导入时是用户选择的目录。
-/// SourceId 用于把后台安装任务和用户当前选择的来源对应起来（本地导入为空）。
-/// LocalImportMode 决定本地导入是复制文件还是直接使用原目录。
-/// </summary>
-public sealed record InstallSourceSelection(
-    InstallSourceKind Kind,
-    string DisplayName,
-    string Location,
-    LocalImportMode LocalImportMode = LocalImportMode.CopyToInstallDirectory,
-    string? SourceId = null)
-{
-    /// <summary>是否直接使用用户选择的目录（没有复制文件）。</summary>
-    public bool IsInPlace => Kind == InstallSourceKind.Local
-                            && LocalImportMode == LocalImportMode.UseSourceDirectory;
-}

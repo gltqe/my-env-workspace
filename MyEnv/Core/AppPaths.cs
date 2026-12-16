@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace MyEnv.Core;
 
 /// <summary>
@@ -45,6 +47,61 @@ public static class AppPaths
 
     public static string GetLanguagesRoot(string dataRoot) =>
         Path.Combine(dataRoot, AppConstants.LanguagesFolderName);
+
+    /// <summary>
+    /// 只读解析启动时使用的数据根目录：读取 exe 同级的指针文件，
+    /// 不创建任何目录，也不写日志，供创建 AppHost 前的权限预检使用。
+    /// 指针不存在、损坏或无法解析时退回默认目录。
+    /// </summary>
+    public static string ResolveStartupDataRoot()
+    {
+        var dataRootText = TryReadDataRootPointerValue(DataRootPointerFilePath);
+        if (!string.IsNullOrWhiteSpace(dataRootText))
+        {
+            try
+            {
+                return NormalizeDirectory(dataRootText);
+            }
+            catch
+            {
+                // 指针内容不是合法路径时按默认位置处理。
+            }
+        }
+
+        return DefaultHomeDirectory;
+    }
+
+    /// <summary>读取数据根目录指针文件中的值；不存在、损坏或为空时返回 null。</summary>
+    public static string? TryReadDataRootPointerValue(string pointerPath)
+    {
+        try
+        {
+            if (!File.Exists(pointerPath))
+            {
+                return null;
+            }
+
+            var json = File.ReadAllText(pointerPath);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return null;
+            }
+
+            var pointer = JsonSerializer.Deserialize<DataRootPointerPayload>(json, JsonFile.Options);
+            return pointer is null || string.IsNullOrWhiteSpace(pointer.DataRoot)
+                ? null
+                : pointer.DataRoot.Trim();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private sealed class DataRootPointerPayload
+    {
+        public string DataRoot { get; set; } = string.Empty;
+    }
 
     /// <summary>把相对路径解析为绝对路径，同时去掉末尾分隔符。</summary>
     public static string NormalizeDirectory(string path)

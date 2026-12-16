@@ -61,7 +61,7 @@ public sealed class InstallJobManager
             .ToList();
 
     /// <summary>
-    /// 开始一个新任务；如果同一版本已暂停，则直接用原来源继续。
+    /// 开始一个新任务；如果同一版本已暂停，则直接沿用原任务继续下载。
     /// 已完成的版本会被调用方的“是否已安装”检查拦住，不会走到这里。
     /// restartAfterCompletion 用于“安装完成后需要自动退出并重启”的场景，
     /// 例如 MySQL 中文路径迁移时同步迁移了 MyEnv.exe。
@@ -69,7 +69,7 @@ public sealed class InstallJobManager
     public InstallJob Start(
         ComponentDefinition definition,
         SupportedVersion version,
-        InstallSourceSelection source,
+        InstallPackage package,
         ComponentInstallOptions? installOptions = null,
         bool restartAfterCompletion = false)
     {
@@ -95,7 +95,7 @@ public sealed class InstallJobManager
         {
             Definition = definition,
             Version = version,
-            Source = source,
+            Package = package,
             InstallOptions = installOptions,
             RestartAfterCompletion = restartAfterCompletion
         };
@@ -117,7 +117,7 @@ public sealed class InstallJobManager
         job.Cancellation?.Cancel();
     }
 
-    /// <summary>从暂停状态继续。始终使用任务创建时记录的来源，避免切换来源后续传错文件。</summary>
+    /// <summary>从暂停状态继续。始终使用任务创建时冻结的下载包信息，保证断点续传地址不变。</summary>
     public void Resume(InstallJob job)
     {
         if (job.State != InstallJobState.Paused)
@@ -131,7 +131,7 @@ public sealed class InstallJobManager
     }
 
     /// <summary>
-    /// 取消下载任务，并删除该任务对应下载源的缓存（安装包、.part 断点和进度文件）。
+    /// 取消下载任务，并删除该任务对应的下载缓存（安装包、.part 断点和进度文件）。
     /// 运行中的任务先中断网络请求，等下载流释放后再删除；
     /// 暂停 / 失败的任务没有文件占用，立即删除并移除记录。
     /// 只想关闭进度区域、保留缓存时请使用 <see cref="Dismiss"/>。
@@ -172,7 +172,7 @@ public sealed class InstallJobManager
         {
             job.Progress = new InstallProgressInfo(
                 InstallPhase.Preparing,
-                job.Source.Kind == InstallSourceKind.Local ? "正在准备导入…" : "正在准备下载…");
+                "正在准备下载…");
         }
 
         // 页面可能在任务开始后才订阅；先广播一次让进度区域立即出现。
@@ -194,9 +194,9 @@ public sealed class InstallJobManager
         {
             var result = job.Definition.Kind == ComponentKind.Service
                 ? await _serviceManager.InstallAsync(
-                    job.Definition, job.Version, job.Source, job.InstallOptions, progress, token)
+                    job.Definition, job.Package, job.InstallOptions, progress, token)
                 : await _languageManager.InstallAsync(
-                    job.Definition, job.Version, job.Source, progress, token);
+                    job.Definition, job.Package, progress, token);
 
             if (job.CancelRequested)
             {
@@ -303,22 +303,17 @@ public sealed class InstallJobManager
 
     /// <summary>
     /// 删除一次下载安装对应的缓存文件。
-    /// 本地导入没有下载缓存，直接跳过；删除失败只记警告，不能影响取消操作本身。
+    /// 删除失败只记警告，不能影响取消操作本身。
     /// </summary>
     private void DeleteCachedDownload(InstallJob job)
     {
-        if (job.Source.Kind != InstallSourceKind.Download)
-        {
-            return;
-        }
-
         try
         {
             var archivePath = DownloadCache.GetArchivePath(
                 _repository.CacheDirectory,
                 job.Definition,
                 job.Version,
-                job.Source.Location);
+                job.Package.ResolvedUrl);
 
             ArchiveInstaller.DeleteCachedArchive(archivePath);
             AppLog.Info($"已清理取消下载的缓存：{archivePath}");

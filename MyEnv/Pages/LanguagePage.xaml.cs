@@ -23,7 +23,7 @@ public sealed partial class LanguagePage : Page, IComponentPage, IRefreshablePag
     private bool _isBusy;
     private bool _isRefreshingEnvironment;
 
-    public string ComponentId { get; private set; } = ComponentCatalog.JavaId;
+    public string ComponentId { get; private set; } = ComponentCatalog.JavaOpenJdkId;
 
     private bool IsJavaScript =>
         string.Equals(ComponentId, ComponentCatalog.JavaScriptId, StringComparison.OrdinalIgnoreCase);
@@ -198,6 +198,15 @@ public sealed partial class LanguagePage : Page, IComponentPage, IRefreshablePag
 
         var model = _selectedItem.Model;
 
+        // 切换环境会写入当前用户的 JAVA_HOME / PATH，先确认注册表用户环境可写。
+        if (await ElevationService.EnsureAccessAsync(
+                AccessGuard.CheckUserEnvironmentWritable(),
+                "切换环境失败",
+                XamlRoot) != AccessDecision.Proceed)
+        {
+            return;
+        }
+
         _isBusy = true;
         SwitchEnvironmentButton.IsEnabled = false;
 
@@ -232,7 +241,7 @@ public sealed partial class LanguagePage : Page, IComponentPage, IRefreshablePag
 
         var item = _selectedItem;
         var isActive = item.IsActive;
-        var warning = BuildUninstallWarningContent(item.Model.IsInPlace, isActive);
+        var warning = BuildUninstallWarningContent(isActive);
 
         var confirm = new ContentDialog
         {
@@ -245,6 +254,17 @@ public sealed partial class LanguagePage : Page, IComponentPage, IRefreshablePag
         };
 
         if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        // 卸载会删除安装目录，活动版本还会改写用户环境变量；先检查对应位置权限。
+        var access = AccessGuard.Combine(
+            AccessGuard.CheckDirectoryWritable(item.Model.InstallPath),
+            AccessGuard.CheckDirectoryWritable(_host.Repository.DataRoot),
+            AccessGuard.CheckUserEnvironmentWritable());
+        if (await ElevationService.EnsureAccessAsync(access, "卸载失败", XamlRoot) !=
+            AccessDecision.Proceed)
         {
             return;
         }
@@ -308,6 +328,7 @@ public sealed partial class LanguagePage : Page, IComponentPage, IRefreshablePag
             EnvValue2Text.Text = info.MachineJavaHome ?? "未设置";
             EnvValue3Text.Text = info.PathJavaExecutable ?? "未找到（PATH 中没有 java.exe）";
             EnvValue4Text.Text = info.PathJavaVersion ?? "-";
+            ActiveJavaSourceText.Text = DescribeActiveJavaSource();
         }
     }
     catch (Exception ex)
@@ -322,12 +343,36 @@ public sealed partial class LanguagePage : Page, IComponentPage, IRefreshablePag
     }
 }
 
+/// <summary>
+/// 由运行时记录中的 ActiveJavaPath 反查当前生效的 Java 来源与版本，
+/// 便于在任意一个 JDK 来源页面看到真正生效的是哪一个来源。
+/// </summary>
+private string DescribeActiveJavaSource()
+{
+    var activePath = _host.Repository.RuntimeState.ActiveJavaPath;
+    if (string.IsNullOrWhiteSpace(activePath))
+    {
+        return "未设置";
+    }
+
+    var language = _host.Repository.GetAllInstalledLanguages().FirstOrDefault(item =>
+        ComponentCatalog.IsJavaLanguageId(item.LanguageId) &&
+        AppPaths.PathsEqual(item.InstallPath, activePath));
+    if (language is null)
+    {
+        return $"未匹配到已安装记录：{activePath}";
+    }
+
+    var sourceName = ComponentCatalog.Find(language.LanguageId)?.DisplayName ?? language.LanguageId;
+    return $"{sourceName} {language.Version}";
+}
+
 /// <summary>查询选中 Node.js 版本自带的 npm 版本；用户手动升级过 npm 时也能显示实际版本。</summary>
 private async Task RefreshNpmVersionAsync(InstalledLanguage language)
 {
     DetailNpmVersionValue.Text = "正在读取…";
-    var fallback = ComponentCatalog
-        .FindVersion(ComponentCatalog.JavaScript, language.Version)?.NpmVersion;
+    var fallback = _host.CatalogService
+        .FindVersion(ComponentCatalog.JavaScriptId, language.Version)?.NpmVersion ?? string.Empty;
 
     try
     {
@@ -414,6 +459,15 @@ private async void SwitchNpmRegistryButton_Click(object sender, RoutedEventArgs 
         return;
     }
 
+    var npmConfigAccess = AccessGuard.CheckFileWritable(_host.NpmRegistryService.UserConfigPath);
+    if (await ElevationService.EnsureAccessAsync(
+            npmConfigAccess,
+            "切换 npm 安装源失败",
+            XamlRoot) != AccessDecision.Proceed)
+    {
+        return;
+    }
+
     var result = _host.NpmRegistryService.SetUserRegistry(registryBox.Text);
     if (!result.Success)
     {
@@ -445,6 +499,7 @@ private void ConfigureLanguageSpecificTexts()
         NoVersionTitleText.Text = "还没有安装 Node.js";
         NoVersionHintText.Text = "点击左下角的“安装新版本”下载 Node.js，npm 会随版本一起安装，之后即可切换环境。";
         DetailEnvTargetLabel.Text = "PATH 目标";
+        ActiveJavaSourcePanel.Visibility = Visibility.Collapsed;
     }
     else
     {
@@ -454,34 +509,24 @@ private void ConfigureLanguageSpecificTexts()
         EnvLabel3.Text = "PATH 中的 java";
         EnvLabel4.Text = "java -version";
         NoVersionTitleText.Text = "还没有可管理的 Java 版本";
-        NoVersionHintText.Text = "点击左下角的“安装新版本”下载 OpenJDK，安装完成后即可切换环境。";
+        NoVersionHintText.Text = "点击左下角的“安装新版本”下载 OpenJDK、OracleJDK 或 ZuluJDK，安装完成后即可切换环境。";
         DetailEnvTargetLabel.Text = "环境变量目标";
+        ActiveJavaSourcePanel.Visibility = Visibility.Visible;
     }
 }
 
-private string BuildUninstallWarningContent(bool isInPlace, bool isActive)
+private string BuildUninstallWarningContent(bool isActive)
 {
     if (IsJavaScript)
     {
-        if (isInPlace)
-        {
-            return isActive
-                ? "该版本直接使用原目录。移除记录会先清理 PATH，但不会删除原目录中的文件。"
-                : "该版本直接使用原目录。移除记录不会删除原目录中的文件。";
-        }
-
         return isActive
             ? "这是当前正在使用的版本。卸载会先清理 PATH，再删除安装目录，此操作无法撤销。"
             : "卸载会删除安装目录，此操作无法撤销。";
     }
 
-    return isInPlace
-        ? isActive
-            ? "该版本直接使用原目录。移除记录会先清理 JAVA_HOME / PATH，但不会删除原目录中的文件。"
-            : "该版本直接使用原目录。移除记录不会删除原目录中的文件。"
-        : isActive
-            ? "这是当前正在使用的版本。卸载会先清理 JAVA_HOME / PATH，再删除安装目录，此操作无法撤销。"
-            : "卸载会删除安装目录，此操作无法撤销。";
+    return isActive
+        ? "这是当前正在使用的版本。卸载会先清理 JAVA_HOME / PATH，再删除安装目录，此操作无法撤销。"
+        : "卸载会删除安装目录，此操作无法撤销。";
 }
 
     private void OpenFolderButton_Click(object sender, RoutedEventArgs e)

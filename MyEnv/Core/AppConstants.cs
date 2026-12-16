@@ -29,6 +29,10 @@ public static class AppConstants
     public const string InstalledServicesFileName = "installed-services.json";
     public const string InstalledLanguagesFileName = "installed-languages.json";
     public const string RuntimeStateFileName = "runtime-state.json";
+    public const string DownloadCatalogCacheFileName = "download-catalog-cache.json";
+
+    /// <summary>当前本地数据格式版本；旧设置缺少版本字段时为 0，会执行一次安全清理。</summary>
+    public const int CurrentDataSchemaVersion = 2;
     public const string MySqlSetupDraftsFileName = "mysql-setup-drafts.json";
     public const string PostgreSqlSetupDraftsFileName = "postgresql-setup-drafts.json";
 
@@ -308,6 +312,9 @@ public static class AppConstants
     public const string SingleInstanceReadyEventName = @"Local\MyEnv.SingleInstance.Ready";
     public const string SingleInstanceShowMessageName = "MyEnv.ShowMainWindow.6B1D2C7A";
     public const int SingleInstanceReadyTimeoutMilliseconds = 5000;
+
+    /// <summary>提权重启时新进程等待旧进程退出的最长时间。</summary>
+    public const int ElevatedRestartWaitTimeoutMilliseconds = 15000;
 
     // App.xaml 中“滚动条跨满整个末端”的 ScrollViewer 样式键。
     public const string FullLengthScrollViewerStyleKey = "FullLengthScrollViewerStyle";

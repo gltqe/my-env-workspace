@@ -25,6 +25,8 @@ public sealed partial class MainWindow : Window
     private const string OverviewTag = "overview";
     private const string DownloadsTag = "downloads";
     private const string SettingsTag = "settings";
+    private const string ServicesGroupTitle = "服务";
+    private const string LanguagesGroupTitle = "语言";
 
     private readonly AppHost _host;
     private readonly ThemeService _themeService = new();
@@ -43,8 +45,14 @@ public sealed partial class MainWindow : Window
     private string? _menuSignature;
     private bool _suppressSelectionChange;
     private bool _isExiting;
+    private bool _shutdownForElevation;
     private bool _isStoppingServicesOnExit;
     private bool _stopServicesOnExitCompleted;
+
+    // 菜单重建时保留顶层分组和 Java 子目录的展开状态。
+    private bool _servicesGroupExpanded = true;
+    private bool _languageGroupExpanded = true;
+    private bool _javaMenuExpanded = true;
 
     // exe 迁移相关的自动重启状态：等待安装结束、已经安排重启。
     // 其他安装任务失败 / 取消时阻止自动重启，避免把错误提示直接关掉。
@@ -53,7 +61,7 @@ public sealed partial class MainWindow : Window
     private bool _relocationRestartBlocked;
     private bool _relocationRestartWaitingNotified;
 
-    public MainWindow()
+    public MainWindow(NavigationRoute? startupRoute = null)
     {
         InitializeComponent();
 
@@ -85,6 +93,62 @@ public sealed partial class MainWindow : Window
         RootGrid.Loaded += OnRootGridLoadedForArchiveCleanup;
 
         SelectTag(OverviewTag);
+
+        // 提权重启后只恢复原主页面；不恢复任何对话框、未保存内容或自动重放操作。
+        if (startupRoute is not null && startupRoute.Kind != NavigationRouteKind.Overview)
+        {
+            NavigateToRoute(startupRoute);
+        }
+    }
+
+    /// <summary>供权限对话框获取 XamlRoot。</summary>
+    public XamlRoot? RootXamlRoot => RootGrid.XamlRoot;
+
+    /// <summary>当前页面对应的可恢复路由；用于提权重启后回到原页面。</summary>
+    public NavigationRoute CaptureCurrentRoute() => ContentFrame.Content switch
+    {
+        InstallPage page => NavigationRoute.ForInstall(page.ComponentId),
+        ServicePage page => NavigationRoute.ForService(page.ComponentId),
+        LanguagePage page => NavigationRoute.ForLanguage(page.ComponentId),
+        SettingsPage => NavigationRoute.Settings,
+        _ => NavigationRoute.Overview
+    };
+
+    /// <summary>导航到指定路由，并同步左侧菜单选中与展开状态。</summary>
+    public void NavigateToRoute(NavigationRoute route)
+    {
+        switch (route.Kind)
+        {
+            case NavigationRouteKind.Settings:
+                NavigateToSettings();
+                break;
+            case NavigationRouteKind.Install when route.ComponentId is not null:
+                NavigateToInstall(route.ComponentId);
+                break;
+            case NavigationRouteKind.Service or NavigationRouteKind.Language
+                when route.ComponentId is not null:
+                NavigateToComponent(route.ComponentId);
+                break;
+            default:
+                SelectTag(OverviewTag);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// 提权重启专用退出：跳过托盘关闭拦截、退出时停止服务等普通退出逻辑。
+    /// 已运行的服务进程和下载断点文件保持原样，只清理托盘、热键等进程内资源。
+    /// </summary>
+    public void ShutdownForElevation()
+    {
+        if (_shutdownForElevation)
+        {
+            return;
+        }
+
+        _shutdownForElevation = true;
+        _isExiting = true;
+        Close();
     }
 
     /// <summary>
@@ -95,6 +159,35 @@ public sealed partial class MainWindow : Window
     {
         RootGrid.Loaded -= OnRootGridLoadedForArchiveCleanup;
         _ = CleanupArchiveCacheAsync();
+        _ = RefreshCatalogOnStartupAsync();
+    }
+
+    /// <summary>
+    /// 主窗口显示后在后台刷新在线版本清单；失败只弹一次全局提示，
+    /// 有旧缓存时继续使用缓存，首次无缓存时在安装页显示重试 / 换源入口。
+    /// </summary>
+    private async Task RefreshCatalogOnStartupAsync()
+    {
+        try
+        {
+            var result = await _host.CatalogService.RefreshOnStartupAsync();
+            if (result.Success)
+            {
+                return;
+            }
+
+            var hasCache = _host.CatalogService.Current is not null;
+            var message = hasCache
+                ? $"刷新在线版本清单失败，继续使用上次缓存的清单：{result.Message}"
+                : $"无法获取在线版本清单：{result.Message}。请在安装页点击“刷新”，或到“设置 > 下载配置”更换清单来源。";
+            DispatcherQueue.TryEnqueue(() => ShowToast(
+                message,
+                hasCache ? InfoBarSeverity.Warning : InfoBarSeverity.Error));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"启动时刷新在线版本清单失败：{ex.Message}");
+        }
     }
 
     private async Task CleanupArchiveCacheAsync()
@@ -149,10 +242,19 @@ public sealed partial class MainWindow : Window
     /// <summary>切换到下载任务页面。</summary>
     public void NavigateToDownloads() => SelectTag(DownloadsTag);
 
-    /// <summary>切换到设置页。</summary>
-    public void NavigateToSettings()
+    /// <summary>切换到设置页，可直接定位到指定设置分类（如“下载配置”）。</summary>
+    public void NavigateToSettings(SettingsSection? section = null)
     {
-        NavigateIfNeeded(typeof(SettingsPage), null);
+        if (section is not null &&
+            ContentFrame.CurrentSourcePageType == typeof(SettingsPage) &&
+            ContentFrame.Content is SettingsPage currentPage)
+        {
+            currentPage.NavigateToSection(section.Value);
+        }
+        else
+        {
+            NavigateIfNeeded(typeof(SettingsPage), section is null ? null : new SettingsPageParameter(section.Value));
+        }
 
         // 设置入口不在 NavigationView 的菜单项里，直接调用时不会触发导航事件，
         // 这里主动同步一次导航栏与齿轮按钮的选中状态。
@@ -239,6 +341,7 @@ public sealed partial class MainWindow : Window
         var currentTag = GetCurrentPageTag();
         var settings = _host.Repository.Settings;
         _menuSignature = BuildMenuSignature(settings);
+        CaptureMenuExpansionState();
 
         _suppressSelectionChange = true;
         Navigation.MenuItems.Clear();
@@ -246,12 +349,12 @@ public sealed partial class MainWindow : Window
 
         Navigation.MenuItems.Add(CreateNavItem("概览", "\uE80F", OverviewTag));
         Navigation.MenuItems.Add(CreateGroupItem(
-            "服务",
+            ServicesGroupTitle,
             "\uE9F9",
             settings.ServiceOrder,
             settings.EnabledServiceIds));
-        Navigation.MenuItems.Add(CreateGroupItem(
-            "语言",
+        Navigation.MenuItems.Add(CreateLanguageGroupItem(
+            LanguagesGroupTitle,
             "\uE943",
             settings.LanguageOrder,
             settings.EnabledLanguageIds));
@@ -324,8 +427,117 @@ public sealed partial class MainWindow : Window
             });
         }
 
-        group.IsExpanded = true;
+        group.IsExpanded = _servicesGroupExpanded;
         return group;
+    }
+
+    /// <summary>
+    /// 生成“语言”分组。普通语言直接作为可选中菜单项；
+    /// Java 目录渲染为不可直接选中、可展开的父项，子项为 OpenJDK / OracleJDK / ZuluJDK。
+    /// 启停和排序以顶层 LanguageMenuUnit 为准。
+    /// </summary>
+    private NavigationViewItem CreateLanguageGroupItem(
+        string text,
+        string glyph,
+        IEnumerable<string> order,
+        IReadOnlyCollection<string> enabledIds)
+    {
+        var group = new NavigationViewItem
+        {
+            Content = text,
+            Icon = new FontIcon { Glyph = glyph },
+            SelectsOnInvoked = false
+        };
+
+        var enabledSet = enabledIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var unitId in order.Where(enabledSet.Contains))
+        {
+            var unit = LanguageMenuUnits.Find(unitId);
+            if (unit is null || !unit.IsAvailable)
+            {
+                continue;
+            }
+
+            var components = LanguageMenuUnits.GetComponents(unit)
+                .Where(component => component.IsAvailable)
+                .ToList();
+            if (components.Count == 0)
+            {
+                continue;
+            }
+
+            if (components.Count == 1)
+            {
+                group.MenuItems.Add(CreateComponentNavItem(components[0]));
+                continue;
+            }
+
+            var parent = new NavigationViewItem
+            {
+                Content = unit.DisplayName,
+                // 父项使用语言单元自己的图标（如 Java 通用图标），不复用第一个子项的图标。
+                Icon = ComponentIcon.CreateNavigationIcon(unit.IconSource, unit.Glyph),
+                SelectsOnInvoked = false,
+                Tag = null,
+                IsExpanded = _javaMenuExpanded
+            };
+
+            foreach (var component in components)
+            {
+                parent.MenuItems.Add(CreateComponentNavItem(component));
+            }
+
+            group.MenuItems.Add(parent);
+        }
+
+        group.IsExpanded = _languageGroupExpanded;
+        return group;
+    }
+
+    private static NavigationViewItem CreateComponentNavItem(ComponentDefinition definition)
+    {
+        // 优先使用组件官网的 favicon；图标文件缺失时自动退回字体图标。
+        return new NavigationViewItem
+        {
+            Content = definition.DisplayName,
+            Icon = ComponentIcon.CreateNavigationIcon(definition),
+            Tag = new ComponentPageParameter(definition.Id)
+        };
+    }
+
+    /// <summary>重建菜单前记录顶层分组与 Java 子目录的展开状态。</summary>
+    private void CaptureMenuExpansionState()
+    {
+        foreach (var entry in Navigation.MenuItems)
+        {
+            if (entry is not NavigationViewItem item || item.MenuItems.Count == 0)
+            {
+                continue;
+            }
+
+            if (item.Tag is string tag && tag == OverviewTag)
+            {
+                continue;
+            }
+
+            if (Equals(item.Content, ServicesGroupTitle))
+            {
+                _servicesGroupExpanded = item.IsExpanded;
+                continue;
+            }
+
+            if (Equals(item.Content, LanguagesGroupTitle))
+            {
+                _languageGroupExpanded = item.IsExpanded;
+                foreach (var child in item.MenuItems)
+                {
+                    if (child is NavigationViewItem { Tag: null, MenuItems.Count: > 0 } nested)
+                    {
+                        _javaMenuExpanded = nested.IsExpanded;
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -533,16 +745,33 @@ public sealed partial class MainWindow : Window
         _ => false
     };
 
-    private void ExpandAncestors(NavigationViewItem selectedItem)
+    private void ExpandAncestors(NavigationViewItem selectedItem) =>
+        ExpandAncestors(Navigation.MenuItems, selectedItem);
+
+    /// <summary>递归展开选中项的所有祖先（含 Java 子目录的父项和“语言”分组）。</summary>
+    private static bool ExpandAncestors(IEnumerable<object> items, NavigationViewItem target)
     {
-        foreach (var entry in Navigation.MenuItems)
+        foreach (var entry in items)
         {
-            if (entry is NavigationViewItem item && item.MenuItems.Contains(selectedItem))
+            if (entry is not NavigationViewItem item || item.MenuItems.Count == 0)
+            {
+                continue;
+            }
+
+            if (item.MenuItems.Contains(target))
             {
                 item.IsExpanded = true;
-                return;
+                return true;
+            }
+
+            if (ExpandAncestors(item.MenuItems, target))
+            {
+                item.IsExpanded = true;
+                return true;
             }
         }
+
+        return false;
     }
 
     private object? GetCurrentPageTag() => ContentFrame.Content switch
@@ -896,6 +1125,13 @@ public sealed partial class MainWindow : Window
 
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
+        if (_shutdownForElevation)
+        {
+            // 提权重启退出：不拦截到托盘、不停服务、不进入关闭确认流程。
+            _isExiting = true;
+            return;
+        }
+
         if (!_isExiting)
         {
             if (_host.Repository.Settings.CloseBehavior == CloseBehavior.MinimizeToTray)

@@ -63,11 +63,18 @@ public static class ComponentIcon
     /// <summary>
     /// 生成 NavigationView 的菜单图标：有图片用图片，否则用组件字形。
     /// </summary>
-    public static IconElement CreateNavigationIcon(ComponentDefinition definition)
+    public static IconElement CreateNavigationIcon(ComponentDefinition definition) =>
+        CreateNavigationIcon(definition.IconSource, definition.Glyph);
+
+    /// <summary>
+    /// 按图标相对路径和兜底字形生成 NavigationView 菜单图标。
+    /// 语言菜单单元（如 Java）自身也使用图标时调用这个重载。
+    /// </summary>
+    public static IconElement CreateNavigationIcon(string? iconSource, string glyph)
     {
-        var image = CreateImageSource(definition.IconSource);
+        var image = CreateImageSource(iconSource);
         return image is null
-            ? new FontIcon { Glyph = definition.Glyph }
+            ? new FontIcon { Glyph = glyph }
             : new ImageIcon { Source = image };
     }
 }

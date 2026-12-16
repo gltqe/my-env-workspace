@@ -51,22 +51,10 @@ public sealed class MySqlServiceModule : IServiceModule
     public IReadOnlyList<LogFileInfo> GetLogFiles(InstalledService service) =>
         _service.GetLogFiles(service);
 
-    public string? ValidateInstallOptions(
-        InstallSourceSelection source,
-        ComponentInstallOptions? options)
-    {
-        // 本地导入的目录如果已经有 data，会沿用原密码，不需要强制填写。
-        var needsInitialization = source.Kind != InstallSourceKind.Local
-                                  || !MySqlService.HasInitializedData(source.Location);
-        if (!needsInitialization)
-        {
-            return null;
-        }
-
-        return options is MySqlInstallOptions mySqlOptions
+    public string? ValidateInstallOptions(ComponentInstallOptions? options) =>
+        options is MySqlInstallOptions mySqlOptions
             ? MySqlService.ValidatePassword(mySqlOptions.RootPassword)
             : "首次初始化 MySQL 必须设置 root 密码。";
-    }
 
     public Task<OperationResult> FinalizeInstallAsync(
         InstalledService service,

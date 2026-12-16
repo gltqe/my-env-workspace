@@ -43,7 +43,7 @@ public sealed partial class DownloadTaskItem : ObservableObject
 
     public string Version => Job.VersionNumber;
 
-    public string SourceText => Job.Source.DisplayName;
+    public string SourceText => Job.Package.DisplayName;
 
     public string Glyph => Job.Definition.Glyph;
 
@@ -138,7 +138,6 @@ public sealed partial class DownloadTaskItem : ObservableObject
             InstallPhase.Preparing => "准备中",
             InstallPhase.Downloading => "正在下载",
             InstallPhase.Extracting => "正在解压",
-            InstallPhase.Importing => "正在导入",
             InstallPhase.Finalizing => "正在完成",
             _ => "进行中"
         },
@@ -151,7 +150,7 @@ public sealed partial class DownloadTaskItem : ObservableObject
 
     /// <summary>
     /// 下载阶段额外显示已下载大小和实时速度；
-    /// 解压、导入等阶段只保留进度消息，避免出现“0 B/s”这种误导信息。
+    /// 解压、收尾等阶段只保留进度消息，避免出现“0 B/s”这种误导信息。
     /// </summary>
     private static string BuildDetail(InstallProgressInfo info)
     {

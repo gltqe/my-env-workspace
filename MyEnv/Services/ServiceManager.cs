@@ -138,18 +138,18 @@ public sealed class ServiceManager
     // ------------------------------------------------------------ 安装
 
     /// <summary>
-    /// 安装一个服务版本。流程：校验组件选项 → 分配 / 校验端口 → 获取安装文件
-    /// （官方下载或本地目录导入）→ 核对实际文件版本 → 由组件模块完成收尾 → 记录安装信息。
-    /// 官方源暂停时保留 .part 文件，下次继续。
+    /// 安装一个服务版本。流程：校验组件选项 → 分配 / 校验端口 → 按任务冻结的地址下载安装包
+    /// → 核对实际文件版本 → 由组件模块完成收尾 → 记录安装信息。
+    /// 暂停时保留下载断点，下次继续。
     /// </summary>
     public async Task<OperationResult> InstallAsync(
         ComponentDefinition definition,
-        SupportedVersion version,
-        InstallSourceSelection source,
+        InstallPackage package,
         ComponentInstallOptions? installOptions,
         IProgress<InstallProgressInfo>? progress,
         CancellationToken cancellationToken)
     {
+        var version = package.ToSupportedVersion();
         if (definition.Kind != ComponentKind.Service)
         {
             return OperationResult.Fail("该组件不是服务组件，无法安装到服务目录。");
@@ -168,16 +168,10 @@ public sealed class ServiceManager
                 $"{definition.DisplayName} 将在后续版本提供。");
         }
 
-        var optionsError = module.ValidateInstallOptions(source, installOptions);
+        var optionsError = module.ValidateInstallOptions(installOptions);
         if (optionsError is not null)
         {
             return OperationResult.Fail(optionsError);
-        }
-
-        if (ComponentCatalog.FindVersion(definition, version.Version) is null
-            && source.Kind != InstallSourceKind.Local)
-        {
-            return OperationResult.Fail($"未知的版本：{version.Version}。");
         }
 
         if (_repository.IsVersionInstalled(definition.Id, version.Version))
@@ -188,33 +182,13 @@ public sealed class ServiceManager
         var executableRelativePath = definition.ExecutableRelativePath
             ?? throw new InvalidOperationException("组件缺少可执行文件配置。");
 
-        // 本地导入有两种方式：复制到 MyEnv 管理的安装目录，或直接使用用户选择的原目录。
-        // 复制 / 下载安装时允许用户为组件单独指定安装目录（例如 MySQL 需要纯英文路径）。
-        var copyToInstallDirectory = !source.IsInPlace;
-        var hasCustomInstallDirectory = copyToInstallDirectory &&
-                                        !string.IsNullOrWhiteSpace(installOptions?.InstallDirectory);
-        var targetDirectory = copyToInstallDirectory
-            ? GetTargetInstallDirectory(definition, version, installOptions?.InstallDirectory)
-            : AppPaths.NormalizeDirectory(source.Location);
+        var hasCustomInstallDirectory = !string.IsNullOrWhiteSpace(installOptions?.InstallDirectory);
+        var targetDirectory = GetTargetInstallDirectory(definition, version, installOptions?.InstallDirectory);
 
-        if (copyToInstallDirectory && Directory.Exists(targetDirectory))
+        if (Directory.Exists(targetDirectory))
         {
             return OperationResult.Fail(
                 $"安装目录已存在，可能是上次安装残留：{targetDirectory}。请先手动清理该目录后重试。");
-        }
-
-        if (source.Kind == InstallSourceKind.Local)
-        {
-            if (!Directory.Exists(source.Location))
-            {
-                return OperationResult.Fail($"本地目录不存在：{source.Location}");
-            }
-
-            if (!File.Exists(Path.Combine(source.Location, executableRelativePath)))
-            {
-                return OperationResult.Fail(
-                    $"所选目录中未找到 {executableRelativePath}，请重新选择 {definition.DisplayName} 根目录。");
-            }
         }
 
         var targetCreated = false;
@@ -236,56 +210,39 @@ public sealed class ServiceManager
 
             reservedPort = port;
 
-            if (source.IsInPlace)
-            {
-                progress?.Report(new InstallProgressInfo(InstallPhase.Importing, "正在检查本地目录…"));
-            }
-            else if (source.Kind == InstallSourceKind.Local)
-            {
-                progress?.Report(new InstallProgressInfo(InstallPhase.Importing, "正在复制本地文件…"));
-                await ArchiveInstaller.ImportDirectoryAsync(
-                    source.Location,
-                    targetDirectory,
-                    executableRelativePath,
-                    cancellationToken).ConfigureAwait(false);
-                targetCreated = true;
-            }
-            else
-            {
-                var archivePath = DownloadCache.GetArchivePath(
-                    _repository.CacheDirectory, definition, version, source.Location);
+            var archivePath = DownloadCache.GetArchivePath(
+                _repository.CacheDirectory, definition, version, package.ResolvedUrl);
 
+            progress?.Report(new InstallProgressInfo(
+                InstallPhase.Downloading,
+                $"正在下载 {definition.DisplayName} {version.Version}…"));
+
+            var downloadProgress = new Progress<DownloadProgressInfo>(info =>
                 progress?.Report(new InstallProgressInfo(
                     InstallPhase.Downloading,
-                    $"正在下载 {definition.DisplayName} {version.Version}…"));
+                    $"正在下载 {version.FileName}…",
+                    info.ReceivedBytes,
+                    info.TotalBytes,
+                    info.BytesPerSecond)));
 
-                var downloadProgress = new Progress<DownloadProgressInfo>(info =>
-                    progress?.Report(new InstallProgressInfo(
-                        InstallPhase.Downloading,
-                        $"正在下载 {version.FileName}…",
-                        info.ReceivedBytes,
-                        info.TotalBytes,
-                        info.BytesPerSecond)));
+            await _downloadService.DownloadAsync(
+                package.ResolvedUrl,
+                archivePath,
+                downloadProgress,
+                cancellationToken).ConfigureAwait(false);
 
-                await _downloadService.DownloadAsync(
-                    source.Location,
-                    archivePath,
-                    downloadProgress,
-                    cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
 
-                cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report(new InstallProgressInfo(InstallPhase.Extracting, "正在解压安装包…"));
+            await ArchiveInstaller.ExtractAsync(
+                archivePath,
+                targetDirectory,
+                executableRelativePath,
+                cancellationToken).ConfigureAwait(false);
+            targetCreated = true;
 
-                progress?.Report(new InstallProgressInfo(InstallPhase.Extracting, "正在解压安装包…"));
-                await ArchiveInstaller.ExtractAsync(
-                    archivePath,
-                    targetDirectory,
-                    executableRelativePath,
-                    cancellationToken).ConfigureAwait(false);
-                targetCreated = true;
-            }
-
-            // 解压 / 复制后直接运行组件的版本命令，核对目录里的确实是请求的版本。
-            // 这一步专门用于防止缓存串包或用户选错目录，导致“记录 9.7.4、实际 8.4.13”这类问题。
+            // 解压后直接运行组件的版本命令，核对目录里的确实是请求的版本。
+            // 这一步专门用于防止缓存串包，导致“记录 9.7.4、实际 8.4.13”这类问题。
             var (versionError, actualVersion) = await VerifyInstalledVersionAsync(
                 definition,
                 targetDirectory,
@@ -306,8 +263,7 @@ public sealed class ServiceManager
                 ExecutableFileName = module.DefaultExecutableFileName,
                 Port = port.Value,
                 InstalledAt = DateTimeOffset.Now,
-                SourceName = source.DisplayName,
-                IsInPlace = source.IsInPlace,
+                SourceName = package.DisplayName,
                 IsCustomInstallPath = hasCustomInstallDirectory
             };
 
@@ -325,7 +281,7 @@ public sealed class ServiceManager
 
             _repository.AddInstalledService(item);
 
-            var modeText = source.IsInPlace ? "已登记原目录" : "安装完成";
+            const string modeText = "安装完成";
             var versionForMessage = string.IsNullOrWhiteSpace(actualVersion)
                 ? version.Version
                 : actualVersion;
@@ -373,7 +329,7 @@ public sealed class ServiceManager
     }
 
     /// <summary>
-    /// 计算复制 / 下载安装的目标目录。
+    /// 计算下载安装的目标目录。
     /// 未指定时使用数据根目录下的默认位置；指定时必须是绝对路径，并且不能与数据根目录重叠。
     /// </summary>
     private string GetTargetInstallDirectory(
@@ -485,7 +441,7 @@ public sealed class ServiceManager
         IProgress<InstallProgressInfo>? progress,
         CancellationToken cancellationToken)
     {
-        var detector = LocalVersionDetectorRegistry.Find(definition.Id);
+        var detector = InstalledVersionDetectorRegistry.Find(definition.Id);
         if (detector is null)
         {
             return (null, null);
@@ -511,7 +467,7 @@ public sealed class ServiceManager
                 $"{definition.DisplayName} 实际文件版本为 {result.Version}，"
                 + $"与要安装的 {expectedVersion} 不一致，已取消安装。"
                 + Environment.NewLine
-                + "请清理下载缓存后重试，或确认本地导入选择的目录是否正确。",
+                + "请清理下载缓存后重试。",
                 result.Version);
         }
 
@@ -541,16 +497,6 @@ public sealed class ServiceManager
         if (!stopResult.Success)
         {
             return OperationResult.Fail($"停止服务失败，卸载已取消。{Environment.NewLine}{stopResult.Message}");
-        }
-
-        // 直接使用原目录导入的服务只移除记录，绝不能删除用户自己的文件。
-        if (service.IsInPlace)
-        {
-            _repository.RemoveInstalledService(service);
-            NotifyUninstalled(module, service);
-            CleanupVersionCache(service.ServiceId, service.Version);
-            return OperationResult.Ok(
-                $"已移除 {service.Version} 的安装记录。该版本直接使用原目录，文件未删除：{service.InstallPath}");
         }
 
         // 默认安装目录必须在服务安装根目录内；用户自定义目录由 MyEnv 在安装时创建，

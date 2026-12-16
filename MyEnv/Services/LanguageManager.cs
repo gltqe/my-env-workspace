@@ -34,16 +34,16 @@ public sealed class LanguageManager
         ?? Task.FromResult(OperationResult.Fail("该语言暂未支持切换环境。"));
 
     /// <summary>
-    /// 安装一个语言版本。流程：获取安装文件（官方下载或本地目录导入）→ 记录安装信息。
+    /// 安装一个语言版本。流程：按任务冻结的地址下载安装包 → 解压 → 核对版本 → 记录安装信息。
     /// 安装完成后不会自动切换环境，由界面询问用户是否立即切换。
     /// </summary>
     public async Task<OperationResult> InstallAsync(
         ComponentDefinition definition,
-        SupportedVersion version,
-        InstallSourceSelection source,
+        InstallPackage package,
         IProgress<InstallProgressInfo>? progress,
         CancellationToken cancellationToken)
     {
+        var version = package.ToSupportedVersion();
         if (definition.Kind != ComponentKind.Language)
         {
             return OperationResult.Fail("该组件不是语言环境，无法安装到语言目录。");
@@ -61,12 +61,6 @@ public sealed class LanguageManager
                 $"{definition.DisplayName} 将在后续版本提供。");
         }
 
-        if (ComponentCatalog.FindVersion(definition, version.Version) is null
-            && source.Kind != InstallSourceKind.Local)
-        {
-            return OperationResult.Fail($"未知的版本：{version.Version}。");
-        }
-
         if (_repository.IsVersionInstalled(definition.Id, version.Version))
         {
             return OperationResult.Fail($"{definition.DisplayName} {version.Version} 已经安装。");
@@ -75,85 +69,50 @@ public sealed class LanguageManager
         var executableRelativePath = definition.ExecutableRelativePath
             ?? throw new InvalidOperationException("组件缺少可执行文件配置。");
 
-        // 本地导入可以复制到语言安装目录，也可以直接使用用户选择的原目录。
-        var copyToInstallDirectory = !source.IsInPlace;
-        var targetDirectory = copyToInstallDirectory
-            ? _repository.GetLanguageInstallPath(definition, version)
-            : AppPaths.NormalizeDirectory(source.Location);
+        var targetDirectory = _repository.GetLanguageInstallPath(definition, version);
 
-        if (copyToInstallDirectory && Directory.Exists(targetDirectory))
+        if (Directory.Exists(targetDirectory))
         {
             return OperationResult.Fail(
                 $"安装目录已存在，可能是上次安装残留：{targetDirectory}。请先手动清理该目录后重试。");
-        }
-
-        if (source.Kind == InstallSourceKind.Local)
-        {
-            if (!Directory.Exists(source.Location))
-            {
-                return OperationResult.Fail($"本地目录不存在：{source.Location}");
-            }
-
-            if (!File.Exists(Path.Combine(source.Location, executableRelativePath)))
-            {
-                return OperationResult.Fail(
-                    $"所选目录中未找到 {executableRelativePath}，请重新选择 {definition.DisplayName} 根目录。");
-            }
         }
 
         var targetCreated = false;
 
         try
         {
-            if (source.IsInPlace)
-            {
-                progress?.Report(new InstallProgressInfo(InstallPhase.Importing, "正在检查本地目录…"));
-            }
-            else if (source.Kind == InstallSourceKind.Local)
-            {
-                progress?.Report(new InstallProgressInfo(InstallPhase.Importing, "正在复制本地文件…"));
-                await ArchiveInstaller.ImportDirectoryAsync(
-                    source.Location,
-                    targetDirectory,
-                    executableRelativePath,
-                    cancellationToken).ConfigureAwait(false);
-                targetCreated = true;
-            }
-            else
-            {
-                var archivePath = DownloadCache.GetArchivePath(
-                    _repository.CacheDirectory, definition, version, source.Location);
+            var archivePath = DownloadCache.GetArchivePath(
+                _repository.CacheDirectory, definition, version, package.ResolvedUrl);
 
+            progress?.Report(new InstallProgressInfo(
+                InstallPhase.Preparing,
+                $"正在准备下载 {definition.DisplayName} {version.Version}…"));
+
+            var downloadProgress = new Progress<DownloadProgressInfo>(info =>
                 progress?.Report(new InstallProgressInfo(
-                    InstallPhase.Preparing,
-                    $"正在准备下载 {definition.DisplayName} {version.Version}…"));
+                    InstallPhase.Downloading,
+                    $"正在下载 {version.FileName}…",
+                    info.ReceivedBytes,
+                    info.TotalBytes,
+                    info.BytesPerSecond)));
 
-                var downloadProgress = new Progress<DownloadProgressInfo>(info =>
-                    progress?.Report(new InstallProgressInfo(
-                        InstallPhase.Downloading,
-                        $"正在下载 {version.FileName}…",
-                        info.ReceivedBytes,
-                        info.TotalBytes,
-                        info.BytesPerSecond)));
+            await _downloadService.DownloadAsync(
+                package.ResolvedUrl,
+                archivePath,
+                downloadProgress,
+                cancellationToken).ConfigureAwait(false);
 
-                await _downloadService.DownloadAsync(
-                    source.Location,
-                    archivePath,
-                    downloadProgress,
-                    cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
 
-                cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report(new InstallProgressInfo(InstallPhase.Extracting, "正在解压安装包…"));
+            await ArchiveInstaller.ExtractAsync(
+                archivePath,
+                targetDirectory,
+                executableRelativePath,
+                cancellationToken).ConfigureAwait(false);
+            targetCreated = true;
 
-                progress?.Report(new InstallProgressInfo(InstallPhase.Extracting, "正在解压安装包…"));
-                await ArchiveInstaller.ExtractAsync(
-                    archivePath,
-                    targetDirectory,
-                    executableRelativePath,
-                    cancellationToken).ConfigureAwait(false);
-                targetCreated = true;
-            }
-
-            // 核对目标目录中的实际版本，防止下载缓存串包或本地目录选择错误。
+            // 核对目标目录中的实际版本，防止下载缓存串包。
             var (versionError, actualVersion) = await VerifyInstalledVersionAsync(
                 definition,
                 targetDirectory,
@@ -171,12 +130,11 @@ public sealed class LanguageManager
                 Version = version.Version,
                 InstallPath = targetDirectory,
                 InstalledAt = DateTimeOffset.Now,
-                SourceName = source.DisplayName,
-                IsInPlace = source.IsInPlace
+                SourceName = package.DisplayName
             };
             _repository.AddInstalledLanguage(item);
 
-            var modeText = source.IsInPlace ? "已登记原目录" : "安装完成";
+            const string modeText = "安装完成";
             var versionForMessage = string.IsNullOrWhiteSpace(actualVersion)
                 ? version.Version
                 : actualVersion;
@@ -237,18 +195,6 @@ public sealed class LanguageManager
             .RemoveFromEnvironmentAsync(language, cancellationToken)
             .ConfigureAwait(false);
 
-        // 直接使用原目录导入的语言只移除记录，不能删除用户自己的文件。
-        if (language.IsInPlace)
-        {
-            _repository.RemoveInstalledLanguage(language);
-            CleanupVersionCache(language.LanguageId, language.Version);
-            var message = $"已移除 {displayName} {language.Version} 的安装记录。"
-                          + $"该版本直接使用原目录，文件未删除：{language.InstallPath}";
-            return environmentWarning is null
-                ? OperationResult.Ok(message)
-                : OperationResult.Warning($"{message} {environmentWarning}");
-        }
-
         if (!FileSystemHelper.IsPathInside(language.InstallPath, _repository.LanguagesInstallRoot))
         {
             return OperationResult.Fail(
@@ -293,7 +239,7 @@ public sealed class LanguageManager
         IProgress<InstallProgressInfo>? progress,
         CancellationToken cancellationToken)
     {
-        var detector = LocalVersionDetectorRegistry.Find(definition.Id);
+        var detector = InstalledVersionDetectorRegistry.Find(definition.Id);
         if (detector is null)
         {
             return (null, null);
@@ -319,7 +265,7 @@ public sealed class LanguageManager
                 $"{definition.DisplayName} 实际文件版本为 {result.Version}，"
                 + $"与要安装的 {expectedVersion} 不一致，已取消安装。"
                 + Environment.NewLine
-                + "请清理下载缓存后重试，或确认本地导入选择的目录是否正确。",
+                + "请清理下载缓存后重试。",
                 result.Version);
         }
 

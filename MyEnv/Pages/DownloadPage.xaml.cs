@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using MyEnv.Core;
 using MyEnv.Models;
+using MyEnv.Services;
 using MyEnv.ViewModels;
 
 namespace MyEnv.Pages;
@@ -170,7 +171,7 @@ public sealed partial class DownloadPage : Page
         ReloadTasks();
     }
 
-    private void PauseResumeButton_Click(object sender, RoutedEventArgs e)
+    private async void PauseResumeButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: DownloadTaskItem item })
         {
@@ -180,11 +181,35 @@ public sealed partial class DownloadPage : Page
         if (item.Job.State == InstallJobState.Running)
         {
             _host.InstallJobManager.Pause(item.Job);
+            return;
         }
-        else
+
+        if (item.Job.State != InstallJobState.Paused)
         {
-            _host.InstallJobManager.Resume(item.Job);
+            ReloadTasks();
+            return;
         }
+
+        // 继续任务会重新写安装目录和缓存，先确认权限。
+        if (await ElevationService.EnsureInstallAccessAsync(
+                item.Job.Definition,
+                item.Job.Package.ToSupportedVersion(),
+                item.Job.InstallOptions,
+                _host.Repository,
+                "继续安装失败",
+                XamlRoot) != AccessDecision.Proceed)
+        {
+            return;
+        }
+
+        if (item.Job.State != InstallJobState.Paused)
+        {
+            ReloadTasks();
+            return;
+        }
+
+        _host.InstallJobManager.Resume(item.Job);
+        ReloadTasks();
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e)
@@ -205,10 +230,33 @@ public sealed partial class DownloadPage : Page
         _host.InstallJobManager.Cancel(item.Job);
     }
 
-    private void RetryButton_Click(object sender, RoutedEventArgs e)
+    private async void RetryButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: DownloadTaskItem item })
         {
+            return;
+        }
+
+        if (item.Job.State != InstallJobState.Failed)
+        {
+            ReloadTasks();
+            return;
+        }
+
+        if (await ElevationService.EnsureInstallAccessAsync(
+                item.Job.Definition,
+                item.Job.Package.ToSupportedVersion(),
+                item.Job.InstallOptions,
+                _host.Repository,
+                "重新安装失败",
+                XamlRoot) != AccessDecision.Proceed)
+        {
+            return;
+        }
+
+        if (item.Job.State != InstallJobState.Failed)
+        {
+            ReloadTasks();
             return;
         }
 
@@ -217,7 +265,7 @@ public sealed partial class DownloadPage : Page
         _host.InstallJobManager.Start(
             item.Job.Definition,
             item.Job.Version,
-            item.Job.Source,
+            item.Job.Package,
             item.Job.InstallOptions,
             item.Job.RestartAfterCompletion);
         ReloadTasks();

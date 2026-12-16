@@ -9,6 +9,9 @@ build/
 .tmp/
 .trash/
 
+# agent工具
+.qoder/
+
 # 本地私有补充规则
 AGENTS.local.md
 

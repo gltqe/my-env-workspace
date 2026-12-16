@@ -1,4 +1,3 @@
-using System.Text.Json;
 using MyEnv.Models;
 
 namespace MyEnv.Core;
@@ -56,6 +55,26 @@ public sealed class AppRepository
         NormalizeSettings();
 
         ApplyRuntimeDirectories();
+
+        // 旧版本没有 DataSchemaVersion 字段（默认为 0），在加载安装记录前执行一次安全清理。
+        // 清理失败时保留原版本号，下次启动继续重试；全程幂等。
+        if (Settings.DataSchemaVersion < AppConstants.CurrentDataSchemaVersion)
+        {
+            var previousVersion = Settings.DataSchemaVersion;
+            if (LegacyDataCleaner.TryClean(ConfigDirectory, LanguagesInstallRoot))
+            {
+                Settings.DataSchemaVersion = AppConstants.CurrentDataSchemaVersion;
+                try
+                {
+                    JsonFile.Save(SettingsFilePath, Settings);
+                }
+                catch (Exception ex)
+                {
+                    Settings.DataSchemaVersion = previousVersion;
+                    AppLog.Error("写入数据格式版本失败，将在下次启动重试旧数据清理", ex);
+                }
+            }
+        }
 
         InstalledServices.Clear();
         InstalledServices.AddRange(
@@ -278,14 +297,14 @@ public sealed class AppRepository
             // 自定义数据目录的位置记录在 exe 同级的 data-root.json。
             // 如果 exe 所在目录不可写（例如放在 Program Files），迁移后指针会丢失，
             // 下次启动就会误以为数据仍在默认目录，所以必须在搬动数据前就拦下来。
-            if (!targetIsDefaultRoot &&
-                !FileSystemHelper.CanWriteDirectory(AppPaths.AppDirectory, out var pointerError))
+            var pointerAccess = AccessGuard.CheckDirectoryWritable(AppPaths.AppDirectory);
+            if (!targetIsDefaultRoot && !pointerAccess.IsAllowed)
             {
                 return OperationResult.Fail(
                     "程序所在目录不可写，无法记录新的数据位置，迁移已取消。"
                     + "请先把 MyEnv.exe 移到当前用户可写的目录后再试。"
                     + Environment.NewLine
-                    + pointerError);
+                    + pointerAccess.Detail);
             }
 
             // 切回默认目录时，目标可能是上次遗留的空目录；只要里面有文件就不能直接切回。
@@ -302,8 +321,7 @@ public sealed class AppRepository
 
             DataRoot = target;
 
-            // 整棵树一起移动，安装记录里的绝对路径需要跟着改写；
-            // 就地导入（IsInPlace）的路径不在数据根目录内，保持原样。
+            // 整棵树一起移动，安装记录里的绝对路径需要跟着改写。
             RewritePathsAfterMove(oldRoot, target);
 
             // 迁移后把最新的设置与安装记录写进新位置。
@@ -336,18 +354,26 @@ public sealed class AppRepository
             ComponentCatalog.Services.Where(item => item.IsAvailable).Select(item => item.Id));
         Settings.EnabledLanguageIds = NormalizeIdList(
             Settings.EnabledLanguageIds,
-            ComponentCatalog.Languages.Where(item => item.IsAvailable).Select(item => item.Id));
+            LanguageMenuUnits.All.Where(item => item.IsAvailable).Select(item => item.Id));
 
         Settings.ServiceOrder = NormalizeOrder(
             Settings.ServiceOrder, ComponentCatalog.Services.Select(item => item.Id));
         Settings.LanguageOrder = NormalizeOrder(
-            Settings.LanguageOrder, ComponentCatalog.Languages.Select(item => item.Id));
+            Settings.LanguageOrder, LanguageMenuUnits.All.Select(item => item.Id));
 
         // 配置文件可能被手动修改成不存在的枚举值，回退到默认保留时间。
         if (!Enum.IsDefined(Settings.ArchiveRetention))
         {
             Settings.ArchiveRetention = ArchiveRetentionPolicy.Keep30Days;
         }
+
+        if (!Enum.IsDefined(Settings.CatalogSource))
+        {
+            Settings.CatalogSource = CatalogSourceKind.GitHub;
+        }
+
+        Settings.CustomCatalogLocation = (Settings.CustomCatalogLocation ?? string.Empty).Trim();
+        Settings.GitHubProxyId = DownloadProxyCatalog.NormalizeId(Settings.GitHubProxyId);
     }
 
     /// <summary>
@@ -412,7 +438,7 @@ public sealed class AppRepository
 
             JsonFile.Save(
                 AppPaths.DataRootPointerFilePath,
-                new DataRootLocation { DataRoot = dataRoot });
+                new DataRootPointerPayload { DataRoot = dataRoot });
         }
         catch (Exception ex)
         {
@@ -420,60 +446,32 @@ public sealed class AppRepository
         }
     }
 
-    private static string ResolveDataRoot()
+    /// <summary>data-root.json 的内容格式，与 AppPaths 启动时读取的字段一致。</summary>
+    private sealed record DataRootPointerPayload
     {
-        // 指针文件只记录用户自定义的数据根目录；不存在、损坏或指向默认目录时使用默认位置。
-        // 这里刻意不使用 JsonFile.Load：它在文件损坏时会写日志，
-        // 可能提前创建默认 MyEnvHome/logs，导致用户以为数据目录仍然存在。
-        var dataRootText = TryReadDataRootPointer(AppPaths.DataRootPointerFilePath);
-
-        if (!string.IsNullOrWhiteSpace(dataRootText))
-        {
-            try
-            {
-                var dataRoot = AppPaths.NormalizeDirectory(dataRootText);
-                Directory.CreateDirectory(dataRoot);
-
-                if (AppPaths.PathsEqual(dataRoot, AppPaths.DefaultHomeDirectory))
-                {
-                    FileSystemHelper.TryDeleteFile(AppPaths.DataRootPointerFilePath);
-                }
-
-                return dataRoot;
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error($"读取数据根目录指针失败：{dataRootText}", ex);
-            }
-        }
-
-        return AppPaths.DefaultHomeDirectory;
+        public string DataRoot { get; init; } = string.Empty;
     }
 
-    /// <summary>读取指针文件里的数据根目录；文件不存在、内容无效或损坏时返回 null。</summary>
-    private static string? TryReadDataRootPointer(string pointerPath)
+    private static string ResolveDataRoot()
     {
+        var dataRoot = AppPaths.ResolveStartupDataRoot();
         try
         {
-            if (!File.Exists(pointerPath))
+            Directory.CreateDirectory(dataRoot);
+
+            // 指针内容等同于默认位置时不再需要指针文件。
+            if (AppPaths.PathsEqual(dataRoot, AppPaths.DefaultHomeDirectory) &&
+                File.Exists(AppPaths.DataRootPointerFilePath))
             {
-                return null;
+                FileSystemHelper.TryDeleteFile(AppPaths.DataRootPointerFilePath);
             }
 
-            var json = File.ReadAllText(pointerPath);
-            if (string.IsNullOrWhiteSpace(json))
-            {
-                return null;
-            }
-
-            var pointer = JsonSerializer.Deserialize<DataRootLocation>(json, JsonFile.Options);
-            return pointer is null || string.IsNullOrWhiteSpace(pointer.DataRoot)
-                ? null
-                : pointer.DataRoot.Trim();
+            return dataRoot;
         }
-        catch
+        catch (Exception ex)
         {
-            return null;
+            AppLog.Error($"准备数据根目录失败：{dataRoot}", ex);
+            return AppPaths.DefaultHomeDirectory;
         }
     }
 
@@ -540,10 +538,5 @@ public sealed class AppRepository
     }
 
     private static bool ComponentSupportsId(string componentId) =>
-        ComponentCatalog.Find(componentId) is not null;
-
-    private sealed class DataRootLocation
-    {
-        public string DataRoot { get; set; } = string.Empty;
-    }
+        ComponentCatalog.SupportsId(componentId);
 }

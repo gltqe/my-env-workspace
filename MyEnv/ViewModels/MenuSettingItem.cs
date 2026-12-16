@@ -14,17 +14,26 @@ public sealed partial class MenuSettingItem : ObservableObject
         IsEnabled = isEnabled;
     }
 
-    public ComponentDefinition Definition { get; }
+    /// <summary>语言菜单按顶层单元管理：Java 目录作为一个整体开关和排序。</summary>
+    public MenuSettingItem(LanguageMenuUnit unit, bool isEnabled)
+    {
+        Unit = unit;
+        IsEnabled = isEnabled;
+    }
 
-    public string Id => Definition.Id;
+    public ComponentDefinition? Definition { get; }
 
-    public string DisplayName => Definition.DisplayName;
+    public LanguageMenuUnit? Unit { get; }
 
-    public string Description => Definition.Description;
+    public string Id => Definition?.Id ?? Unit?.Id ?? string.Empty;
 
-    public string Glyph => Definition.Glyph;
+    public string DisplayName => Definition?.DisplayName ?? Unit?.DisplayName ?? string.Empty;
 
-    public string IconSource => Definition.IconSource;
+    public string Description => Definition?.Description ?? Unit?.Description ?? string.Empty;
+
+    public string Glyph => Definition?.Glyph ?? Unit?.Glyph ?? string.Empty;
+
+    public string IconSource => Definition?.IconSource ?? Unit?.IconSource ?? string.Empty;
 
     public Visibility IconImageVisibility =>
         ComponentIcon.HasAsset(IconSource) ? Visibility.Visible : Visibility.Collapsed;
@@ -32,7 +41,7 @@ public sealed partial class MenuSettingItem : ObservableObject
     public Visibility IconGlyphVisibility =>
         ComponentIcon.HasAsset(IconSource) ? Visibility.Collapsed : Visibility.Visible;
 
-    public bool IsAvailable => Definition.IsAvailable;
+    public bool IsAvailable => Definition?.IsAvailable ?? Unit?.IsAvailable ?? false;
 
     public string AvailabilityText => IsAvailable ? string.Empty : "即将支持";
 

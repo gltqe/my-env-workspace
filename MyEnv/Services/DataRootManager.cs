@@ -43,6 +43,48 @@ public sealed class DataRootManager
     }
 
     /// <summary>
+    /// 无副作用检查迁移数据根目录所需的写入权限：目标存放目录、当前数据根父目录
+    /// （移动旧目录需要修改父目录）、程序所在目录（写 data-root.json / 移动 exe），
+    /// 以及用户环境变量（迁移后可能需要重新激活 Java / Node.js）。
+    /// </summary>
+    public AccessCheckResult CheckAccess(string path, bool moveExecutable = false)
+    {
+        string selected;
+        string target;
+        string targetExecutable;
+        try
+        {
+            selected = AppPaths.NormalizeDirectory(path);
+            target = AppPaths.ResolveDataRootSelection(selected);
+            targetExecutable = AppRelocationService.GetTargetExecutablePath(target);
+        }
+        catch (Exception ex)
+        {
+            return AccessCheckResult.Failed($"数据根目录无效：{ex.Message}");
+        }
+
+        var checks = new List<AccessCheckResult>
+        {
+            AccessGuard.CheckDirectoryWritable(selected),
+            AccessGuard.CheckDirectoryWritable(
+                Path.GetDirectoryName(_repository.DataRoot) ?? _repository.DataRoot),
+            AccessGuard.CheckDirectoryWritable(AppPaths.AppDirectory),
+            AccessGuard.CheckUserEnvironmentWritable()
+        };
+
+        if (moveExecutable && !AppPaths.PathsEqual(targetExecutable, AppPaths.ExecutablePath))
+        {
+            var targetDirectory = Path.GetDirectoryName(targetExecutable);
+            if (!string.IsNullOrWhiteSpace(targetDirectory))
+            {
+                checks.Add(AccessGuard.CheckDirectoryWritable(targetDirectory));
+            }
+        }
+
+        return AccessGuard.Combine(checks.ToArray());
+    }
+
+    /// <summary>
     /// 切换数据根目录。moveExecutable 为 true 时，还会安排 MyEnv.exe 在应用退出后
     /// 移动到新 MyEnvHome 的上级目录，保证“程序和数据在一起”。
     /// exe 无法在运行中被移动，所以这里只登记计划；真正移动由退出后的辅助进程完成。
@@ -63,7 +105,6 @@ public sealed class DataRootManager
             // 如果选中的目录本身就叫 MyEnvHome，则直接使用，避免出现 MyEnvHome\MyEnvHome。
             selected = AppPaths.NormalizeDirectory(path);
             target = AppPaths.ResolveDataRootSelection(selected);
-            Directory.CreateDirectory(selected);
         }
         catch (Exception ex)
         {
@@ -174,6 +215,18 @@ public sealed class DataRootManager
             return new DataRootChangeOutcome(false, cancelResult.Message);
         }
 
+        try
+        {
+            // 权限预检通过后才创建目标存放目录，避免用户拒绝提权时留下空目录。
+            Directory.CreateDirectory(selected);
+        }
+        catch (Exception ex)
+        {
+            return new DataRootChangeOutcome(
+                false,
+                $"数据根目录无效或无法创建：{ex.Message}");
+        }
+
         var result = await _repository.ChangeDataRootAsync(target, cancellationToken);
         if (!result.Success)
         {
@@ -232,7 +285,7 @@ public sealed class DataRootManager
         }
 
         var language = _repository.GetAllInstalledLanguages().FirstOrDefault(item =>
-            string.Equals(item.LanguageId, ComponentCatalog.JavaId, StringComparison.OrdinalIgnoreCase)
+            ComponentCatalog.IsJavaLanguageId(item.LanguageId)
             && AppPaths.PathsEqual(item.InstallPath, activePath));
         if (language is null)
         {

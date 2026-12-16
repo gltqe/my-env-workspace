@@ -39,8 +39,9 @@ public sealed class AppSettings
             .Select(item => item.Id)
             .ToList();
 
+    /// <summary>启用显示的语言菜单单元 ID（例如 java 代表整个 Java 目录）。</summary>
     public List<string> EnabledLanguageIds { get; set; } =
-        ComponentCatalog.Languages
+        LanguageMenuUnits.All
             .Where(item => item.IsAvailable)
             .Select(item => item.Id)
             .ToList();
@@ -53,11 +54,27 @@ public sealed class AppSettings
             ComponentCatalog.RedisId
         ];
 
+    /// <summary>语言菜单顶层单元的显示顺序；Java 目录作为一个整体参与排序。</summary>
     public List<string> LanguageOrder { get; set; } =
         [
-            ComponentCatalog.JavaId,
-            ComponentCatalog.JavaScriptId,
-            ComponentCatalog.PythonId,
-            ComponentCatalog.RustId
+            LanguageMenuUnits.JavaId,
+            LanguageMenuUnits.JavaScriptId,
+            LanguageMenuUnits.PythonId,
+            LanguageMenuUnits.RustId
         ];
+
+    /// <summary>在线版本清单来源，默认使用 GitHub。</summary>
+    public CatalogSourceKind CatalogSource { get; set; } = CatalogSourceKind.GitHub;
+
+    /// <summary>自定义清单位置：http/https 在线地址或本地 JSON 文件的绝对路径。</summary>
+    public string CustomCatalogLocation { get; set; } = string.Empty;
+
+    /// <summary>是否对 GitHub 地址启用下载代理（安装包和 GitHub 清单共用）。默认开启。</summary>
+    public bool UseGitHubDownloadProxy { get; set; } = true;
+
+    /// <summary>选中的内置 GitHub 代理站 ID，目前只有 gh-proxy。</summary>
+    public string GitHubProxyId { get; set; } = DownloadProxyCatalog.GhProxyId;
+
+    /// <summary>本地数据格式版本；旧设置缺少该字段时默认为 0，用于触发一次性安全清理。</summary>
+    public int DataSchemaVersion { get; set; }
 }

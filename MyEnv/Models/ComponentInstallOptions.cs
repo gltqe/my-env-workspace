@@ -13,7 +13,6 @@ public class ComponentInstallOptions
 
     /// <summary>
     /// 用户指定的安装目录；null 表示使用数据根目录下的默认安装路径。
-    /// 只对“复制 / 下载安装”生效，本地“直接使用原目录”导入时会被忽略。
     /// </summary>
     public string? InstallDirectory { get; init; }
 }

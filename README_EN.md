@@ -20,14 +20,16 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
 
 ## Highlights
 
-- **Install and download**: switch download sources, import locally, install in the background with pause / resume / cancel, resume interrupted downloads, and download large files over parallel connections; canceling cleans up the task's cached files. Languages with many versions offer version search, installed filtering, and pagination (5 per page, newest first).
+- **Install and download**: versions and download URLs come from an online JSON catalog that supports GitHub, Gitee, a custom online URL, or a local JSON file; it refreshes in the background after startup and keeps the last successful cache. Background installation supports pause / resume / cancel, resumable downloads, and parallel segmented downloads for large files; canceling cleans up the task's cached files. Languages with many versions offer version search, installed filtering, and pagination (5 per page, in catalog order).
 - **Cache retention**: keep installer caches deleted immediately, for 3 / 7 / 30 / 150 days, or forever; expired files are cleaned up in the background once at every startup, without a scheduled task.
 - **Service management**: start and stop, port conflict detection, uninstall, and multiple instances, with ports and configuration validated before starting and the install directory, setup drafts, and download cache removed on uninstall. The MySQL / PostgreSQL / Redis common configuration form opens in its own window, applies everyday settings, and restarts the running service to validate them.
 - **Configuration and logs**: the configuration editor supports syntax highlighting, formatting, `Ctrl+F` search, validation, and saving, and resolves `include` files for Nginx (validated with `nginx -t`); the log viewer offers selectable line counts and automatic refresh.
 - **MySQL**: runs as an ordinary user process without registering a Windows service; port, connection scope, and root password are set per version with DPAPI-encrypted passwords, and the common configuration form covers port, password, connections, character set, and similar parameters.
 - **PostgreSQL**: uses the official EnterpriseDB Windows x64 ZIPs and runs as an ordinary user process; supports initdb initialization, a custom superuser name, connection scope, DPAPI-encrypted password management, the common configuration form (including rename), and log viewing.
 - **Redis**: uses the community redis-windows build and supports start / stop, port editing, password management, configuration editing, and logs, plus a redis-cli console connected to the current instance; the common configuration form includes a port availability check and per-rule RDB snapshot rules.
-- **Language environments**: switch between installed OpenJDK / Node.js versions with one click, writing only the current user's `JAVA_HOME` / `PATH` and never system-level settings; Node.js bundles npm and supports one-click npm registry switching.
+- **Language environments**: Java provides three independent source menus — OpenJDK, OracleJDK, and ZuluJDK — and, like Node.js, supports multiple versions side by side and one-click switching; switching writes only the current user's `JAVA_HOME` / `PATH` and never system-level settings. Node.js bundles npm and supports one-click npm registry switching.
+- **GitHub proxy**: under Settings → Download settings, “Use GitHub proxy” is enabled by default (currently `gh-proxy.com`) and applies only to GitHub URLs. Installer downloads and GitHub-hosted catalogs share the same proxy; Gitee, local files, and other addresses connect directly.
+- **On-demand administrator privileges**: write operations first probe actual read/write access without side effects. If access is denied and the app is not elevated, it asks “This operation requires administrator privileges. Restart the application as administrator?”; accepting restarts the app elevated on the same page without automatically replaying the action, while canceling UAC stays in the current instance. A non-writable data root at startup uses the same prompt flow.
 - **Appearance and integration**: light / dark / follow-system modes, Mica and Acrylic materials, system tray, global hotkey, and single-instance behavior, with feature explanations shown on hover via small question-mark icons.
 
 ## Quick start
@@ -70,19 +72,16 @@ dotnet run --project MyEnv\MyEnv.csproj
 | Service | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | Available: multiple instances, initialization settings, root password management, common configuration form |
 | Service | PostgreSQL | 18.7 / 17.12 / 16.16 / 15.20 | Available: multiple instances, initdb initialization, custom superuser name, superuser password management, connection scope, common configuration form (including rename), configuration editor, logs |
 | Service | Redis | 6.2.24 / 7.4.11 / 8.10.3 | Available: start and stop, port editing, password management, common configuration form, redis-cli, configuration editor, logs |
-| Language | Java (OpenJDK) | 25.0.2 / 23.0.2 / 22.0.2 / 21.0.2 / 17.0.2 / 11.0.2 / 9.0.4 | Available: multiple versions, active environment switching, version search and pagination |
+| Language | Java (OpenJDK / OracleJDK / ZuluJDK) | OpenJDK: 25.0.2 / 23.0.2 / 22.0.2 / 21.0.2 / 17.0.2 / 11.0.2 / 9.0.4; OracleJDK: 25.0.5 / 21.0.12.1 / 17.0.12; ZuluJDK: 25.0.5.1 / 21.0.13.1 / 17.0.21.1 / 11.0.33.1 / 8.0.514 (all from the online catalog) | Available: three independent submenus, multiple versions, active environment switching, version search and pagination |
 | Language | Node.js (includes npm) | 20 versions (26.13.1 – 20.19.5) | Available: multiple versions, PATH switching, npm version display, npm registry switching, version search and pagination |
 | Language | Python / Rust | — | Menu placeholder, not available yet |
 
-Download sources:
+Versions and download URLs are maintained in `catalog/download-catalog.json` in this repository (format: [docs/catalog-format.md](docs/catalog-format.md)):
 
-- **Nginx**: the official `nginx.org` source.
-- **MySQL**: the official `cdn.mysql.com` source (8.4.13 and 9.7.4 are LTS builds; 5.7.44 comes from the official archives).
-- **PostgreSQL**: the official EnterpriseDB Windows x64 binary ZIPs from `get.enterprisedb.com` (PostgreSQL itself does not publish a Windows installer).
-- **Redis**: community-maintained GitHub releases from `redis-windows` (Redis does not publish an official Windows build), downloaded through the `gh-proxy` accelerator.
-- **Java**: OpenJDK (`jdk.java.net`), Microsoft OpenJDK, and Adoptium Temurin (GitHub).
-- **Node.js**: the official `nodejs.org` Windows x64 ZIPs, with npm bundled in each release.
-- Nginx, MySQL, PostgreSQL, Redis, Java, and Node.js also support importing from an already-extracted local folder.
+- After startup the app refreshes the online catalog in the background. The default source is GitHub; under Settings → Download settings you can switch to Gitee, enter a custom online JSON URL, pick a local JSON file, or refresh manually.
+- If fetching fails, the last successful local cache is kept with a notice; with no cache at all, the install page offers retry or changing the catalog source.
+- With the GitHub proxy enabled, GitHub-hosted catalogs and installer URLs are prefixed with `gh-proxy.com`; Gitee, local files, and other non-GitHub addresses are not proxied.
+- Nginx, MySQL, PostgreSQL, Redis, OpenJDK / OracleJDK / ZuluJDK, and Node.js entries all live in the same catalog; adding or removing versions requires only a catalog update, not a new program release.
 
 ## Data and configuration directories
 
@@ -97,6 +96,7 @@ MyEnvHome/
 │  ├─ installed-services.json   # installed service instances
 │  ├─ installed-languages.json  # installed language versions
 │  ├─ runtime-state.json        # active Java / Node.js environment and PATH bookkeeping
+│  ├─ download-catalog-cache.json  # last successful online catalog cache
 │  ├─ mysql-setup-drafts.json   # optional MySQL setup drafts
 │  └─ postgresql-setup-drafts.json  # optional PostgreSQL setup drafts
 ├─ cache/                       # download cache and .part resume files
@@ -107,7 +107,7 @@ MyEnvHome/
 
 | Path | Purpose |
 | --- | --- |
-| `config/` | Application settings plus installed service and language records; MySQL / PostgreSQL setup drafts are also kept here. |
+| `config/` | Application settings, installed service and language records, and the online catalog cache; MySQL / PostgreSQL setup drafts are also kept here. |
 | `cache/` | Downloaded installers, in-progress files, and resume state, so the same version can continue downloading later; expired entries are cleaned at startup according to Settings → Cache. |
 | `logs/` | Application log `app.log`. |
 | `services/` | Nginx, MySQL, PostgreSQL, and Redis install directories, grouped by component and version. MySQL `data`, `my.ini`, and error logs; PostgreSQL `data` (including `postgresql.conf` and `pg_hba.conf`) and `data/log`; Redis `redis.conf`, `data`, and `logs` all stay inside the matching version's install directory. |
@@ -125,6 +125,7 @@ Notes:
 - PostgreSQL superuser passwords are also encrypted with Windows DPAPI in a credential file inside the `data` directory and never stored in plain text; `pg_hba.conf` only records the authentication method, not the password itself.
 - The "save account record only" option in the MySQL / PostgreSQL common configuration form updates only MyEnv's local password record (and the PostgreSQL superuser name); it does not connect to the database or change the actual account. Make sure the entered values match the database, otherwise later management operations will fail to sign in.
 - Redis passwords are stored in plain text in `redis.conf` (`requirepass`), following Redis's own mechanism; restrict access to the install directory and configuration file.
+- Before installing, uninstalling, starting or stopping a service, changing ports / configuration / passwords, switching language environments, or migrating the data root or executable location, the app probes actual access first. If access is denied you can restart as administrator from the prompt; the restart returns to the same page without replaying the action. Elevated restarts keep running services alive, and unfinished jobs and download resume data stay in the existing cache location.
 
 ## Environment variable switching
 
@@ -149,13 +150,16 @@ Windows reads the **system `PATH` before the user `PATH`**. If you previously ad
 - PostgreSQL's initdb and password file handling are unreliable under non-ASCII paths, so every supported version requires an ASCII-only install path.
 - The official MySQL ZIPs do not bundle the Visual C++ runtime: 5.7 needs VC++ 2013, while 8.x / 9.x need VC++ 2015-2022.
 - MySQL and PostgreSQL run as ordinary processes, are not registered as Windows services, and do not start at boot.
+- OracleJDK currently offers the officially public direct downloads for 17 / 21 / 25; Oracle JDK 8 / 11 ZIP downloads require an Oracle login and are not included in the built-in catalog, while ZuluJDK provides 8 / 11 / 17 / 21 / 25 Windows x64 ZIPs.
+- Upgrading from older versions automatically removes unsupported local-import records and legacy Java installation records; only application records are removed, never old directories or user files on disk.
 - Builds are not code-signed, so SmartScreen may warn when distributing the executable.
 
 ## Repository layout
 
 ```
 MyEnv/                application source (WinUI 3, C#, XAML)
-docs/screenshots/     screenshots used by this README
+catalog/              online version catalog (download-catalog.json)
+docs/                 documentation and screenshots (catalog-format.md describes the catalog format)
 build.bat             publish the single-file executable
 clean.bat             clean build output
 README.md             Chinese documentation
@@ -167,6 +171,6 @@ README_EN.md          English documentation
 |  |  |
 | --- | --- |
 | <img src="docs/screenshots/overview.png" width="440" alt="Overview" /> | <img src="docs/screenshots/mysql-install.png" width="440" alt="Service installation" /> |
-| **Overview**: running services and installed versions at a glance | **Service installation**: MySQL versions and download sources |
+| **Overview**: running services and installed versions at a glance | **Service installation**: MySQL versions and online catalog status |
 | <img src="docs/screenshots/java-install.png" width="440" alt="Language environments" /> | <img src="docs/screenshots/settings.png" width="440" alt="Settings" /> |
-| **Languages**: manage multiple Java versions, switch environments, and inspect system environment info | **Settings**: appearance, hotkey, data root, and configuration directories |
+| **Languages**: three Java source menus, multiple versions, environment switching, and system environment info | **Settings**: appearance, hotkey, data root, and download settings |

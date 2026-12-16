@@ -47,9 +47,7 @@ public sealed class RedisServiceModule : IServiceModule
     public IReadOnlyList<LogFileInfo> GetLogFiles(InstalledService service) =>
         _service.GetLogFiles(service);
 
-    public string? ValidateInstallOptions(
-        InstallSourceSelection source,
-        ComponentInstallOptions? options) => null;
+    public string? ValidateInstallOptions(ComponentInstallOptions? options) => null;
 
     public Task<OperationResult> FinalizeInstallAsync(
         InstalledService service,

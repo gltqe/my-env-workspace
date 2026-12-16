@@ -21,9 +21,9 @@ public sealed class JavaEnvironmentService
         _repository = repository;
     }
 
-    /// <summary>判断某个已安装版本是否就是当前生效的 Java 环境。</summary>
+    /// <summary>判断某个已安装版本是否就是当前生效的 Java 环境（三个 JDK 来源共享同一组环境变量）。</summary>
     public bool IsActive(InstalledLanguage language) =>
-        string.Equals(language.LanguageId, ComponentCatalog.JavaId, StringComparison.OrdinalIgnoreCase)
+        ComponentCatalog.IsJavaLanguageId(language.LanguageId)
         && AppPaths.PathsEqual(_repository.RuntimeState.ActiveJavaPath, language.InstallPath);
 
     /// <summary>
@@ -51,7 +51,8 @@ public sealed class JavaEnvironmentService
 
             SystemEnvironment.BroadcastChange();
 
-            var message = $"已将 Java 切换到 {language.Version}（JAVA_HOME 与用户 PATH 已更新）。";
+            var displayName = ComponentCatalog.Find(language.LanguageId)?.DisplayName ?? "Java";
+            var message = $"已将 {displayName} {language.Version} 设为当前 Java 环境（JAVA_HOME 与用户 PATH 已更新）。";
 
             // 系统 PATH 永远排在用户 PATH 前面。如果那里还有用户自己配置的其他 java.exe，
             // 用户级切换不会生效；这里不再展示具体路径，只提示用户清理自己的 PATH。
@@ -355,19 +356,31 @@ public sealed class JavaEnvironmentService
             return true;
         }
 
-        // 位于本程序管理目录下、以 bin 结尾的路径（用于清理历史残留）
-        var managedJavaRoot = Path.Combine(
-                _repository.LanguagesInstallRoot,
-                ComponentCatalog.JavaId)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        // 位于本程序管理目录下、以 bin 结尾的路径（用于清理历史残留）。
+        // 三个 JDK 来源各自有独立安装根目录，旧版的通用 java 目录也一并识别为受管路径。
+        var managedRoots = ComponentCatalog.JavaFamilyIds
+            .Append(LegacyJavaDirectoryId)
+            .Select(id => Path.Combine(_repository.LanguagesInstallRoot, id)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
 
-        return normalized.StartsWith(
-                   managedJavaRoot + Path.DirectorySeparatorChar,
-                   StringComparison.OrdinalIgnoreCase)
-               && normalized.EndsWith(
-                   Path.DirectorySeparatorChar + "bin",
-                   StringComparison.OrdinalIgnoreCase);
+        foreach (var managedRoot in managedRoots)
+        {
+            if (normalized.StartsWith(
+                    managedRoot + Path.DirectorySeparatorChar,
+                    StringComparison.OrdinalIgnoreCase) &&
+                normalized.EndsWith(
+                    Path.DirectorySeparatorChar + "bin",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
+
+    /// <summary>旧版通用 Java 安装目录名，仅用于清理历史遗留的环境变量条目。</summary>
+    private const string LegacyJavaDirectoryId = "java";
 
     private static string NormalizeEntry(string path) =>
         path.Trim().Trim('"').TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);

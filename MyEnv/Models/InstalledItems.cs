@@ -25,28 +25,22 @@ public sealed class InstalledService
 
     public string SourceName { get; set; } = string.Empty;
 
-    /// <summary>本地导入时是否直接使用原目录。为 true 时卸载只移除记录，不删除文件。</summary>
-    public bool IsInPlace { get; set; }
-
     /// <summary>
     /// 安装目录是否是用户在安装时指定的（不在数据根目录的 services 下）。
-    /// 这类目录由 MyEnv 创建并独占使用，卸载时允许删除；直接使用原目录的导入不会设置此标记。
+    /// 这类目录由 MyEnv 创建并独占使用，卸载时允许删除。
     /// </summary>
     public bool IsCustomInstallPath { get; set; }
 
     // ---------------- MySQL 专用字段 ----------------
     // 其他服务的安装记录不会用到这些字段，反序列化旧数据时它们保持默认值。
 
-    /// <summary>root 允许的连接来源。Unknown 表示本地导入的已有实例，未读取到原配置。</summary>
-    public MySqlRootAccessScope MySqlRootAccessScope { get; set; } = MySqlRootAccessScope.Unknown;
+    /// <summary>root 允许的连接来源。</summary>
+    public MySqlRootAccessScope MySqlRootAccessScope { get; set; } = MySqlRootAccessScope.LocalOnly;
 
     /// <summary>是否在 data 目录中保存了用 DPAPI 加密的 root 密码。</summary>
     public bool HasStoredMySqlRootPassword { get; set; }
 
-    /// <summary>
-    /// 初始化完成后从 SELECT VERSION() 读到的服务器实际版本。
-    /// 旧记录或本地导入的已有实例可能为空，界面会提示“未记录”。
-    /// </summary>
+    /// <summary>初始化完成后从 SELECT VERSION() 读到的服务器实际版本，旧记录可能为空。</summary>
     public string MySqlActualVersion { get; set; } = string.Empty;
 
     // ---------------- PostgreSQL 专用字段 ----------------
@@ -58,16 +52,13 @@ public sealed class InstalledService
     /// </summary>
     public string PostgreSqlSuperUserName { get; set; } = string.Empty;
 
-    /// <summary>超级用户允许的连接来源。Unknown 表示本地导入的已有实例，未读取到原配置。</summary>
-    public PostgreSqlAccessScope PostgreSqlAccessScope { get; set; } = PostgreSqlAccessScope.Unknown;
+    /// <summary>超级用户允许的连接来源。</summary>
+    public PostgreSqlAccessScope PostgreSqlAccessScope { get; set; } = PostgreSqlAccessScope.LocalOnly;
 
     /// <summary>是否在 data 目录中保存了用 DPAPI 加密的超级用户密码。</summary>
     public bool HasStoredPostgreSqlPassword { get; set; }
 
-    /// <summary>
-    /// 初始化完成后从 SHOW server_version 读到的服务器实际版本。
-    /// 旧记录或本地导入的已有实例可能为空，界面会提示“未记录”。
-    /// </summary>
+    /// <summary>初始化完成后从 SHOW server_version 读到的服务器实际版本，旧记录可能为空。</summary>
     public string PostgreSqlActualVersion { get; set; } = string.Empty;
 }
 
@@ -85,7 +76,4 @@ public sealed class InstalledLanguage
     public DateTimeOffset InstalledAt { get; set; } = DateTimeOffset.Now;
 
     public string SourceName { get; set; } = string.Empty;
-
-    /// <summary>本地导入时是否直接使用原目录。为 true 时卸载只移除记录，不删除文件。</summary>
-    public bool IsInPlace { get; set; }
 }

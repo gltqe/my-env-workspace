@@ -7,9 +7,12 @@ using Microsoft.UI.Xaml.Navigation;
 using MyEnv.Core;
 using MyEnv.Dialogs;
 using MyEnv.Models;
+using MyEnv.Services;
 using MyEnv.ViewModels;
 using Windows.Foundation;
+using Windows.Storage.Pickers;
 using Windows.System;
+using WinRT.Interop;
 
 // Windows.System 中也有同名的 DispatcherQueueTimer，这里显式指定使用 UI 线程的版本。
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
@@ -33,6 +36,11 @@ public sealed partial class SettingsPage : Page
     private bool _isSyncingSectionSelection;
     private bool _isSidebarScrolling;
     private bool _isChangingDataRoot;
+    private bool _isSwitchingCatalog;
+    private bool _isCatalogSubscribed;
+
+    // 通过导航参数进入设置页时，需要等页面完成布局后再滚动到目标分类。
+    private SettingsSection? _pendingSection;
 
     public ObservableCollection<MenuSettingItem> ServiceMenuItems { get; } = [];
 
@@ -51,6 +59,7 @@ public sealed partial class SettingsPage : Page
             GeneralSection,
             DirectoriesSection,
             CacheSection,
+            DownloadSection,
             AppearanceSection,
             HotkeySection,
             MenuSection
@@ -77,16 +86,49 @@ public sealed partial class SettingsPage : Page
         _isSyncingSectionSelection = true;
         SectionList.SelectedIndex = 0;
         _isSyncingSectionSelection = false;
+
+        Loaded += SettingsPage_Loaded;
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
 
+        _pendingSection = e.Parameter is SettingsPageParameter parameter ? parameter.Section : null;
         LoadSettings();
         _isSidebarScrolling = false;
         SettingsScrollViewer.ChangeView(null, 0, null, disableAnimation: true);
         SelectSection(0);
+
+        if (!_isCatalogSubscribed)
+        {
+            _isCatalogSubscribed = true;
+            _host.CatalogService.StateChanged += OnCatalogStateChanged;
+        }
+
+        RefreshCatalogControls();
+    }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+        if (_isCatalogSubscribed)
+        {
+            _isCatalogSubscribed = false;
+            _host.CatalogService.StateChanged -= OnCatalogStateChanged;
+        }
+    }
+
+    /// <summary>页面布局完成后再处理导航参数，确保目标卡片已经可以滚动定位。</summary>
+    private void SettingsPage_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (_pendingSection is not { } section)
+        {
+            return;
+        }
+
+        _pendingSection = null;
+        NavigateToSection(section);
     }
 
     /// <summary>下拉框的选项全部使用中文，显示内容与内部枚举值分开。</summary>
@@ -110,6 +152,17 @@ public sealed partial class SettingsPage : Page
             new SettingOption<BackdropKind>(BackdropKind.Mica, "云母"),
             new SettingOption<BackdropKind>(BackdropKind.Acrylic, "亚克力")
         };
+
+        CatalogSourceComboBox.ItemsSource = new[]
+        {
+            new SettingOption<CatalogSourceKind>(CatalogSourceKind.GitHub, "GitHub"),
+            new SettingOption<CatalogSourceKind>(CatalogSourceKind.Gitee, "Gitee"),
+            new SettingOption<CatalogSourceKind>(CatalogSourceKind.Custom, "自定义")
+        };
+
+        GitHubProxyComboBox.ItemsSource = DownloadProxyCatalog.All
+            .Select(proxy => new SettingOption<string>(proxy.Id, proxy.DisplayName))
+            .ToArray();
 
         // 选项顺序和文案与需求保持一致；具体天数由枚举映射，不在这里参与计算。
         ArchiveRetentionComboBox.ItemsSource = new[]
@@ -153,11 +206,18 @@ public sealed partial class SettingsPage : Page
 
             HotkeyRecorderControl.SetSetting(settings.ToggleWindowHotkey);
 
+            CatalogSourceComboBox.SelectedItem = FindOption(CatalogSourceComboBox, settings.CatalogSource);
+            CustomCatalogLocationTextBox.Text = settings.CustomCatalogLocation;
+            UseGitHubProxyCheckBox.IsChecked = settings.UseGitHubDownloadProxy;
+            GitHubProxyComboBox.SelectedItem = FindOption(GitHubProxyComboBox, settings.GitHubProxyId);
+            UpdateCustomCatalogPanel();
+            UpdateProxyControls();
+
             RefreshDirectoryTexts();
 
             _isBuildingMenu = true;
             BuildMenuItems(ServiceMenuItems, ComponentCatalog.Services, settings.ServiceOrder, settings.EnabledServiceIds);
-            BuildMenuItems(LanguageMenuItems, ComponentCatalog.Languages, settings.LanguageOrder, settings.EnabledLanguageIds);
+            BuildLanguageMenuItems();
         }
         finally
         {
@@ -404,6 +464,14 @@ public sealed partial class SettingsPage : Page
             moveExecutable = executableChoice == ContentDialogResult.Primary;
         }
 
+        // 真正改动磁盘前先按实际需要探测权限；权限不足时询问是否提权重启。
+        var access = _host.DataRootManager.CheckAccess(path, moveExecutable);
+        if (await ElevationService.EnsureAccessAsync(access, "迁移数据根目录失败", XamlRoot) !=
+            AccessDecision.Proceed)
+        {
+            return;
+        }
+
         SetDataRootBusy(true);
         try
         {
@@ -500,17 +568,34 @@ public sealed partial class SettingsPage : Page
             return;
         }
 
-        var validation = AppRelocationService.ValidateTarget(_host.Repository.DataRoot);
-        if (!validation.Success)
-        {
-            ReportMessage(validation.Message, InfoBarSeverity.Error);
-            return;
-        }
-
         var targetExecutable = AppPaths.GetExecutablePathForDataRoot(_host.Repository.DataRoot);
         if (AppPaths.PathsEqual(targetExecutable, AppPaths.ExecutablePath))
         {
             ReportMessage("MyEnv.exe 已经与数据根目录位于同一目录，无需移动。", InfoBarSeverity.Informational);
+            return;
+        }
+
+        var targetDirectory = Path.GetDirectoryName(targetExecutable);
+        if (string.IsNullOrWhiteSpace(targetDirectory))
+        {
+            ReportMessage("无法确定 MyEnv.exe 的目标目录。", InfoBarSeverity.Error);
+            return;
+        }
+
+        var oldDirectory = Path.GetDirectoryName(AppPaths.ExecutablePath) ?? string.Empty;
+        var access = AccessGuard.Combine(
+            AccessGuard.CheckDirectoryWritable(targetDirectory),
+            AccessGuard.CheckDirectoryWritable(oldDirectory));
+        if (await ElevationService.EnsureAccessAsync(access, "迁移程序位置失败", XamlRoot) !=
+            AccessDecision.Proceed)
+        {
+            return;
+        }
+
+        var validation = AppRelocationService.ValidateTarget(_host.Repository.DataRoot);
+        if (!validation.Success)
+        {
+            ReportMessage(validation.Message, InfoBarSeverity.Error);
             return;
         }
 
@@ -601,6 +686,229 @@ public sealed partial class SettingsPage : Page
     private void OpenLanguagesDirectory_Click(object sender, RoutedEventArgs e)
     {
         FileSystemHelper.OpenInExplorer(_host.Repository.LanguagesInstallRoot);
+    }
+
+    // ---------------------------------------------------------------- 下载配置
+
+    private void OnCatalogStateChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isCatalogSubscribed)
+            {
+                RefreshCatalogControls();
+            }
+        });
+    }
+
+    private void CatalogSourceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoading || _isSwitchingCatalog ||
+            CatalogSourceComboBox.SelectedItem is not SettingOption<CatalogSourceKind> option)
+        {
+            return;
+        }
+
+        UpdateCustomCatalogPanel();
+        if (option.Value == _host.Repository.Settings.CatalogSource)
+        {
+            return;
+        }
+
+        // 自定义来源需要先填写地址或选择文件，由“应用”按钮触发生效。
+        if (option.Value == CatalogSourceKind.Custom)
+        {
+            return;
+        }
+
+        _ = SwitchCatalogSourceAsync(option.Value, null);
+    }
+
+    private async void ApplyCustomCatalogButton_Click(object sender, RoutedEventArgs e)
+    {
+        await SwitchCatalogSourceAsync(CatalogSourceKind.Custom, CustomCatalogLocationTextBox.Text);
+    }
+
+    private async void PickCatalogFileButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Shell is null)
+        {
+            return;
+        }
+
+        var picker = new FileOpenPicker
+        {
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary
+        };
+        picker.FileTypeFilter.Add(".json");
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.Shell));
+
+        var file = await picker.PickSingleFileAsync();
+        if (file is not null)
+        {
+            CustomCatalogLocationTextBox.Text = file.Path;
+            CatalogSourceComboBox.SelectedItem = FindOption(CatalogSourceComboBox, CatalogSourceKind.Custom);
+        }
+    }
+
+    /// <summary>切换清单来源：先抓取并校验候选清单，成功后才替换当前来源与缓存。</summary>
+    private async Task SwitchCatalogSourceAsync(CatalogSourceKind kind, string? customLocation)
+    {
+        if (_isSwitchingCatalog)
+        {
+            return;
+        }
+
+        _isSwitchingCatalog = true;
+        SetCatalogBusy(true);
+        try
+        {
+            var result = await _host.CatalogService.SwitchSourceAsync(kind, customLocation);
+            if (!result.Success)
+            {
+                ReportMessage(result.Message, InfoBarSeverity.Error);
+                RestoreCatalogSelection();
+                return;
+            }
+
+            CustomCatalogLocationTextBox.Text = _host.Repository.Settings.CustomCatalogLocation;
+            ReportMessage(result.Message, InfoBarSeverity.Success);
+        }
+        finally
+        {
+            _isSwitchingCatalog = false;
+            SetCatalogBusy(false);
+            UpdateCustomCatalogPanel();
+            RefreshCatalogControls();
+        }
+    }
+
+    private void RestoreCatalogSelection()
+    {
+        var previous = _isLoading;
+        _isLoading = true;
+        try
+        {
+            var settings = _host.Repository.Settings;
+            CatalogSourceComboBox.SelectedItem = FindOption(CatalogSourceComboBox, settings.CatalogSource);
+            CustomCatalogLocationTextBox.Text = settings.CustomCatalogLocation;
+        }
+        finally
+        {
+            _isLoading = previous;
+        }
+    }
+
+    private async void RefreshCatalogSettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_host.CatalogService.ActiveLocation is null)
+        {
+            ReportMessage("当前没有可用的清单来源，请先选择或应用一个清单来源。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        var result = await _host.CatalogService.RefreshAsync();
+        ReportMessage(
+            result.Message,
+            result.Success ? InfoBarSeverity.Success : InfoBarSeverity.Error);
+    }
+
+    private void UseGitHubProxyCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isLoading)
+        {
+            return;
+        }
+
+        var settings = _host.Repository.Settings;
+        var enabled = UseGitHubProxyCheckBox.IsChecked == true;
+        if (settings.UseGitHubDownloadProxy == enabled)
+        {
+            return;
+        }
+
+        settings.UseGitHubDownloadProxy = enabled;
+        if (SaveSettingsOrReport())
+        {
+            UpdateProxyControls();
+            App.ShowToast(enabled ? "已启用 GitHub 代理。" : "已关闭 GitHub 代理。");
+            return;
+        }
+
+        UseGitHubProxyCheckBox.IsChecked = !enabled;
+    }
+
+    private void GitHubProxyComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoading || GitHubProxyComboBox.SelectedItem is not SettingOption<string> option)
+        {
+            return;
+        }
+
+        var settings = _host.Repository.Settings;
+        if (string.Equals(settings.GitHubProxyId, option.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        settings.GitHubProxyId = option.Value;
+        SaveSettingsOrReport();
+    }
+
+    private void UpdateCustomCatalogPanel()
+    {
+        var isCustom = (CatalogSourceComboBox.SelectedItem as SettingOption<CatalogSourceKind>)?.Value
+                       == CatalogSourceKind.Custom;
+        CustomCatalogPanel.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateProxyControls()
+    {
+        var enabled = UseGitHubProxyCheckBox.IsChecked == true;
+        GitHubProxyComboBox.IsEnabled = enabled;
+    }
+
+    private void SetCatalogBusy(bool busy)
+    {
+        CatalogSourceComboBox.IsEnabled = !busy;
+        RefreshCatalogSettingsButton.IsEnabled = !busy;
+        PickCatalogFileButton.IsEnabled = !busy;
+    }
+
+    private void RefreshCatalogControls()
+    {
+        var service = _host.CatalogService;
+        var snapshot = service.Current;
+        var source = snapshot?.Source ?? service.ActiveLocation;
+        var sourceText = source?.DisplayName ?? "未配置来源";
+        if (snapshot is null)
+        {
+            CatalogStatusText.Text = $"当前来源：{sourceText} · 尚未获取到可用清单";
+        }
+        else
+        {
+            var provenance = snapshot.Provenance switch
+            {
+                CatalogProvenance.Remote => "网络获取",
+                CatalogProvenance.LocalFile => "本地文件",
+                CatalogProvenance.Cache => "本地缓存",
+                _ => "未知"
+            };
+            CatalogStatusText.Text =
+                $"当前来源：{snapshot.Source.DisplayName} · {provenance} · 更新时间 {snapshot.FetchedAt.ToLocalTime():yyyy-MM-dd HH:mm}";
+        }
+
+        var busy = service.IsRefreshing;
+        CatalogSettingsProgressRing.IsActive = busy;
+        CatalogSettingsProgressRing.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        CatalogSourceComboBox.IsEnabled = !busy && !_isSwitchingCatalog;
+        RefreshCatalogSettingsButton.IsEnabled = !busy && !_isSwitchingCatalog && service.ActiveLocation is not null;
+
+        var error = service.LastError;
+        CatalogErrorText.Text = error ?? string.Empty;
+        CatalogErrorText.Visibility = string.IsNullOrWhiteSpace(error)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
     }
 
     // ---------------------------------------------------------------- 外观
@@ -759,6 +1067,41 @@ public sealed partial class SettingsPage : Page
         }
     }
 
+    private void BuildLanguageMenuItems()
+    {
+        foreach (var existing in LanguageMenuItems)
+        {
+            existing.PropertyChanged -= MenuItem_PropertyChanged;
+        }
+
+        LanguageMenuItems.Clear();
+
+        var settings = _host.Repository.Settings;
+        var enabled = settings.EnabledLanguageIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var byId = LanguageMenuUnits.All.ToDictionary(item => item.Id, StringComparer.OrdinalIgnoreCase);
+        var ordered = new List<LanguageMenuUnit>();
+
+        foreach (var id in settings.LanguageOrder)
+        {
+            if (byId.TryGetValue(id, out var unit) && !ordered.Contains(unit))
+            {
+                ordered.Add(unit);
+            }
+        }
+
+        foreach (var unit in LanguageMenuUnits.All.Where(unit => !ordered.Contains(unit)))
+        {
+            ordered.Add(unit);
+        }
+
+        foreach (var unit in ordered)
+        {
+            var item = new MenuSettingItem(unit, enabled.Contains(unit.Id));
+            item.PropertyChanged += MenuItem_PropertyChanged;
+            LanguageMenuItems.Add(item);
+        }
+    }
+
     private void MenuItem_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (_isLoading || _isBuildingMenu || e.PropertyName != nameof(MenuSettingItem.IsEnabled))
@@ -828,6 +1171,32 @@ public sealed partial class SettingsPage : Page
 
     // ---------------------------------------------------------------- 侧栏联动
 
+    /// <summary>定位到指定设置分类：同步侧栏选中项并把对应卡片滚动到顶部。</summary>
+    public void NavigateToSection(SettingsSection section)
+    {
+        var index = Array.IndexOf(_sections, ResolveSection(section));
+        if (index < 0)
+        {
+            return;
+        }
+
+        SelectSection(index);
+        BringSectionIntoView(index);
+    }
+
+    /// <summary>把设置分类枚举映射到对应的卡片元素，避免直接依赖侧栏顺序的下标。</summary>
+    private FrameworkElement ResolveSection(SettingsSection section) => section switch
+    {
+        SettingsSection.General => GeneralSection,
+        SettingsSection.Directories => DirectoriesSection,
+        SettingsSection.Cache => CacheSection,
+        SettingsSection.Download => DownloadSection,
+        SettingsSection.Appearance => AppearanceSection,
+        SettingsSection.Hotkey => HotkeySection,
+        SettingsSection.Menu => MenuSection,
+        _ => throw new ArgumentOutOfRangeException(nameof(section), section, null)
+    };
+
     /// <summary>点击第二侧栏的分类时，滚动到对应卡片。</summary>
     private void SectionList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -836,7 +1205,11 @@ public sealed partial class SettingsPage : Page
             return;
         }
 
-        var index = SectionList.SelectedIndex;
+        BringSectionIntoView(SectionList.SelectedIndex);
+    }
+
+    private void BringSectionIntoView(int index)
+    {
         if (index < 0 || index >= _sections.Length)
         {
             return;

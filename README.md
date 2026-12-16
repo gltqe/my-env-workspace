@@ -20,14 +20,16 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 **WinUI
 
 ## 主要功能
 
-- **安装与下载**：支持下载源切换、本地导入、后台安装、暂停 / 继续 / 取消、断点续传和大文件分段并发下载，取消时自动清理对应缓存。版本较多的语言提供版本号搜索、已安装筛选和分页（每页 5 条，新版本在前）。
+- **安装与下载**：版本和下载地址来自可在线更新的 JSON 清单，支持 GitHub、Gitee、自定义在线地址或本地 JSON 文件，启动后后台刷新并自动保留上次成功缓存；支持后台安装、暂停 / 继续 / 取消、断点续传和大文件分段并发下载，取消时自动清理对应缓存。版本较多的语言提供版本号搜索、已安装筛选和分页（每页 5 条，按清单顺序）。
 - **缓存保留**：安装包缓存可设为立刻删除、保留 3 / 7 / 30 / 150 天或永久，每次启动时在后台清理过期缓存，不使用定时任务。
 - **服务管理**：支持启动停止、端口占用检测、卸载和多实例并存，启动前校验端口与配置，卸载时一并清理安装目录、初始化设置和下载缓存。MySQL / PostgreSQL / Redis 的“常用配置”以独立窗口集中修改常用参数，服务运行时会自动重启验证。
 - **配置与日志**：配置编辑器支持语法高亮、格式化、`Ctrl+F` 查找、校验和保存，Nginx 配置会递归解析 include 并运行 `nginx -t`；日志查看器可调行数并自动刷新。
 - **MySQL**：以普通用户进程运行，不注册 Windows 服务；端口、连接范围和 root 密码按版本独立设置，密码使用 DPAPI 加密，常用配置表单可集中修改端口、密码、连接数、字符集等参数。
 - **PostgreSQL**：使用 EnterpriseDB 官方 Windows x64 ZIP，以普通用户进程运行；支持 initdb 初始化、自定义超级用户名、连接范围与密码管理（DPAPI 加密）、常用配置表单（含改名）和日志查看。
 - **Redis**：使用 redis-windows 社区构建，支持启停、端口修改、密码管理、配置编辑和日志查看，可一键打开连接当前实例的 redis-cli；常用配置表单支持端口检测、RDB 快照规则逐条增删等。
-- **语言环境**：安装 OpenJDK / Node.js 后可一键切换版本，只写当前用户的 `JAVA_HOME` / `PATH`，不修改系统级设置；Node.js 自带 npm，并支持 npm 安装源一键切换。
+- **语言环境**：Java 提供 OpenJDK / OracleJDK / ZuluJDK 三个独立来源菜单，与 Node.js 一样支持多版本并存和一键切换；环境切换只写当前用户的 `JAVA_HOME` / `PATH`，不修改系统级设置；Node.js 自带 npm，并支持 npm 安装源一键切换。
+- **GitHub 代理**：在“设置 → 下载配置”中“使用 GitHub 代理”默认勾选（目前为 `gh-proxy.com`），只作用于 GitHub 地址；安装包下载和托管在 GitHub 的清单共用代理，Gitee、本地文件及其他地址直连。
+- **按需管理员权限**：写入类操作先无副作用探测实际读写权限；权限不足且尚未提权时会询问“当前操作需要管理员权限，是否同意以管理员身份重新运行本软件？”，同意后自动退出并以管理员身份重启回到原页面，不自动重复刚才的操作；取消 UAC 则留在当前实例。启动阶段发现数据根目录不可写也会先询问。
 - **外观与集成**：浅色 / 深色 / 跟随系统、Mica 与 Acrylic 材质、系统托盘、全局快捷键、单实例运行，功能说明以小问号悬停提示呈现。
 
 ## 快速开始
@@ -70,19 +72,16 @@ dotnet run --project MyEnv\MyEnv.csproj
 | 服务 | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | 可用：多实例、初始化设置、root 密码管理、常用配置表单 |
 | 服务 | PostgreSQL | 18.7 / 17.12 / 16.16 / 15.20 | 可用：多实例、initdb 初始化、自定义超级用户名、超级用户密码管理、连接范围、常用配置表单（含改名）、配置编辑、日志查看 |
 | 服务 | Redis | 6.2.24 / 7.4.11 / 8.10.3 | 可用：启动停止、端口修改、密码管理、常用配置表单、redis-cli、配置编辑、日志查看 |
-| 语言 | Java（OpenJDK） | 25.0.2 / 23.0.2 / 22.0.2 / 21.0.2 / 17.0.2 / 11.0.2 / 9.0.4 | 可用：多版本安装、当前用户环境切换、版本搜索与分页 |
+| 语言 | Java（OpenJDK / OracleJDK / ZuluJDK） | OpenJDK：25.0.2 / 23.0.2 / 22.0.2 / 21.0.2 / 17.0.2 / 11.0.2 / 9.0.4；OracleJDK：25.0.5 / 21.0.12.1 / 17.0.12；ZuluJDK：25.0.5.1 / 21.0.13.1 / 17.0.21.1 / 11.0.33.1 / 8.0.514（均来自在线清单） | 可用：三个独立子菜单、多版本安装、当前用户环境切换、版本搜索与分页 |
 | 语言 | Node.js（含 npm） | 20 个版本（26.13.1 ~ 20.19.5） | 可用：多版本安装、PATH 切换、npm 版本展示、npm 安装源切换、版本搜索与分页 |
 | 语言 | Python / Rust | — | 菜单预留，暂不可用 |
 
-下载来源：
+版本与下载地址统一维护在仓库的 `catalog/download-catalog.json` 中（格式见 [docs/catalog-format.md](docs/catalog-format.md)）：
 
-- **Nginx**：`nginx.org` 官方源。
-- **MySQL**：`cdn.mysql.com` 官方源（8.4.13 与 9.7.4 为 LTS，5.7.44 来自官方归档）。
-- **PostgreSQL**：`get.enterprisedb.com` 的官方 Windows x64 二进制 ZIP（PostgreSQL 官方不直接提供 Windows 安装包）。
-- **Redis**：`redis-windows` 社区维护的 GitHub Release（Redis 官方不提供 Windows 版本），下载经 `gh-proxy` 代理加速。
-- **Java**：OpenJDK（`jdk.java.net`）、Microsoft OpenJDK、Adoptium Temurin（GitHub）。
-- **Node.js**：`nodejs.org` 官方 Windows x64 压缩包，npm 随版本一起提供。
-- Nginx、MySQL、PostgreSQL、Redis、Java 和 Node.js 都支持从本地已解压的目录导入。
+- 程序启动后会在后台读取在线清单；默认来源是 GitHub，可在“设置 → 下载配置”切换到 Gitee、自定义在线 JSON 地址或本地 JSON 文件，并手动刷新。
+- 获取失败时继续使用上次成功的本地缓存并给出提示；首次没有缓存时会提示重试或更换清单来源。
+- 开启 GitHub 代理后，GitHub 上的清单和安装包下载会加上 `gh-proxy.com` 前缀；Gitee、本地文件和其他非 GitHub 地址不走代理。
+- Nginx、MySQL、PostgreSQL、Redis、OpenJDK / OracleJDK / ZuluJDK、Node.js 的版本条目都在同一份清单中维护；新增或下架版本只需更新清单，不需要重新发布程序。
 
 ## 系统配置目录
 
@@ -97,6 +96,7 @@ MyEnvHome/
 │  ├─ installed-services.json   # 已安装服务实例
 │  ├─ installed-languages.json  # 已安装语言版本
 │  ├─ runtime-state.json        # Java / Node.js 当前环境与 PATH 写入记录
+│  ├─ download-catalog-cache.json  # 上次成功获取的在线清单缓存
 │  ├─ mysql-setup-drafts.json   # MySQL 初始化草稿（可选）
 │  └─ postgresql-setup-drafts.json  # PostgreSQL 初始化草稿（可选）
 ├─ cache/                       # 下载缓存与 .part 断点文件
@@ -107,7 +107,7 @@ MyEnvHome/
 
 | 路径 | 说明 |
 | --- | --- |
-| `config/` | 保存应用设置、已安装的服务与语言记录；MySQL / PostgreSQL 的初始化草稿也放在这里。 |
+| `config/` | 保存应用设置、已安装的服务与语言记录、在线清单缓存；MySQL / PostgreSQL 的初始化草稿也放在这里。 |
 | `cache/` | 下载完成的安装包、下载中的文件和断点进度，重新安装同一版本时可继续下载；过期缓存会按“设置 → 缓存”的保留时间在启动时清理。 |
 | `logs/` | 应用运行日志 `app.log`。 |
 | `services/` | Nginx、MySQL、PostgreSQL、Redis 的安装目录，按组件和版本分层。MySQL 的 `data`、`my.ini`、错误日志，PostgreSQL 的 `data`（含 `postgresql.conf`、`pg_hba.conf`）和 `data/log`，以及 Redis 的 `redis.conf`、`data`、`logs` 都在对应版本的安装目录内。 |
@@ -125,6 +125,7 @@ MyEnvHome/
 - PostgreSQL 的超级用户密码同样使用 Windows DPAPI 加密保存（`data` 目录内的凭据文件），不会以明文写入配置文件；`pg_hba.conf` 只保存密码认证方式，不保存密码本身。
 - MySQL / PostgreSQL 常用配置中的“仅保存账号记录”只更新 MyEnv 本机保存的密码（PostgreSQL 还包括超级用户名）记录，不连接数据库，也不会修改数据库中的实际账号；请确保填写内容与数据库中的实际值一致，否则后续管理操作会登录失败。
 - Redis 的密码按 Redis 自身机制保存在 `redis.conf` 的 `requirepass` 中（明文），请限制安装目录和配置文件的访问权限。
+- 安装、卸载、启停服务、修改端口 / 配置 / 密码、切换语言环境、迁移数据根目录或程序位置前都会先探测实际权限；权限不足时可按提示以管理员身份重启，重启只回到原页面，不会自动重做操作。提权重启不会停止已经运行的服务，未完成任务和下载断点会保留在原来的缓存位置。
 
 ## 环境变量切换说明
 
@@ -149,13 +150,16 @@ Windows 读取环境变量时，**系统级 `PATH` 永远排在用户 `PATH` 前
 - PostgreSQL 的 initdb 和密码文件在中文路径下不可靠，因此所有支持版本都要求安装路径只包含 ASCII 字符。
 - MySQL 官方 ZIP 不带 Visual C++ 运行库：5.7 需要 VC++ 2013，8.x / 9.x 需要 VC++ 2015-2022。
 - MySQL 和 PostgreSQL 都以普通进程运行，不注册 Windows 服务，也不会开机自动启动。
+- OracleJDK 目前提供官方公开直链的 17 / 21 / 25；Oracle JDK 8 / 11 的官方 ZIP 下载需要 Oracle 登录，未加入内置清单；ZuluJDK 提供 8 / 11 / 17 / 21 / 25 的 Windows x64 ZIP。
+- 从旧版本升级时会自动移除不再支持的本地导入记录和旧 Java 安装记录，只删除应用内记录，不删除磁盘上的旧目录或用户文件。
 - 未做代码签名，分发给其他用户时可能出现 SmartScreen 提示。
 
 ## 仓库结构
 
 ```
 MyEnv/                应用源码（WinUI 3、C#、XAML）
-docs/screenshots/     README 截图
+catalog/              在线版本清单（download-catalog.json）
+docs/                 文档与截图（catalog-format.md 为清单格式说明）
 build.bat             发布单文件 exe
 clean.bat             清理编译产物
 README.md             中文文档
@@ -167,6 +171,6 @@ README_EN.md          英文文档
 |  |  |
 | --- | --- |
 | <img src="docs/screenshots/overview.png" width="440" alt="概览" /> | <img src="docs/screenshots/mysql-install.png" width="440" alt="服务安装" /> |
-| **概览**：运行中的服务、已安装版本统计一目了然 | **服务安装**：MySQL 多版本列表与下载源切换 |
+| **概览**：运行中的服务、已安装版本统计一目了然 | **服务安装**：MySQL 多版本列表与在线清单状态 |
 | <img src="docs/screenshots/java-install.png" width="440" alt="语言环境" /> | <img src="docs/screenshots/settings.png" width="440" alt="设置" /> |
-| **语言环境**：Java 多版本管理、环境切换与系统环境信息 | **设置**：外观、快捷键、数据根目录与配置目录 |
+| **语言环境**：三个 Java 来源菜单、多版本环境切换与系统环境信息 | **设置**：外观、快捷键、数据根目录、下载配置 |

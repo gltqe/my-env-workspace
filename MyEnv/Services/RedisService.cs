@@ -156,7 +156,7 @@ public sealed class RedisService : IConfigService
         {
             if (!File.Exists(configPath))
             {
-                // 本地导入的旧目录可能没有配置文件，启动前补一份最小配置。
+                // 安装目录里没有配置文件时，启动前补一份最小配置。
                 configContent = BuildDefaultConfig(service.Port);
                 await WriteConfigAsync(configPath, configContent);
             }
@@ -1203,7 +1203,7 @@ public sealed class RedisService : IConfigService
     /// <summary>
     /// 安装尾声：创建 logs / data 目录，并按需生成或修补 redis.conf。
     /// 下载包通常自带 redis.conf，这里只把端口改成安装器分配的端口；
-    /// 本地导入的旧目录如果没有配置，则生成一份最小可用配置。
+    /// 安装目录里如果没有配置，则生成一份最小可用配置。
     /// </summary>
     public async Task<OperationResult> PrepareInstallAsync(
         InstalledService service,

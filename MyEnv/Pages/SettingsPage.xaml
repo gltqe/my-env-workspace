@@ -74,6 +74,12 @@
                         <TextBlock Text="缓存" />
                     </StackPanel>
                 </ListViewItem>
+                <ListViewItem Tag="download">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon FontSize="14" Glyph="&#xE896;" />
+                        <TextBlock Text="下载配置" />
+                    </StackPanel>
+                </ListViewItem>
                 <ListViewItem Tag="appearance">
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <FontIcon FontSize="14" Glyph="&#xE790;" />
@@ -288,6 +294,108 @@
                                 Padding="0,4,0,0"
                                 Click="OpenCacheDirectory_Click"
                                 Content="打开缓存目录" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 下载配置：在线版本清单来源、自定义位置与 GitHub 代理 -->
+                <Border
+                    x:Name="DownloadSection"
+                    Tag="download"
+                    Style="{StaticResource CardStyle}"
+                    Tapped="Section_Tapped">
+                    <StackPanel Spacing="16">
+                        <TextBlock
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Text="下载配置" />
+
+                        <StackPanel Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="版本清单来源" />
+                                <controls:HintIcon Text="所有软件的可安装版本与下载地址都来自在线 JSON 清单。首次启动默认使用 GitHub；可切换为 Gitee 或自定义地址 / 本地 JSON 文件。切换时会先下载并校验新清单，失败则保持当前来源不变。" />
+                            </StackPanel>
+                            <ComboBox
+                                x:Name="CatalogSourceComboBox"
+                                MinWidth="220"
+                                HorizontalAlignment="Left"
+                                SelectionChanged="CatalogSourceComboBox_SelectionChanged" />
+
+                            <StackPanel
+                                x:Name="CustomCatalogPanel"
+                                Spacing="8"
+                                Visibility="Collapsed">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox
+                                        x:Name="CustomCatalogLocationTextBox"
+                                        PlaceholderText="https://example.com/catalog.json 或 C:\catalog.json" />
+                                    <Button
+                                        x:Name="PickCatalogFileButton"
+                                        Grid.Column="1"
+                                        Click="PickCatalogFileButton_Click"
+                                        Content="浏览…"
+                                        Style="{StaticResource CardButtonStyle}" />
+                                    <Button
+                                        Grid.Column="2"
+                                        Click="ApplyCustomCatalogButton_Click"
+                                        Content="应用"
+                                        Style="{StaticResource AccentButtonStyle}" />
+                                </Grid>
+                                <TextBlock
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="支持 http/https 在线地址或本地 JSON 文件的绝对路径；仅自定义来源为 GitHub 地址时会按右侧代理设置处理。"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button
+                                    x:Name="RefreshCatalogSettingsButton"
+                                    Click="RefreshCatalogSettingsButton_Click"
+                                    Content="立即刷新清单"
+                                    Style="{StaticResource CardButtonStyle}" />
+                                <ProgressRing
+                                    x:Name="CatalogSettingsProgressRing"
+                                    Width="18"
+                                    Height="18"
+                                    VerticalAlignment="Center"
+                                    IsActive="False"
+                                    Visibility="Collapsed" />
+                            </StackPanel>
+                            <TextBlock
+                                x:Name="CatalogStatusText"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                x:Name="CatalogErrorText"
+                                FontSize="12"
+                                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                TextWrapping="Wrap"
+                                Visibility="Collapsed" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="8">
+                            <TextBlock Style="{StaticResource MetaLabelStyle}" Text="GitHub 代理" />
+                            <CheckBox
+                                x:Name="UseGitHubProxyCheckBox"
+                                Click="UseGitHubProxyCheckBox_Click"
+                                Content="使用 GitHub 代理" />
+                            <ComboBox
+                                x:Name="GitHubProxyComboBox"
+                                MinWidth="220"
+                                HorizontalAlignment="Left"
+                                SelectionChanged="GitHubProxyComboBox_SelectionChanged" />
+                            <TextBlock
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="仅在下载地址属于 GitHub（github.com、*.github.com、*.githubusercontent.com）时，把代理前缀拼接到原始地址前；Gitee、本地文件和其他地址不走代理。已开始的任务不受后续修改影响。"
+                                TextWrapping="Wrap" />
                         </StackPanel>
                     </StackPanel>
                 </Border>

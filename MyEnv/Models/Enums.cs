@@ -67,43 +67,10 @@ public enum InstallPhase
     Preparing,
     Downloading,
     Extracting,
-    Importing,
     Finalizing,
     Completed,
     Paused,
     Failed
-}
-
-/// <summary>安装来源类型：从下载源下载或从本地目录导入。</summary>
-public enum InstallSourceKind
-{
-    Download,
-    Local
-}
-
-/// <summary>
-/// 下载源的性质。界面只负责展示，下载流程不区分类型。
-/// </summary>
-public enum DownloadSourceType
-{
-    /// <summary>软件官网发布的原始安装包。</summary>
-    Official,
-
-    /// <summary>软件厂商（非官网主站）发布的构建，例如 Microsoft OpenJDK。</summary>
-    Vendor,
-
-    /// <summary>GitHub 仓库的 Release 资源。</summary>
-    GitHub,
-
-    /// <summary>第三方镜像站。</summary>
-    Mirror
-}
-
-/// <summary>本地导入时文件的处理方式：复制到安装目录，或直接使用用户选择的原目录。</summary>
-public enum LocalImportMode
-{
-    CopyToInstallDirectory,
-    UseSourceDirectory
 }
 
 /// <summary>
@@ -116,10 +83,7 @@ public enum MySqlRootAccessScope
     LocalOnly,
 
     /// <summary>允许任意主机连接（root@'%'）。</summary>
-    AnyHost,
-
-    /// <summary>本地导入的已有实例，未读取到原有的账号配置，只能沿用。</summary>
-    Unknown
+    AnyHost
 }
 
 /// <summary>
@@ -133,10 +97,7 @@ public enum PostgreSqlAccessScope
     LocalOnly,
 
     /// <summary>允许任意主机连接。</summary>
-    AnyHost,
-
-    /// <summary>本地导入的已有实例，未读取到原有的连接范围，只能沿用。</summary>
-    Unknown
+    AnyHost
 }
 
 /// <summary>Redis 达到 maxmemory 后使用的内存淘汰策略。</summary>
