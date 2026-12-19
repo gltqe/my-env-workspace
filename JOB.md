@@ -73,6 +73,12 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `ViewModels/*` | 版本列表项、安装进度、配置文件列表项、菜单设置项 |
 | `MainWindow` | 导航、标题栏、托盘、快捷键、关闭行为、主题协调 |
 
+## 最新变更（第五十三轮，2026-12-16）
+
+- **Node.js 版本清单精简并补齐旧 LTS**：`catalog/download-catalog.json` 的 `javascript` 组件由 20 个版本精简为 8 个版本，每个主版本只保留最新补丁版：26.13.1、24.22.3、22.23.5、20.20.2；新增 4 个历史 LTS 最终版 18.20.8（npm 10.8.2）、16.20.2（npm 8.19.4）、14.21.3（npm 6.14.18）、12.22.12（npm 6.14.16），npm 版本与官方 `dist/index.json` 核对一致。
+- **文档**：`README.md`、`README_EN.md` 中 Node.js 支持版本数量与范围同步为 “8 个版本（26.13.1 ~ 12.22.12）”。
+- **验证**：清单 JSON 解析通过（8 组件 / 35 版本，版本号无重复，字段完整）。
+
 ## 最新变更（第五十二轮，2026-12-16）
 
 - **GitHub 代理默认开启**：`AppSettings.UseGitHubDownloadProxy` 默认值改为 `true`（旧 `settings.json` 中已保存的显式 `false` 保持不变）。

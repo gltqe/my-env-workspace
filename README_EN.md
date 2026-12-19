@@ -73,7 +73,7 @@ dotnet run --project MyEnv\MyEnv.csproj
 | Service | PostgreSQL | 18.7 / 17.12 / 16.16 / 15.20 | Available: multiple instances, initdb initialization, custom superuser name, superuser password management, connection scope, common configuration form (including rename), configuration editor, logs |
 | Service | Redis | 6.2.24 / 7.4.11 / 8.10.3 | Available: start and stop, port editing, password management, common configuration form, redis-cli, configuration editor, logs |
 | Language | Java (OpenJDK / OracleJDK / ZuluJDK) | OpenJDK: 25.0.2 / 23.0.2 / 22.0.2 / 21.0.2 / 17.0.2 / 11.0.2 / 9.0.4; OracleJDK: 25.0.5 / 21.0.12.1 / 17.0.12; ZuluJDK: 25.0.5.1 / 21.0.13.1 / 17.0.21.1 / 11.0.33.1 / 8.0.514 (all from the online catalog) | Available: three independent submenus, multiple versions, active environment switching, version search and pagination |
-| Language | Node.js (includes npm) | 20 versions (26.13.1 – 20.19.5) | Available: multiple versions, PATH switching, npm version display, npm registry switching, version search and pagination |
+| Language | Node.js (includes npm) | 8 versions (26.13.1 – 12.22.12) | Available: multiple versions, PATH switching, npm version display, npm registry switching, version search and pagination |
 | Language | Python / Rust | — | Menu placeholder, not available yet |
 
 Versions and download URLs are maintained in `catalog/download-catalog.json` in this repository (format: [docs/catalog-format.md](docs/catalog-format.md)):
