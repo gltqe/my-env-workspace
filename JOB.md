@@ -73,6 +73,14 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `ViewModels/*` | 版本列表项、安装进度、配置文件列表项、菜单设置项 |
 | `MainWindow` | 导航、标题栏、托盘、快捷键、关闭行为、主题协调 |
 
+## 最新变更（第五十四轮，2026-12-19）
+
+- **启用新 Logo（M-Pup · Ocean Gradient + 海沫绿三点 `#A7F3D0`）**：应用 logo 统一替换为 `素材/logo/` 下的 `myenv-logo-ocean-seafoam` 版本。
+  - `MyEnv/Assets/app.ico`、`素材/app-logo.ico`：由 SVG 渲染 16/20/24/32/40/48/64/80/128/256 共 10 档，并写成 32 位 DIB 帧（不可用 PNG 帧，原因见“踩过的坑”），保持原 `MyEnv.Assets.app.ico` 内嵌资源名不变，托盘 / 任务栏 / 资源管理器图标随之更新。
+  - `MyEnv/Assets/app.png`：256×256，供标题栏（22×22）与各弹窗标题（18×18）使用；`MyEnv/Assets/app-source.png` 与 `素材/app-logo.png`：1024×1024 源图。
+  - 旧文件已备份到 `.trash/MyEnv/Assets/*.20261219-0915`、`.trash/素材/*.20261219-0915`。
+  - 验证：GDI+ `System.Drawing.Icon` 能正常加载新 ICO，16 / 32 / 48 档渲染像素正常，角落透明、主体渐变色正确。
+
 ## 最新变更（第五十三轮，2026-12-16）
 
 - **Node.js 版本清单精简并补齐旧 LTS**：`catalog/download-catalog.json` 的 `javascript` 组件由 20 个版本精简为 8 个版本，每个主版本只保留最新补丁版：26.13.1、24.22.3、22.23.5、20.20.2；新增 4 个历史 LTS 最终版 18.20.8（npm 10.8.2）、16.20.2（npm 8.19.4）、14.21.3（npm 6.14.18）、12.22.12（npm 6.14.16），npm 版本与官方 `dist/index.json` 核对一致。
