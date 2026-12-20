@@ -48,6 +48,10 @@ public static class AppPaths
     public static string GetLanguagesRoot(string dataRoot) =>
         Path.Combine(dataRoot, AppConstants.LanguagesFolderName);
 
+    /// <summary>进程内文件服务器（FTP / WebDAV）默认数据目录的根位置。</summary>
+    public static string GetFileServersRoot(string dataRoot) =>
+        Path.Combine(dataRoot, AppConstants.FileServersFolderName);
+
     /// <summary>
     /// 只读解析启动时使用的数据根目录：读取 exe 同级的指针文件，
     /// 不创建任何目录，也不写日志，供创建 AppHost 前的权限预检使用。

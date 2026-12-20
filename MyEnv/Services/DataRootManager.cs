@@ -27,19 +27,22 @@ public sealed class DataRootManager
     private readonly JavaEnvironmentService _javaEnvironmentService;
     private readonly JavaScriptEnvironmentService _javaScriptEnvironmentService;
     private readonly InstallJobManager _installJobManager;
+    private readonly IReadOnlyList<FileServers.IFileServerService> _fileServers;
 
     public DataRootManager(
         AppRepository repository,
         ServiceManager serviceManager,
         JavaEnvironmentService javaEnvironmentService,
         JavaScriptEnvironmentService javaScriptEnvironmentService,
-        InstallJobManager installJobManager)
+        InstallJobManager installJobManager,
+        IReadOnlyList<FileServers.IFileServerService>? fileServers = null)
     {
         _repository = repository;
         _serviceManager = serviceManager;
         _javaEnvironmentService = javaEnvironmentService;
         _javaScriptEnvironmentService = javaScriptEnvironmentService;
         _installJobManager = installJobManager;
+        _fileServers = fileServers ?? [];
     }
 
     /// <summary>
@@ -158,6 +161,15 @@ public sealed class DataRootManager
                 var displayName = ComponentCatalog.Find(service.ServiceId)?.DisplayName
                                   ?? service.ServiceId;
                 runningServices.Add($"{displayName} {service.Version}");
+            }
+        }
+
+        // 进程内文件服务器（FTP / WebDAV）的配置、日志和默认根目录都在数据根目录内，运行中同样不能迁移。
+        foreach (var server in _fileServers)
+        {
+            if (server.IsRunning)
+            {
+                runningServices.Add(server.ProtocolName);
             }
         }
 

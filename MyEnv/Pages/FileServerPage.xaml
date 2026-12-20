@@ -1,0 +1,300 @@
+<Page
+    x:Class="MyEnv.Pages.FileServerPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:MyEnv.Controls"
+    Background="Transparent">
+    <Grid>
+        <ScrollViewer
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel
+                Padding="32,24,32,32"
+                Spacing="16">
+                <!-- 页头：图标、名称与说明 -->
+                <StackPanel Spacing="6">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Image
+                            x:Name="ServerIconImage"
+                            Width="26"
+                            Height="26"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed" />
+                        <FontIcon
+                            x:Name="ServerIconGlyph"
+                            VerticalAlignment="Center"
+                            FontSize="22"
+                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock
+                            x:Name="ServerNameText"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource PageTitleStyle}"
+                            Text="FTP" />
+                        <Border
+                            Padding="9,3"
+                            VerticalAlignment="Center"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            CornerRadius="10">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Grid Width="8" Height="8" VerticalAlignment="Center">
+                                    <Ellipse
+                                        x:Name="RunningDot"
+                                        Width="8"
+                                        Height="8"
+                                        Fill="{ThemeResource SystemFillColorSuccessBrush}"
+                                        Visibility="Collapsed" />
+                                    <Ellipse
+                                        x:Name="StoppedDot"
+                                        Width="8"
+                                        Height="8"
+                                        Fill="{ThemeResource TextFillColorTertiaryBrush}" />
+                                </Grid>
+                                <TextBlock
+                                    x:Name="StatusBadgeText"
+                                    FontSize="12"
+                                    Text="已停止" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <TextBlock
+                        x:Name="ServerDescriptionText"
+                        Style="{StaticResource PageSubtitleStyle}"
+                        Text="进程内文件服务器" />
+                </StackPanel>
+
+                <!-- 状态与连接信息 -->
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel Spacing="14">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="4">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="访问地址" />
+                                <TextBlock
+                                    x:Name="ConnectionUrlText"
+                                    FontSize="15"
+                                    FontWeight="SemiBold"
+                                    IsTextSelectionEnabled="True"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    x:Name="StatusHintText"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Button
+                                x:Name="ToggleRunningButton"
+                                Grid.Column="1"
+                                MinWidth="96"
+                                VerticalAlignment="Center"
+                                Click="ToggleRunningButton_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon
+                                        x:Name="ToggleRunningIcon"
+                                        VerticalAlignment="Center"
+                                        FontSize="12"
+                                        Glyph="&#xE768;" />
+                                    <TextBlock x:Name="ToggleRunningText" Text="启动" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <Grid ColumnSpacing="16" RowSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <StackPanel Spacing="3">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="运行状态" />
+                                <TextBlock
+                                    x:Name="RunStateText"
+                                    Style="{StaticResource MetaValueStyle}"
+                                    Text="已停止" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="3">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="监听地址" />
+                                <TextBlock
+                                    x:Name="BindAddressText"
+                                    Style="{StaticResource MetaValueStyle}"
+                                    Text="127.0.0.1" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Spacing="3">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="监听端口" />
+                                <TextBlock
+                                    x:Name="PortText"
+                                    Style="{StaticResource MetaValueStyle}"
+                                    Text="21" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="1" Spacing="3">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="账号数量" />
+                                <TextBlock
+                                    x:Name="UserCountText"
+                                    Style="{StaticResource MetaValueStyle}"
+                                    Text="1" />
+                            </StackPanel>
+                            <StackPanel
+                                x:Name="ExtraOnePanel"
+                                Grid.Row="1"
+                                Grid.Column="1"
+                                Spacing="3">
+                                <TextBlock
+                                    x:Name="ExtraOneLabel"
+                                    Style="{StaticResource MetaLabelStyle}"
+                                    Text="活动连接" />
+                                <TextBlock
+                                    x:Name="ExtraOneText"
+                                    Style="{StaticResource MetaValueStyle}"
+                                    Text="0" />
+                            </StackPanel>
+                            <StackPanel
+                                x:Name="ExtraTwoPanel"
+                                Grid.Row="1"
+                                Grid.Column="2"
+                                Spacing="3">
+                                <TextBlock
+                                    x:Name="ExtraTwoLabel"
+                                    Style="{StaticResource MetaLabelStyle}"
+                                    Text="最大连接数" />
+                                <TextBlock
+                                    x:Name="ExtraTwoText"
+                                    Style="{StaticResource MetaValueStyle}"
+                                    Text="50" />
+                            </StackPanel>
+
+                            <StackPanel
+                                x:Name="ExtraThreePanel"
+                                Grid.Row="2"
+                                Grid.ColumnSpan="3"
+                                Spacing="3">
+                                <TextBlock
+                                    x:Name="ExtraThreeLabel"
+                                    Style="{StaticResource MetaLabelStyle}"
+                                    Text="被动端口范围" />
+                                <TextBlock
+                                    x:Name="ExtraThreeText"
+                                    Style="{StaticResource MetaValueStyle}"
+                                    Text="50000 - 50100"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <StackPanel
+                                Grid.Row="3"
+                                Grid.ColumnSpan="3"
+                                Spacing="3">
+                                <TextBlock Style="{StaticResource MetaLabelStyle}" Text="服务器根目录" />
+                                <TextBlock
+                                    x:Name="RootDirectoryText"
+                                    Style="{StaticResource MetaValueStyle}"
+                                    IsTextSelectionEnabled="True"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <Grid
+                                Grid.Row="4"
+                                Grid.ColumnSpan="3"
+                                ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="3">
+                                    <TextBlock Style="{StaticResource MetaLabelStyle}" Text="配置文件" />
+                                    <TextBlock
+                                        x:Name="ConfigPathText"
+                                        Style="{StaticResource MetaValueStyle}"
+                                        IsTextSelectionEnabled="True"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="3">
+                                    <TextBlock Style="{StaticResource MetaLabelStyle}" Text="日志文件" />
+                                    <TextBlock
+                                        x:Name="LogPathText"
+                                        Style="{StaticResource MetaValueStyle}"
+                                        IsTextSelectionEnabled="True"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- 管理操作 -->
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel Spacing="12">
+                        <TextBlock
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Text="管理操作" />
+                        <Grid ColumnSpacing="10" RowSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Button
+                                HorizontalAlignment="Stretch"
+                                Click="CommonConfigButton_Click"
+                                Style="{StaticResource CardButtonStyle}"
+                                Content="常用配置" />
+                            <Button
+                                Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                Click="EditConfigButton_Click"
+                                Style="{StaticResource CardButtonStyle}"
+                                Content="修改配置文件" />
+                            <Button
+                                Grid.Column="2"
+                                HorizontalAlignment="Stretch"
+                                Click="UsersButton_Click"
+                                Style="{StaticResource CardButtonStyle}"
+                                Content="用户管理" />
+
+                            <Button
+                                Grid.Row="1"
+                                HorizontalAlignment="Stretch"
+                                Click="LogsButton_Click"
+                                Style="{StaticResource CardButtonStyle}"
+                                Content="查看日志" />
+                            <Button
+                                Grid.Row="1"
+                                Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                Click="CopyConnectionInfoButton_Click"
+                                Style="{StaticResource CardButtonStyle}"
+                                Content="复制连接信息" />
+                            <Button
+                                Grid.Row="1"
+                                Grid.Column="2"
+                                HorizontalAlignment="Stretch"
+                                Click="OpenRootDirectoryButton_Click"
+                                Style="{StaticResource CardButtonStyle}"
+                                Content="打开根目录" />
+                        </Grid>
+                        <TextBlock
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="FTP / WebDAV 为进程内服务，不需要下载安装；配置、账号和日志都保存在数据根目录内。修改配置后如果服务正在运行，会自动重启使配置生效。"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

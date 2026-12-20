@@ -27,6 +27,7 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
 - **MySQL**: runs as an ordinary user process without registering a Windows service; port, connection scope, and root password are set per version with DPAPI-encrypted passwords, and the common configuration form covers port, password, connections, character set, and similar parameters.
 - **PostgreSQL**: uses the official EnterpriseDB Windows x64 ZIPs and runs as an ordinary user process; supports initdb initialization, a custom superuser name, connection scope, DPAPI-encrypted password management, the common configuration form (including rename), and log viewing.
 - **Redis**: uses the community redis-windows build and supports start / stop, port editing, password management, configuration editing, and logs, plus a redis-cli console connected to the current instance; the common configuration form includes a port availability check and per-rule RDB snapshot rules.
+- **File services (FTP / WebDAV)**: a new “File services” group in the left menu provides in-process FTP and WebDAV servers (based on the daen-env approach with FubarDev.FtpServer and NWebDav) that need no download or installation. Supports start / stop, port / bind address / IPv6, server root directory, protocol-specific options (FTP max connections, idle timeout, passive port range; WebDAV path prefix, anonymous read-only), multiple accounts with per-user root directories and read-write / read-only permissions, raw JSON configuration editing, logs, and copying connection info. Saving while running restarts the server to validate the new configuration and automatically rolls back on failure.
 - **Language environments**: Java provides three independent source menus — OpenJDK, OracleJDK, and ZuluJDK — and, like Node.js, supports multiple versions side by side and one-click switching; switching writes only the current user's `JAVA_HOME` / `PATH` and never system-level settings. Node.js bundles npm and supports one-click npm registry switching.
 - **GitHub proxy**: under Settings → Download settings, “Use GitHub proxy” is enabled by default (currently `gh-proxy.com`) and applies only to GitHub URLs. Installer downloads and GitHub-hosted catalogs share the same proxy; Gitee, local files, and other addresses connect directly.
 - **On-demand administrator privileges**: write operations first probe actual read/write access without side effects. If access is denied and the app is not elevated, it asks “This operation requires administrator privileges. Restart the application as administrator?”; accepting restarts the app elevated on the same page without automatically replaying the action, while canceling UAC stays in the current instance. A non-writable data root at startup uses the same prompt flow.
@@ -68,10 +69,12 @@ dotnet run --project MyEnv\MyEnv.csproj
 
 | Category | Component | Versions | Status and capabilities |
 | --- | --- | --- | --- |
-| Service | Nginx | 1.30.6 / 1.28.3 | Available: start and stop, port editing, configuration editor, logs |
-| Service | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | Available: multiple instances, initialization settings, root password management, common configuration form |
-| Service | PostgreSQL | 18.7 / 17.12 / 16.16 / 15.20 | Available: multiple instances, initdb initialization, custom superuser name, superuser password management, connection scope, common configuration form (including rename), configuration editor, logs |
-| Service | Redis | 6.2.24 / 7.4.11 / 8.10.3 | Available: start and stop, port editing, password management, common configuration form, redis-cli, configuration editor, logs |
+| Database | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | Available: multiple instances, initialization settings, root password management, common configuration form |
+| Database | PostgreSQL | 18.7 / 17.12 / 16.16 / 15.20 | Available: multiple instances, initdb initialization, custom superuser name, superuser password management, connection scope, common configuration form (including rename), configuration editor, logs |
+| Database | Redis | 6.2.24 / 7.4.11 / 8.10.3 | Available: start and stop, port editing, password management, common configuration form, redis-cli, configuration editor, logs |
+| Web service | Nginx | 1.30.6 / 1.28.3 | Available: start and stop, port editing, configuration editor, logs |
+| File service | FTP | Built-in (in-process) | Available: start / stop, port and bind address, root directory, max connections / idle timeout / passive port range, multiple accounts with per-user roots, read-only permission, configuration editing, logs |
+| File service | WebDAV | Built-in (in-process) | Available: start / stop, port and bind address, path prefix, root directory, anonymous read-only, multiple accounts with per-user roots, read-only permission, configuration editing, logs |
 | Language | Java (OpenJDK / OracleJDK / ZuluJDK) | OpenJDK: 25.0.2 / 23.0.2 / 22.0.2 / 21.0.2 / 17.0.2 / 11.0.2 / 9.0.4; OracleJDK: 25.0.5 / 21.0.12.1 / 17.0.12; ZuluJDK: 25.0.5.1 / 21.0.13.1 / 17.0.21.1 / 11.0.33.1 / 8.0.514 (all from the online catalog) | Available: three independent submenus, multiple versions, active environment switching, version search and pagination |
 | Language | Node.js (includes npm) | 8 versions (26.13.1 – 12.22.12) | Available: multiple versions, PATH switching, npm version display, npm registry switching, version search and pagination |
 | Language | Python / Rust | — | Menu placeholder, not available yet |
@@ -98,20 +101,24 @@ MyEnvHome/
 │  ├─ runtime-state.json        # active Java / Node.js environment and PATH bookkeeping
 │  ├─ download-catalog-cache.json  # last successful online catalog cache
 │  ├─ mysql-setup-drafts.json   # optional MySQL setup drafts
-│  └─ postgresql-setup-drafts.json  # optional PostgreSQL setup drafts
+│  ├─ postgresql-setup-drafts.json  # optional PostgreSQL setup drafts
+│  ├─ ftp.json                  # FTP config and accounts (created on first use)
+│  └─ webdav.json               # WebDAV config and accounts (created on first use)
 ├─ cache/                       # download cache and .part resume files
-├─ logs/                        # application log (app.log)
+├─ logs/                        # application log (app.log), ftp.log, webdav.log
 ├─ services/                    # services/<component>/<version>
-└─ languages/                   # languages/<component>/<version>
+├─ languages/                   # languages/<component>/<version>
+└─ file-servers/                # default FTP / WebDAV roots (ftp/root, webdav/root)
 ```
 
 | Path | Purpose |
 | --- | --- |
-| `config/` | Application settings, installed service and language records, and the online catalog cache; MySQL / PostgreSQL setup drafts are also kept here. |
+| `config/` | Application settings, installed service and language records, the online catalog cache, and FTP / WebDAV configs and accounts (`ftp.json` / `webdav.json`); MySQL / PostgreSQL setup drafts are also kept here. |
 | `cache/` | Downloaded installers, in-progress files, and resume state, so the same version can continue downloading later; expired entries are cleaned at startup according to Settings → Cache. |
-| `logs/` | Application log `app.log`. |
+| `logs/` | Application log `app.log` and in-process file server logs `ftp.log` / `webdav.log`. |
 | `services/` | Nginx, MySQL, PostgreSQL, and Redis install directories, grouped by component and version. MySQL `data`, `my.ini`, and error logs; PostgreSQL `data` (including `postgresql.conf` and `pg_hba.conf`) and `data/log`; Redis `redis.conf`, `data`, and `logs` all stay inside the matching version's install directory. |
 | `languages/` | Java, Node.js, and other language runtime install directories, grouped by component and version. |
+| `file-servers/` | Default FTP / WebDAV file roots (`ftp/root`, `webdav/root`); can be changed to any absolute path in “Common configuration”. |
 | `data-root.json` | Sits next to the executable and is created only after the data root is moved elsewhere in Settings. |
 
 Notes:
@@ -144,7 +151,9 @@ Windows reads the **system `PATH` before the user `PATH`**. If you previously ad
 
 ## Known limitations
 
-- Nginx, MySQL, PostgreSQL, Redis, Java, and Node.js are fully supported; Python and Rust remain menu placeholders.
+- Nginx, MySQL, PostgreSQL, Redis, FTP, WebDAV, Java, and Node.js are fully supported; Python and Rust remain menu placeholders.
+- FTP / WebDAV are in-process services (they run and stop with MyEnv and are not registered as Windows services) with no separate versions. They listen on `127.0.0.1` by default with the default account `admin / admin`; change it in “User management”. FTP and HTTP Basic authentication require plaintext password checks, so account passwords are stored in plaintext in `config/ftp.json` and `config/webdav.json`; do not share these files.
+- When WebDAV binds to a non-local address (such as `0.0.0.0`), `HttpListener` may be subject to Windows URL ACL restrictions and require administrator privileges; keep `127.0.0.1` for local-only use.
 - Redis uses the community-maintained `redis-windows` build rather than an official Redis Windows release.
 - MySQL requires an ASCII-only install path in every supported version (5.7 / 8.4 / 9.7) and cannot be initialized or started from a Chinese path; the installer offers to change the directory or migrate `MyEnvHome`.
 - PostgreSQL's initdb and password file handling are unreliable under non-ASCII paths, so every supported version requires an ASCII-only install path.

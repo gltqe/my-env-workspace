@@ -481,7 +481,7 @@
                             <TextBlock
                                 FontSize="13"
                                 FontWeight="SemiBold"
-                                Text="服务" />
+                                Text="服务（数据库 / Web 服务 / 文件服务）" />
                             <ItemsControl x:Name="ServiceMenuItemsControl">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:MenuSettingItem">

@@ -27,6 +27,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 **WinUI
 - **MySQL**：以普通用户进程运行，不注册 Windows 服务；端口、连接范围和 root 密码按版本独立设置，密码使用 DPAPI 加密，常用配置表单可集中修改端口、密码、连接数、字符集等参数。
 - **PostgreSQL**：使用 EnterpriseDB 官方 Windows x64 ZIP，以普通用户进程运行；支持 initdb 初始化、自定义超级用户名、连接范围与密码管理（DPAPI 加密）、常用配置表单（含改名）和日志查看。
 - **Redis**：使用 redis-windows 社区构建，支持启停、端口修改、密码管理、配置编辑和日志查看，可一键打开连接当前实例的 redis-cli；常用配置表单支持端口检测、RDB 快照规则逐条增删等。
+- **文件服务（FTP / WebDAV）**：左侧菜单新增“文件服务”分组，提供进程内 FTP 与 WebDAV 服务器（参考 daen-env 的实现，基于 FubarDev.FtpServer 与 NWebDav），无需下载安装。支持启动停止、端口 / 监听地址 / IPv6、服务器根目录、协议专属配置（FTP 最大连接数、空闲超时、被动端口范围；WebDAV 访问路径前缀、匿名只读）；支持多账号、按用户配置根目录与读写 / 只读权限、修改原始 JSON 配置、运行日志和连接信息复制。服务运行中保存配置会自动重启验证，失败自动回滚。
 - **语言环境**：Java 提供 OpenJDK / OracleJDK / ZuluJDK 三个独立来源菜单，与 Node.js 一样支持多版本并存和一键切换；环境切换只写当前用户的 `JAVA_HOME` / `PATH`，不修改系统级设置；Node.js 自带 npm，并支持 npm 安装源一键切换。
 - **GitHub 代理**：在“设置 → 下载配置”中“使用 GitHub 代理”默认勾选（目前为 `gh-proxy.com`），只作用于 GitHub 地址；安装包下载和托管在 GitHub 的清单共用代理，Gitee、本地文件及其他地址直连。
 - **按需管理员权限**：写入类操作先无副作用探测实际读写权限；权限不足且尚未提权时会询问“当前操作需要管理员权限，是否同意以管理员身份重新运行本软件？”，同意后自动退出并以管理员身份重启回到原页面，不自动重复刚才的操作；取消 UAC 则留在当前实例。启动阶段发现数据根目录不可写也会先询问。
@@ -68,10 +69,12 @@ dotnet run --project MyEnv\MyEnv.csproj
 
 | 类别 | 组件 | 支持版本 | 状态与能力 |
 | --- | --- | --- | --- |
-| 服务 | Nginx | 1.30.6 / 1.28.3 | 可用：启动停止、端口修改、配置编辑、日志查看 |
-| 服务 | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | 可用：多实例、初始化设置、root 密码管理、常用配置表单 |
-| 服务 | PostgreSQL | 18.7 / 17.12 / 16.16 / 15.20 | 可用：多实例、initdb 初始化、自定义超级用户名、超级用户密码管理、连接范围、常用配置表单（含改名）、配置编辑、日志查看 |
-| 服务 | Redis | 6.2.24 / 7.4.11 / 8.10.3 | 可用：启动停止、端口修改、密码管理、常用配置表单、redis-cli、配置编辑、日志查看 |
+| 数据库 | MySQL | 8.4.13 / 9.7.4 / 5.7.44 | 可用：多实例、初始化设置、root 密码管理、常用配置表单 |
+| 数据库 | PostgreSQL | 18.7 / 17.12 / 16.16 / 15.20 | 可用：多实例、initdb 初始化、自定义超级用户名、超级用户密码管理、连接范围、常用配置表单（含改名）、配置编辑、日志查看 |
+| 数据库 | Redis | 6.2.24 / 7.4.11 / 8.10.3 | 可用：启动停止、端口修改、密码管理、常用配置表单、redis-cli、配置编辑、日志查看 |
+| Web 服务 | Nginx | 1.30.6 / 1.28.3 | 可用：启动停止、端口修改、配置编辑、日志查看 |
+| 文件服务 | FTP | 内置（进程内） | 可用：启停、端口与监听地址、根目录、最大连接数 / 空闲超时 / 被动端口范围、多账号与独立根目录、只读权限、配置编辑、日志 |
+| 文件服务 | WebDAV | 内置（进程内） | 可用：启停、端口与监听地址、访问路径前缀、根目录、匿名只读、多账号与独立根目录、只读权限、配置编辑、日志 |
 | 语言 | Java（OpenJDK / OracleJDK / ZuluJDK） | OpenJDK：25.0.2 / 23.0.2 / 22.0.2 / 21.0.2 / 17.0.2 / 11.0.2 / 9.0.4；OracleJDK：25.0.5 / 21.0.12.1 / 17.0.12；ZuluJDK：25.0.5.1 / 21.0.13.1 / 17.0.21.1 / 11.0.33.1 / 8.0.514（均来自在线清单） | 可用：三个独立子菜单、多版本安装、当前用户环境切换、版本搜索与分页 |
 | 语言 | Node.js（含 npm） | 8 个版本（26.13.1 ~ 12.22.12） | 可用：多版本安装、PATH 切换、npm 版本展示、npm 安装源切换、版本搜索与分页 |
 | 语言 | Python / Rust | — | 菜单预留，暂不可用 |
@@ -98,20 +101,24 @@ MyEnvHome/
 │  ├─ runtime-state.json        # Java / Node.js 当前环境与 PATH 写入记录
 │  ├─ download-catalog-cache.json  # 上次成功获取的在线清单缓存
 │  ├─ mysql-setup-drafts.json   # MySQL 初始化草稿（可选）
-│  └─ postgresql-setup-drafts.json  # PostgreSQL 初始化草稿（可选）
+│  ├─ postgresql-setup-drafts.json  # PostgreSQL 初始化草稿（可选）
+│  ├─ ftp.json                  # FTP 配置与账号（首次使用时生成）
+│  └─ webdav.json               # WebDAV 配置与账号（首次使用时生成）
 ├─ cache/                       # 下载缓存与 .part 断点文件
-├─ logs/                        # 应用日志 app.log
+├─ logs/                        # 应用日志 app.log、ftp.log、webdav.log
 ├─ services/                    # services/<组件>/<版本>
-└─ languages/                   # languages/<组件>/<版本>
+├─ languages/                   # languages/<组件>/<版本>
+└─ file-servers/                # FTP / WebDAV 默认根目录（ftp/root、webdav/root）
 ```
 
 | 路径 | 说明 |
 | --- | --- |
-| `config/` | 保存应用设置、已安装的服务与语言记录、在线清单缓存；MySQL / PostgreSQL 的初始化草稿也放在这里。 |
+| `config/` | 保存应用设置、已安装的服务与语言记录、在线清单缓存、FTP / WebDAV 配置与账号（`ftp.json` / `webdav.json`）；MySQL / PostgreSQL 的初始化草稿也放在这里。 |
 | `cache/` | 下载完成的安装包、下载中的文件和断点进度，重新安装同一版本时可继续下载；过期缓存会按“设置 → 缓存”的保留时间在启动时清理。 |
-| `logs/` | 应用运行日志 `app.log`。 |
+| `logs/` | 应用运行日志 `app.log`，以及进程内文件服务器日志 `ftp.log` / `webdav.log`。 |
 | `services/` | Nginx、MySQL、PostgreSQL、Redis 的安装目录，按组件和版本分层。MySQL 的 `data`、`my.ini`、错误日志，PostgreSQL 的 `data`（含 `postgresql.conf`、`pg_hba.conf`）和 `data/log`，以及 Redis 的 `redis.conf`、`data`、`logs` 都在对应版本的安装目录内。 |
 | `languages/` | Java、Node.js 等语言环境的安装目录，按组件和版本分层。 |
+| `file-servers/` | FTP / WebDAV 默认文件根目录（`ftp/root`、`webdav/root`）；在“常用配置”中也可以改到任意绝对路径。 |
 | `data-root.json` | 与 exe 同级；只有在设置中把数据根目录迁移到其他位置后才会生成。 |
 
 几点说明：
@@ -144,7 +151,9 @@ Windows 读取环境变量时，**系统级 `PATH` 永远排在用户 `PATH` 前
 
 ## 已知限制
 
-- 目前完整支持 Nginx、MySQL、PostgreSQL、Redis、Java 和 Node.js；Python、Rust 仅为菜单预留。
+- 目前完整支持 Nginx、MySQL、PostgreSQL、Redis、FTP、WebDAV、Java 和 Node.js；Python、Rust 仅为菜单预留。
+- FTP / WebDAV 为进程内服务（随 MyEnv 启动 / 停止，不注册 Windows 服务），没有独立版本；默认监听 `127.0.0.1`，默认账号 `admin / admin`，请及时在“用户管理”中修改密码。FTP / HTTP Basic 认证需要明文校验，账号密码以明文保存在 `config/ftp.json`、`config/webdav.json` 中，请勿分享这些配置文件。
+- WebDAV 监听非本机地址（如 `0.0.0.0`）时由 `HttpListener` 承载，可能受 Windows URL ACL 限制而需要管理员权限；仅本机使用保持 `127.0.0.1` 即可。
 - Redis 使用社区维护的 `redis-windows` 构建，并非 Redis 官方 Windows 版本。
 - MySQL 所有支持版本（5.7 / 8.4 / 9.7）都要求安装路径只包含 ASCII 字符，中文路径下无法完成初始化或启动；安装时会提示更换目录或迁移 `MyEnvHome`。
 - PostgreSQL 的 initdb 和密码文件在中文路径下不可靠，因此所有支持版本都要求安装路径只包含 ASCII 字符。

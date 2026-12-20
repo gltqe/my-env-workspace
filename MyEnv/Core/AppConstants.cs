@@ -48,6 +48,18 @@ public static class AppConstants
     public const string ServicesFolderName = "services";
     public const string LanguagesFolderName = "languages";
 
+    // 进程内文件服务器（FTP / WebDAV）：不需要下载安装目录，默认文件根目录放在数据根目录下，
+    // 配置写入 config/，日志写入 logs/，随数据根目录整体迁移。
+    public const string FileServersFolderName = "file-servers";
+    public const string FtpConfigFileName = "ftp.json";
+    public const string WebDavConfigFileName = "webdav.json";
+    public const string FtpLogFileName = "ftp.log";
+    public const string WebDavLogFileName = "webdav.log";
+
+    // 左侧菜单分组新增组件（FTP / WebDAV）时提升菜单目录版本：
+    // 老用户的 EnabledServiceIds 持久化在 settings.json 中，需要按版本补入新组件。
+    public const int CurrentMenuCatalogVersion = 2;
+
     // 窗口尺寸
     public const int DefaultWindowWidth = 1280;
     public const int DefaultWindowHeight = 820;

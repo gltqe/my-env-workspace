@@ -48,11 +48,19 @@ public sealed class AppSettings
 
     public List<string> ServiceOrder { get; set; } =
         [
-            ComponentCatalog.NginxId,
             ComponentCatalog.MysqlId,
             ComponentCatalog.PostgreSqlId,
-            ComponentCatalog.RedisId
+            ComponentCatalog.RedisId,
+            ComponentCatalog.NginxId,
+            ComponentCatalog.FtpId,
+            ComponentCatalog.WebDavId
         ];
+
+    /// <summary>
+    /// 菜单目录版本：用于在老版本设置中自动补入新增的组件（当前为 FTP / WebDAV）。
+    /// 默认值就是当前版本，全新安装无需迁移。
+    /// </summary>
+    public int MenuCatalogVersion { get; set; } = AppConstants.CurrentMenuCatalogVersion;
 
     /// <summary>语言菜单顶层单元的显示顺序；Java 目录作为一个整体参与排序。</summary>
     public List<string> LanguageOrder { get; set; } =

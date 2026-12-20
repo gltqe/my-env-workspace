@@ -21,6 +21,9 @@ public sealed class AppRepository
 
     public string LanguagesInstallRoot => AppPaths.GetLanguagesRoot(DataRoot);
 
+    /// <summary>进程内文件服务器（FTP / WebDAV）的默认根目录父位置。</summary>
+    public string FileServersRoot => AppPaths.GetFileServersRoot(DataRoot);
+
     public AppSettings Settings { get; private set; } = new();
 
     public List<InstalledService> InstalledServices { get; } = [];
@@ -52,7 +55,19 @@ public sealed class AppRepository
         AppLog.LogDirectory = LogDirectory;
 
         Settings = JsonFile.Load<AppSettings>(SettingsFilePath) ?? new AppSettings();
-        NormalizeSettings();
+        var menuCatalogMigrated = NormalizeSettings();
+        if (menuCatalogMigrated)
+        {
+            // 新组件加入菜单的迁移结果立即落盘，避免每次启动重复追加或丢失用户此前的开关。
+            try
+            {
+                JsonFile.Save(SettingsFilePath, Settings);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"保存菜单迁移结果失败：{ex.Message}");
+            }
+        }
 
         ApplyRuntimeDirectories();
 
@@ -343,11 +358,28 @@ public sealed class AppRepository
         }
     }
 
-    private void NormalizeSettings()
+    private bool NormalizeSettings()
     {
         Settings.AppName = string.IsNullOrWhiteSpace(Settings.AppName)
             ? AppConstants.DefaultAppName
             : Settings.AppName.Trim();
+
+        var menuCatalogMigrated = false;
+        if (Settings.MenuCatalogVersion < AppConstants.CurrentMenuCatalogVersion)
+        {
+            // 老版本设置文件里没有 FTP / WebDAV；只补入新组件，不重新启用用户此前手动关闭的旧组件。
+            Settings.EnabledServiceIds ??= [];
+            foreach (var id in new[] { ComponentCatalog.FtpId, ComponentCatalog.WebDavId })
+            {
+                if (!Settings.EnabledServiceIds.Contains(id, StringComparer.OrdinalIgnoreCase))
+                {
+                    Settings.EnabledServiceIds.Add(id);
+                }
+            }
+
+            Settings.MenuCatalogVersion = AppConstants.CurrentMenuCatalogVersion;
+            menuCatalogMigrated = true;
+        }
 
         Settings.EnabledServiceIds = NormalizeIdList(
             Settings.EnabledServiceIds,
@@ -374,6 +406,7 @@ public sealed class AppRepository
 
         Settings.CustomCatalogLocation = (Settings.CustomCatalogLocation ?? string.Empty).Trim();
         Settings.GitHubProxyId = DownloadProxyCatalog.NormalizeId(Settings.GitHubProxyId);
+        return menuCatalogMigrated;
     }
 
     /// <summary>
@@ -387,6 +420,7 @@ public sealed class AppRepository
         TryCreateDirectory(LogDirectory, "日志目录");
         TryCreateDirectory(ServicesInstallRoot, "服务安装目录");
         TryCreateDirectory(LanguagesInstallRoot, "语言安装目录");
+        TryCreateDirectory(FileServersRoot, "文件服务数据目录");
 
         AppLog.LogDirectory = LogDirectory;
     }

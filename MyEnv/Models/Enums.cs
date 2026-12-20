@@ -30,6 +30,17 @@ public enum ComponentKind
 }
 
 /// <summary>
+/// 服务组件在左侧菜单中的分组：
+/// 数据库（MySQL / PostgreSQL / Redis）、Web 服务（Nginx）、文件服务（FTP / WebDAV）。
+/// </summary>
+public enum ServiceCategory
+{
+    Database,
+    WebServer,
+    FileServer
+}
+
+/// <summary>
 /// 下载缓存（安装包和未完成下载）的保留策略。
 /// 每次应用启动时检查一次，在后台按文件的最后修改时间清理过期缓存，不会阻塞主线程。
 /// </summary>

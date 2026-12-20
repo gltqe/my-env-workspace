@@ -71,8 +71,9 @@ public static class CatalogValidator
                 return CatalogParseResult.Fail("清单缺少 components 数组。");
             }
 
+            // 进程内文件服务器（FTP / WebDAV）不需要下载安装，清单中出现也忽略。
             var supportedIds = ComponentCatalog.All
-                .Where(item => item.IsAvailable)
+                .Where(item => item.IsAvailable && !ComponentCatalog.IsFileServer(item.Id))
                 .Select(item => item.Id)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 

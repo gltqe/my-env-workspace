@@ -13,6 +13,8 @@ public static class ComponentCatalog
     public const string MysqlId = "mysql";
     public const string PostgreSqlId = "postgresql";
     public const string RedisId = "redis";
+    public const string FtpId = "ftp";
+    public const string WebDavId = "webdav";
     public const string JavaOpenJdkId = "java-openjdk";
     public const string JavaOracleId = "java-oracle";
     public const string JavaZuluId = "java-zulu";
@@ -28,6 +30,7 @@ public static class ComponentCatalog
     {
         Id = NginxId,
         Kind = ComponentKind.Service,
+        Category = ServiceCategory.WebServer,
         DisplayName = "Nginx",
         Description = "高性能 HTTP 服务器与反向代理",
         Glyph = "\uE774",
@@ -43,6 +46,7 @@ public static class ComponentCatalog
     {
         Id = MysqlId,
         Kind = ComponentKind.Service,
+        Category = ServiceCategory.Database,
         DisplayName = "MySQL",
         Description = "关系型数据库（手动进程，不注册 Windows 服务）",
         Glyph = "\uE8F1",
@@ -58,6 +62,7 @@ public static class ComponentCatalog
     {
         Id = PostgreSqlId,
         Kind = ComponentKind.Service,
+        Category = ServiceCategory.Database,
         DisplayName = "PostgreSQL",
         Description = "关系型数据库（手动进程，不注册 Windows 服务）",
         Glyph = "\uE8F1",
@@ -77,6 +82,7 @@ public static class ComponentCatalog
     {
         Id = RedisId,
         Kind = ComponentKind.Service,
+        Category = ServiceCategory.Database,
         DisplayName = "Redis",
         Description = "高性能内存键值缓存（社区维护的 Windows 构建）",
         Glyph = "\uE945",
@@ -86,6 +92,42 @@ public static class ComponentCatalog
         ExecutableRelativePath = "redis-server.exe",
         ConfigRelativePath = "redis.conf",
         DownloadPageUrl = "https://github.com/redis-windows/redis-windows"
+    };
+
+    /// <summary>
+    /// FTP 文件服务器：参考 daen-env 的进程内实现（FubarDev.FtpServer）。
+    /// 不需要下载安装包，随应用启动 / 停止，配置、账号和日志保存在数据根目录内。
+    /// </summary>
+    public static readonly ComponentDefinition Ftp = new()
+    {
+        Id = FtpId,
+        Kind = ComponentKind.Service,
+        Category = ServiceCategory.FileServer,
+        DisplayName = "FTP",
+        Description = "进程内 FTP 文件服务器，支持多账号与独立根目录",
+        Glyph = "\uE8B7",
+        IconSource = "Assets/ftp.png",
+        IsAvailable = true,
+        SuggestedPortStart = FtpDefaults.DefaultPort,
+        DownloadPageUrl = "https://github.com/FubarDevelopment/FtpServer"
+    };
+
+    /// <summary>
+    /// WebDAV 文件服务器：参考 daen-env 的进程内实现（NWebDav.Server + HttpListener）。
+    /// HTTP Basic 认证，支持按用户配置根目录、只读权限和可选匿名只读访问。
+    /// </summary>
+    public static readonly ComponentDefinition WebDav = new()
+    {
+        Id = WebDavId,
+        Kind = ComponentKind.Service,
+        Category = ServiceCategory.FileServer,
+        DisplayName = "WebDAV",
+        Description = "进程内 WebDAV 文件服务器，支持 HTTP Basic 认证与只读账号",
+        Glyph = "\uE8B7",
+        IconSource = "Assets/webdav.png",
+        IsAvailable = true,
+        SuggestedPortStart = WebDavDefaults.DefaultPort,
+        DownloadPageUrl = "https://github.com/zeljkoavramovic/nwebdav"
     };
 
     public static readonly ComponentDefinition JavaOpenJdk = new()
@@ -166,13 +208,22 @@ public static class ComponentCatalog
 
     public static IReadOnlyList<ComponentDefinition> All { get; } =
     [
-        Nginx, Mysql, PostgreSql, Redis,
+        Nginx, Mysql, PostgreSql, Redis, Ftp, WebDav,
         JavaOpenJdk, JavaOracle, JavaZulu,
         JavaScript, Python, Rust
     ];
 
     public static IReadOnlyList<ComponentDefinition> Services { get; } =
         All.Where(item => item.Kind == ComponentKind.Service).ToList();
+
+    /// <summary>只包含需要下载安装包的外部服务组件（排除进程内文件服务器）。</summary>
+    public static IReadOnlyList<ComponentDefinition> InstallableServices { get; } =
+        Services.Where(item => item.Category != ServiceCategory.FileServer).ToList();
+
+    /// <summary>判断组件是否为进程内文件服务器（FTP / WebDAV），它不需要下载安装。</summary>
+    public static bool IsFileServer(string? id) =>
+        !string.IsNullOrWhiteSpace(id) &&
+        Find(id) is { Category: ServiceCategory.FileServer };
 
     public static IReadOnlyList<ComponentDefinition> Languages { get; } =
         All.Where(item => item.Kind == ComponentKind.Language).ToList();

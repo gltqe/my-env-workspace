@@ -33,6 +33,9 @@ public sealed class ComponentDefinition
 
     public ComponentKind Kind { get; init; } = ComponentKind.Service;
 
+    /// <summary>服务组件所属的左侧菜单分组；语言组件不使用该字段。</summary>
+    public ServiceCategory Category { get; init; } = ServiceCategory.Database;
+
     public string DisplayName { get; init; } = string.Empty;
 
     public string Description { get; init; } = string.Empty;

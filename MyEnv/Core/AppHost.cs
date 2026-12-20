@@ -1,6 +1,7 @@
 using MyEnv.Models;
 using MyEnv.Modules;
 using MyEnv.Services;
+using MyEnv.Services.FileServers;
 
 namespace MyEnv.Core;
 
@@ -25,6 +26,12 @@ public sealed class AppHost
     public PostgreSqlService PostgreSqlService { get; }
 
     public RedisService RedisService { get; }
+
+    /// <summary>进程内 FTP 文件服务器（左侧“文件服务”分组）。</summary>
+    public FtpFileServerService FtpFileServer { get; }
+
+    /// <summary>进程内 WebDAV 文件服务器（左侧“文件服务”分组）。</summary>
+    public WebDavFileServerService WebDavFileServer { get; }
 
     public ServiceManager ServiceManager { get; }
 
@@ -60,6 +67,8 @@ public sealed class AppHost
         MySqlService mySqlService,
         PostgreSqlService postgreSqlService,
         RedisService redisService,
+        FtpFileServerService ftpFileServer,
+        WebDavFileServerService webDavFileServer,
         ServiceManager serviceManager,
         JavaEnvironmentService javaEnvironmentService,
         JavaScriptEnvironmentService javaScriptEnvironmentService,
@@ -78,6 +87,8 @@ public sealed class AppHost
         MySqlService = mySqlService;
         PostgreSqlService = postgreSqlService;
         RedisService = redisService;
+        FtpFileServer = ftpFileServer;
+        WebDavFileServer = webDavFileServer;
         ServiceManager = serviceManager;
         JavaEnvironmentService = javaEnvironmentService;
         JavaScriptEnvironmentService = javaScriptEnvironmentService;
@@ -109,6 +120,10 @@ public sealed class AppHost
         var mySqlService = new MySqlService(repository, portService);
         var postgreSqlService = new PostgreSqlService(repository, portService);
         var redisService = new RedisService(repository, portService);
+
+        // 进程内文件服务器：不需要下载安装包，配置 / 日志 / 默认根目录都位于数据根目录内。
+        var ftpFileServer = new FtpFileServerService(repository, portService);
+        var webDavFileServer = new WebDavFileServerService(repository, portService);
 
         // 安装页草稿同时被安装对话框和服务模块使用：模块卸载时会清除对应版本的草稿，
         // 所以要在创建模块之前先建好。
@@ -147,7 +162,8 @@ public sealed class AppHost
             serviceManager,
             javaEnvironmentService,
             javaScriptEnvironmentService,
-            installJobManager);
+            installJobManager,
+            [ftpFileServer, webDavFileServer]);
 
         Current = new AppHost(
             repository,
@@ -157,6 +173,8 @@ public sealed class AppHost
             mySqlService,
             postgreSqlService,
             redisService,
+            ftpFileServer,
+            webDavFileServer,
             serviceManager,
             javaEnvironmentService,
             javaScriptEnvironmentService,
@@ -168,5 +186,48 @@ public sealed class AppHost
             catalogService,
             dataRootManager);
         return Current;
+    }
+
+    /// <summary>按组件 Id 获取进程内文件服务器；不是 FTP / WebDAV 时返回 null。</summary>
+    public IFileServerService? FindFileServer(string? componentId)
+    {
+        if (string.IsNullOrWhiteSpace(componentId))
+        {
+            return null;
+        }
+
+        if (string.Equals(componentId, ComponentCatalog.FtpId, StringComparison.OrdinalIgnoreCase))
+        {
+            return FtpFileServer;
+        }
+
+        return string.Equals(componentId, ComponentCatalog.WebDavId, StringComparison.OrdinalIgnoreCase)
+            ? WebDavFileServer
+            : null;
+    }
+
+    /// <summary>依次停止所有正在运行的进程内文件服务器，返回失败项描述。</summary>
+    public async Task<IReadOnlyList<string>> StopAllFileServersAsync()
+    {
+        var failures = new List<string>();
+        foreach (var server in new IFileServerService[] { FtpFileServer, WebDavFileServer })
+        {
+            try
+            {
+                if (!server.IsRunning)
+                {
+                    continue;
+                }
+
+                await server.StopAsync();
+            }
+            catch (Exception ex)
+            {
+                failures.Add($"{server.ProtocolName}：{ex.Message}");
+                AppLog.Warn($"停止文件服务失败：{server.ProtocolName}，{ex.Message}");
+            }
+        }
+
+        return failures;
     }
 }

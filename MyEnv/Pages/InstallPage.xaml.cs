@@ -61,7 +61,8 @@ public sealed partial class InstallPage : Page, IComponentPage
         }
 
         _definition = ComponentCatalog.Find(ComponentId);
-        if (_definition is null || !_definition.IsAvailable)
+        if (_definition is null || !_definition.IsAvailable ||
+            ComponentCatalog.IsFileServer(_definition.Id))
         {
             PageTitleText.Text = "安装新版本";
             PageSubtitleText.Text = "该组件暂未支持安装。";
@@ -70,7 +71,9 @@ public sealed partial class InstallPage : Page, IComponentPage
             VersionStateText.Text = "该组件暂未支持安装。";
             var availableNames = string.Join(
                 "、",
-                ComponentCatalog.All.Where(item => item.IsAvailable).Select(item => item.DisplayName));
+                ComponentCatalog.All
+                    .Where(item => item.IsAvailable && !ComponentCatalog.IsFileServer(item.Id))
+                    .Select(item => item.DisplayName));
             App.ShowToast($"当前版本只支持安装 {availableNames}。", InfoBarSeverity.Warning);
             return;
         }

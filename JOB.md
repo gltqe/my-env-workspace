@@ -73,6 +73,24 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `ViewModels/*` | 版本列表项、安装进度、配置文件列表项、菜单设置项 |
 | `MainWindow` | 导航、标题栏、托盘、快捷键、关闭行为、主题协调 |
 
+## 最新变更（第五十五轮，2026-12-19）
+
+**菜单分组调整 + 新增文件服务（FTP / WebDAV，进程内实现）**
+
+- **左侧菜单分组**：原“服务”分组改为“数据库”（MySQL / PostgreSQL / Redis）；新增“Web 服务”分组（Nginx 迁入）；新增“文件服务”分组（FTP / WebDAV）。`ComponentDefinition` 新增 `Category`（`ServiceCategory.Database / WebServer / FileServer`），`MainWindow` 按分组过滤渲染；设置页菜单列表标题同步为“服务（数据库 / Web 服务 / 文件服务）”，`ServiceOrder` 默认顺序改为 MySQL、PostgreSQL、Redis、Nginx、FTP、WebDAV。
+- **老用户菜单迁移**：`AppSettings` 新增 `MenuCatalogVersion`（当前 2），`AppRepository.NormalizeSettings` 在旧设置缺少该字段时只补入 FTP / WebDAV 两个新组件到 `EnabledServiceIds`，不会重新启用用户此前关闭的旧组件；迁移结果立即写盘。
+- **FTP / WebDAV**：参考 `daen-env` 的进程内实现，新增 `Services/FileServers/`（`IFileServerService`、`FileServerUtils`、`FileServerLog`、`FtpFileServerService`、`WebDavFileServerService`）与 `Models/FileServerModels.cs`；NuGet 增加 `FubarDev.FtpServer 3.1.2`、`FubarDev.FtpServer.FileSystem.DotNet 3.1.2`、`NWebDav.Server 0.1.36`、`NWebDav.Server.HttpListener 0.1.36`、`Microsoft.Extensions.DependencyInjection/Logging 10.0.16`、`Newtonsoft.Json 13.0.4`。
+  - 无需下载安装、无独立版本；配置在 `<数据根目录>/config/ftp.json`、`webdav.json`，日志在 `<logs>/ftp.log`、`webdav.log`，默认根目录在 `<数据根目录>/file-servers/{ftp,webdav}/root`，随数据根目录整体迁移。
+  - FTP：FubarDev 服务端，支持端口 / 监听地址 / IPv6、最大连接数、空闲超时、被动端口范围、多账号（相对根目录、读写 / 只读、启用状态）；只读账号通过只读文件系统包装器拒绝写操作。
+  - WebDAV：NWebDav + `HttpListener`，HTTP Basic 手工解析（保留完整 realm），支持端口 / 监听地址 / IPv6、访问路径前缀（默认 `/webdav`）、匿名只读、多账号与独立根目录。
+  - 新增 `Pages/FileServerPage.xaml(.cs)`：运行状态、连接地址、信息卡（绑定地址 / 端口 / 账号数 / 协议专属项 / 根目录 / 配置与日志路径）、启停、常用配置、修改配置文件、用户管理、查看日志、复制连接信息、打开根目录。
+  - 新增对话框：`FileServerCommonConfigDialog`、`FileServerConfigDialog`、`FileServerUsersDialog`、`FileServerLogDialog`；保存配置时若服务运行中会自动停止 → 写入 → 重启验证，失败自动还原旧配置并恢复原运行状态。
+  - 集成：`AppHost` 持有两个文件服务并提供 `FindFileServer` / `StopAllFileServersAsync`；退出时“停止所有服务”与数据根目录迁移检查都会包含它们；`InstallPage` 与 `CatalogValidator` 排除进程内文件服务器（不出现在安装页 / 清单中）。
+- **图标**：复制 daen-env 的 FTP / WebDAV 图标到 `MyEnv/Assets/ftp.png`、`webdav.png`。
+- **文档**：`README.md`、`README_EN.md` 更新功能简介、支持表、目录结构与已知限制。
+- **验证**：`dotnet build MyEnv/MyEnv.csproj -c Debug -p:Platform=x64 --nologo -v minimal` 通过（0 错误，仅既有 MSB3774 警告）；临时控制台冒烟测试实际启动 FTP / WebDAV 服务：FTP 上传 / 列表、错误密码拒绝、只读账号拒绝写入、非法原始配置拒绝；WebDAV 匿名 401、Basic 认证 PUT / GET / PROPFIND、匿名只读 GET 200 / PUT 403，均通过。
+- **待人工验证**：左侧三分组与菜单选中、FTP / WebDAV 页面启停与各对话框、用户增删改、配置保存失败回滚、运行中修改配置自动重启。
+
 ## 最新变更（第五十四轮，2026-12-19）
 
 - **启用新 Logo（M-Pup · Ocean Gradient + 海沫绿三点 `#A7F3D0`）**：应用 logo 统一替换为 `素材/logo/` 下的 `myenv-logo-ocean-seafoam` 版本。
@@ -438,7 +456,8 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 
 ## 功能现状
 
-- 基础框架：无边框主窗口、NavigationView、主题（浅色 / 深色 / 跟随系统）/ 材质（云母 / 亚克力）、设置即时生效、侧栏与内容双向联动、托盘、全局快捷键、单实例唤醒、可选的“退出时停止所有服务”、默认菜单按组件 `IsAvailable` 生成；设置入口为面板底部 32×32 齿轮按钮，下载菜单位于语言分组之后。
+- 基础框架：无边框主窗口、NavigationView 分组为“概览 / 数据库 / Web 服务 / 文件服务 / 语言 / 下载”，主题（浅色 / 深色 / 跟随系统）/ 材质（云母 / 亚克力）、设置即时生效、侧栏与内容双向联动、托盘、全局快捷键、单实例唤醒、可选的“退出时停止所有服务”（含进程内文件服务器）、默认菜单按组件 `IsAvailable` 生成；设置入口为面板底部 32×32 齿轮按钮。
+- 文件服务：FTP / WebDAV 为进程内服务（参考 daen-env），无需下载安装；支持启停、端口 / 监听地址 / IPv6 / 根目录、FTP 连接数 / 空闲超时 / 被动端口、WebDAV 路径前缀 / 匿名只读、多账号与按用户根目录 / 只读权限、原始 JSON 配置编辑（保存失败自动回滚）、日志查看、复制连接信息；配置与日志在数据根目录内，默认文件根在 `file-servers/{ftp,webdav}/root`。
 - 数据目录：单一根目录 + 固定 `MyEnvHome` + 整树迁移（同盘移动重试、跨盘复制、失败回滚）；旧布局首次启动自动迁移并可重试。指针位于 exe 同级，因此不会产生第二个 `MyEnvHome`；迁移时可选择让 exe 在退出后自动搬到新位置并重启，单文件发布版可用。
 - 安装体系：`InstallJobManager` 按“组件 + 版本”后台并发安装，离开页面不中断，支持暂停 / 续传 / 取消（取消会删除该任务的下载缓存，“关闭 / 移除”保留缓存）；多下载源（Nginx 官方；Java OpenJDK / Microsoft / Adoptium；Node.js 官方；MySQL 仅官方 CDN；PostgreSQL 仅 EnterpriseDB 官方二进制；Redis 社区构建经 gh-proxy）；本地导入先检测版本，可选“复制到安装目录”或“直接使用原目录”；下载后核对程序文件版本；分段并发下载（最多 8 连接）+ `.part` 续传 + 停滞重试 + 单连接回退。版本数超过 5 个的语言（当前为 Java、Node.js）在安装页使用倒序分页、版本号搜索与已安装 / 未安装筛选。
 - Nginx：安装、启停、端口修改与冲突进程识别、配置编辑（include 递归发现、格式化、`nginx -t` + reload）、错误 / 访问日志、卸载、中文安装目录启动、进程重命名。
@@ -697,6 +716,9 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - Nginx 中文路径曾被误判为“完全不支持”，真实限制只是中文绝对路径传给 `-p` 参数；把安装目录设为工作目录、传相对参数即可。
 - 旧配置编辑用 ContentDialog 承载 RichEditBox 会滚动回弹；独立 Window 内用 Grid 星号行承载即可避免对话框自适应尺寸影响。
 - 托盘菜单用 PopupMenu 模式时不触发 `Click`、只执行 Command，且会转成旧式 Win32 菜单；必须用 SecondWindow。
+
+- FTP / WebDAV 默认监听 `127.0.0.1`、默认账号 `admin / admin`，密码以明文保存在数据根目录 `config/*.json`（Basic / FTP 认证需要明文校验）；WebDAV 绑定非本机地址可能受 Windows URL ACL 限制需要管理员权限（第五十五轮）。
+- 进程内文件服务器（FTP / WebDAV）没有独立安装版本，不进入 `installed-services.json` 和安装页；菜单开关 / 排序仍统一由 `EnabledServiceIds` / `ServiceOrder` 管理。
 
 ## 待办事项
 

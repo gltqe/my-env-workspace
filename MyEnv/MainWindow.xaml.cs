@@ -25,7 +25,10 @@ public sealed partial class MainWindow : Window
     private const string OverviewTag = "overview";
     private const string DownloadsTag = "downloads";
     private const string SettingsTag = "settings";
-    private const string ServicesGroupTitle = "服务";
+    // 左侧菜单分组：数据库（MySQL / PostgreSQL / Redis）、Web 服务（Nginx）、文件服务（FTP / WebDAV）。
+    private const string DatabaseGroupTitle = "数据库";
+    private const string WebServerGroupTitle = "Web 服务";
+    private const string FileServerGroupTitle = "文件服务";
     private const string LanguagesGroupTitle = "语言";
 
     private readonly AppHost _host;
@@ -50,7 +53,9 @@ public sealed partial class MainWindow : Window
     private bool _stopServicesOnExitCompleted;
 
     // 菜单重建时保留顶层分组和 Java 子目录的展开状态。
-    private bool _servicesGroupExpanded = true;
+    private bool _databaseGroupExpanded = true;
+    private bool _webServerGroupExpanded = true;
+    private bool _fileServerGroupExpanded = true;
     private bool _languageGroupExpanded = true;
     private bool _javaMenuExpanded = true;
 
@@ -109,6 +114,7 @@ public sealed partial class MainWindow : Window
     {
         InstallPage page => NavigationRoute.ForInstall(page.ComponentId),
         ServicePage page => NavigationRoute.ForService(page.ComponentId),
+        FileServerPage page => NavigationRoute.ForService(page.ComponentId),
         LanguagePage page => NavigationRoute.ForLanguage(page.ComponentId),
         SettingsPage => NavigationRoute.Settings,
         _ => NavigationRoute.Overview
@@ -349,17 +355,33 @@ public sealed partial class MainWindow : Window
 
         Navigation.MenuItems.Add(CreateNavItem("概览", "\uE80F", OverviewTag));
         Navigation.MenuItems.Add(CreateGroupItem(
-            ServicesGroupTitle,
+            DatabaseGroupTitle,
             "\uE9F9",
+            ServiceCategory.Database,
             settings.ServiceOrder,
-            settings.EnabledServiceIds));
+            settings.EnabledServiceIds,
+            _databaseGroupExpanded));
+        Navigation.MenuItems.Add(CreateGroupItem(
+            WebServerGroupTitle,
+            "\uE774",
+            ServiceCategory.WebServer,
+            settings.ServiceOrder,
+            settings.EnabledServiceIds,
+            _webServerGroupExpanded));
+        Navigation.MenuItems.Add(CreateGroupItem(
+            FileServerGroupTitle,
+            "\uE8B7",
+            ServiceCategory.FileServer,
+            settings.ServiceOrder,
+            settings.EnabledServiceIds,
+            _fileServerGroupExpanded));
         Navigation.MenuItems.Add(CreateLanguageGroupItem(
             LanguagesGroupTitle,
             "\uE943",
             settings.LanguageOrder,
             settings.EnabledLanguageIds));
 
-        // 下载入口放在“语言”之后：概览 → 服务 → 语言 → 下载。
+        // 下载入口放在“语言”之后：概览 → 数据库 → Web 服务 → 文件服务 → 语言 → 下载。
         _downloadsNavItem = CreateNavItem("下载", "\uE896", DownloadsTag);
         Navigation.MenuItems.Add(_downloadsNavItem);
 
@@ -399,8 +421,10 @@ public sealed partial class MainWindow : Window
     private NavigationViewItem CreateGroupItem(
         string text,
         string glyph,
+        ServiceCategory category,
         IEnumerable<string> order,
-        IReadOnlyCollection<string> enabledIds)
+        IReadOnlyCollection<string> enabledIds,
+        bool isExpanded)
     {
         var group = new NavigationViewItem
         {
@@ -413,7 +437,8 @@ public sealed partial class MainWindow : Window
         foreach (var id in order.Where(enabledSet.Contains))
         {
             var definition = ComponentCatalog.Find(id);
-            if (definition is null || !definition.IsAvailable)
+            if (definition is null || !definition.IsAvailable ||
+                definition.Kind != ComponentKind.Service || definition.Category != category)
             {
                 continue;
             }
@@ -427,7 +452,7 @@ public sealed partial class MainWindow : Window
             });
         }
 
-        group.IsExpanded = _servicesGroupExpanded;
+        group.IsExpanded = isExpanded;
         return group;
     }
 
@@ -520,9 +545,21 @@ public sealed partial class MainWindow : Window
                 continue;
             }
 
-            if (Equals(item.Content, ServicesGroupTitle))
+            if (Equals(item.Content, DatabaseGroupTitle))
             {
-                _servicesGroupExpanded = item.IsExpanded;
+                _databaseGroupExpanded = item.IsExpanded;
+                continue;
+            }
+
+            if (Equals(item.Content, WebServerGroupTitle))
+            {
+                _webServerGroupExpanded = item.IsExpanded;
+                continue;
+            }
+
+            if (Equals(item.Content, FileServerGroupTitle))
+            {
+                _fileServerGroupExpanded = item.IsExpanded;
                 continue;
             }
 
@@ -579,7 +616,9 @@ public sealed partial class MainWindow : Window
                 }
 
                 var pageType = definition.Kind == ComponentKind.Service
-                    ? typeof(ServicePage)
+                    ? definition.Category == ServiceCategory.FileServer
+                        ? typeof(FileServerPage)
+                        : typeof(ServicePage)
                     : typeof(LanguagePage);
                 NavigateIfNeeded(pageType, parameter);
                 break;
@@ -621,7 +660,8 @@ public sealed partial class MainWindow : Window
             case var type when type == typeof(SettingsPage):
                 SyncSelection(SettingsTag);
                 break;
-            case var type when type == typeof(ServicePage) || type == typeof(LanguagePage):
+            case var type when type == typeof(ServicePage) || type == typeof(FileServerPage) ||
+                               type == typeof(LanguagePage):
                 if (e.Parameter is ComponentPageParameter parameter)
                 {
                     SyncSelection(parameter);
@@ -1176,6 +1216,8 @@ public sealed partial class MainWindow : Window
         {
             ShowToast("正在停止所有正在运行的服务…", InfoBarSeverity.Informational);
             var failures = await _host.ServiceManager.StopAllRunningAsync();
+            // 进程内文件服务器（FTP / WebDAV）不在安装记录中，单独停止。
+            failures = failures.Concat(await _host.StopAllFileServersAsync()).ToList();
             if (failures.Count > 0)
             {
                 // 个别服务停止失败不应该阻止用户退出，记录日志后继续关闭。
