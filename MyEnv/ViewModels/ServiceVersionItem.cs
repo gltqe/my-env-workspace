@@ -46,6 +46,10 @@ public sealed partial class ServiceVersionItem : ObservableObject
     [ObservableProperty]
     public partial bool IsBusy { get; set; }
 
+    /// <summary>运行中服务的资源占用文本（CPU / 内存），由概览页定时刷新。</summary>
+    [ObservableProperty]
+    public partial string UsageText { get; set; } = string.Empty;
+
     /// <summary>端口被修改后调用，刷新列表上的端口文本。</summary>
     public void NotifyPortChanged() => OnPropertyChanged(nameof(PortText));
 }

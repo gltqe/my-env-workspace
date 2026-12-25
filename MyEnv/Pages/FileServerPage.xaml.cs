@@ -233,15 +233,14 @@ public sealed partial class FileServerPage : Page, IComponentPage
         RefreshUi();
     }
 
-    private async void LogsButton_Click(object sender, RoutedEventArgs e)
+    private void LogsButton_Click(object sender, RoutedEventArgs e)
     {
         if (_service is null)
         {
             return;
         }
 
-        var dialog = new FileServerLogDialog(_service) { XamlRoot = XamlRoot };
-        await dialog.ShowAsync();
+        FileServerLogWindow.Show(_service);
     }
 
     private void CopyConnectionInfoButton_Click(object sender, RoutedEventArgs e)

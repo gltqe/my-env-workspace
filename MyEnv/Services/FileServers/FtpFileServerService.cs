@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using MyEnv.Core;
 using MyEnv.Models;
+using MyEnv.Services;
 
 namespace MyEnv.Services.FileServers;
 
@@ -805,6 +806,9 @@ public sealed class FtpFileServerService : IFileServerService
     #region 日志与连接信息
 
     public string ReadLogTail(int maxChars) => FileServerLog.ReadTail(LogPath, maxChars);
+
+    public Task<string> ReadLogLinesAsync(int maxLines, CancellationToken cancellationToken = default) =>
+        LogTailReader.ReadLastLinesAsync(LogPath, maxLines, cancellationToken);
 
     public void ClearLog() => FileServerLog.Clear(LogPath);
 

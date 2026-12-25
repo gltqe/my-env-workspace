@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using MyEnv.Core;
 using MyEnv.Models;
+using MyEnv.Services;
 using NWebDav.Server;
 using NWebDav.Server.Http;
 using NWebDav.Server.HttpListener;
@@ -1139,6 +1140,9 @@ public sealed class WebDavFileServerService : IFileServerService
     #region 日志与连接信息
 
     public string ReadLogTail(int maxChars) => FileServerLog.ReadTail(LogPath, maxChars);
+
+    public Task<string> ReadLogLinesAsync(int maxLines, CancellationToken cancellationToken = default) =>
+        LogTailReader.ReadLastLinesAsync(LogPath, maxLines, cancellationToken);
 
     public void ClearLog() => FileServerLog.Clear(LogPath);
 

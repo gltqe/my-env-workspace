@@ -11,7 +11,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 目标框架 `net10.0-windows10.0.19041.0`（最低 Win10 1809），x64。UI 为 WinUI 3，无边框窗口 + 自定义标题栏 + NavigationView 动态二级菜单；MVVM 使用 CommunityToolkit.Mvvm 8.4.2。
 - 托盘：H.NotifyIcon.WinUI 2.5.0-beta.3 + `ContextMenuMode.SecondWindow` 承载 XAML MenuFlyout；2.4.1 在高 DPI 下会用错误缩放比例测量第二窗口，导致菜单变窄、出现滚动条，不可降级。托盘菜单项必须绑定 Command。
 - 主题：`Application.RequestedTheme` + `MicaBackdrop` / `DesktopAcrylicBackdrop`；`ThemeService` 切换材质时先清空 `SystemBackdrop` 再赋新对象。
-- 发布：`PublishSingleFile` + `SelfContained` + 资源自解压 + 压缩，输出单文件 `build\MyEnv.exe`；csproj 必须排除 `build\**`，否则运行时数据会被打进 exe。
+- 发布：`PublishSingleFile` + `SelfContained` + 资源自解压 + 压缩，输出单文件 `build\MyEnv-<版本号>.exe`（版本号由 `build.bat` 读取 `MyEnv\MyEnv.csproj` 的 `<Version>` 得到）；csproj 必须排除 `build\**`，否则运行时数据会被打进 exe。
 - 仓库：Git 根目录为工作区根；源码在 `MyEnv/`，素材在 `素材/`，脚本与文档在根目录；`build/`、`MyEnv/bin|obj`、`.tmp/`、`.trash/`、`AGENTS.local.md` 不提交。`.gitignore` 不写 `services/`、`languages/`，避免大小写不敏感误伤源码目录。
 - 数据：只配置一个“数据根目录”，默认 exe 同级 `MyEnvHome`；`config/cache/logs/services/languages` 固定派生。自定义根目录记录在 exe 同级 `data-root.json`（旧版 `MyEnvHome\data-root.json` 启动时自动升级并清理），避免出现第二个只剩指针的 `MyEnvHome`；切换时整树迁移，并可在用户确认后将 exe 一并迁移到新 `MyEnvHome` 的上级目录。
 - 模块化：服务 / 语言分别通过 `IServiceModule` / `ILanguageModule` 注册表分发，`ServiceManager` / `LanguageManager` 只做通用编排；MySQL 版本差异由 `IMySqlVersionPolicy` 按主版本处理；PostgreSQL 通过独立 `PostgreSqlService` 封装 initdb、postgres / pg_ctl / psql 命令；配置高亮、配置发现、格式化、配置编辑服务均走策略 / 注册表。
@@ -72,6 +72,38 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 | `Dialogs/*` | 配置编辑窗口、本地导入确认、日志查看器、通用数据库初始化设置（`DatabaseInstallSettingsDialog`）、通用 ASCII 路径选择（`AsciiInstallPathDialog`）、MySQL / PostgreSQL 常用配置窗口、密码生成确认 |
 | `ViewModels/*` | 版本列表项、安装进度、配置文件列表项、菜单设置项 |
 | `MainWindow` | 导航、标题栏、托盘、快捷键、关闭行为、主题协调 |
+
+## 最新变更（第五十八轮，2026-12-25）
+
+**GitHub 代理改为 gh-proxy.org 四线路可选，默认主线路**
+
+- `Models/DownloadProxy.cs`：`DownloadProxyCatalog.All` 由 1 条扩展为 4 条，顺序为 `gh-proxy.org`（默认，ID 仍为 `gh-proxy`，兼容老设置）→ `v4.gh-proxy.org`（`gh-proxy-v4`）→ `v6.gh-proxy.org`（`gh-proxy-v6`）→ `cdn.gh-proxy.org`（`gh-proxy-cdn`）；设置页原下拉框自动列出全部线路，`NormalizeId` 遇空/未知 ID 回落第一条。
+- `Models/AppSettings.cs`：注释更新为多条线路，默认值不变（主线路）。
+- `Pages/SettingsPage.xaml`：代理说明补充“多线路可选、第一条为默认”。
+- 文档：README / README_EN 中 `gh-proxy.com` 更新为 `gh-proxy.org` 与四线路说明；代理显示名由 `gh-proxy` 改为域名（如 `github.com · gh-proxy.org`）。
+
+## 最新变更（第五十七轮，2026-12-24）
+
+**发布 exe 文件名带版本号；当前版本 0.0.2**
+
+- **`build.bat`**：不再输出固定名 `build\MyEnv.exe`，改为从 `MyEnv\MyEnv.csproj` 的 `<Version>` 读取版本号，输出 `build\MyEnv-<版本号>.exe`（版本号前不加 `v`，当前为 `build\MyEnv-0.0.2.exe`）；运行中检测改为检查该带版本号的文件名；版本号只在 csproj 一处维护。
+- **修复改 exe 名后无法启动**：WinUI 单文件发布运行时按 exe 文件名查找同名 PRI，重命名 exe 后 `MainWindow` XAML 解析失败；`build.bat` 发布时传 `-p:ProjectPriFileName=MyEnv-<版本号>.pri` 让 PRI 与 exe 同名，并在发布前清理 `MyEnv\bin\x64\Release` 下残留的旧 `*.pri`（否则会被一起打进包）。
+- **版本号规则**：除非用户明确要求修改，否则版本号永不修改；本次按用户要求将 `MyEnv.csproj` 的 `<Version>` 由 `1.0.0` 改为 `0.0.2`（`app.manifest` 的 assemblyIdentity 同步为 `0.0.2.0`），并新建 `updateLog/0.0.2_zh_cn.md`、`updateLog/0.0.2_en_us.md`。
+- **规则**：`AGENTS.md` 明确版本号定义位置、产物命名规则与"未明确要求永不修改"规则。
+- **文档**：`README.md`、`README_EN.md` 更新发布版文件名说明。
+- **验证**：已验证 `build.bat` 完整发布成功，`build\MyEnv-0.0.2.exe` 能正常启动（日志出现“已应用外观”）。
+
+## 最新变更（第五十六轮，2026-12-20）
+
+**用户管理修复、文件服务日志独立窗口、概览快捷启动与资源占用**
+
+- **FTP / WebDAV 用户管理优化**：修复 `FileServerUsersDialog` 构造时先选中账号再 `ClearEditor()` 导致“列表选中 admin 但右侧编辑区为空、看不到密码”的问题；改为打开即加载选中账号，新增 `ViewModels/FileServerUserItem`（列表项显示管理员徽标与摘要），支持管理员提示、新增模式标题 / 取消新增、保存后定位账号、删除后自动选中下一个。
+- **文件服务日志独立窗口**：删除原 `FileServerLogDialog`（已备份到 `.trash/MyEnv/Dialogs/`），新增 `Dialogs/FileServerLogWindow`（独立可拖动 / 可最大化 / 可调整大小窗口，与 `LogViewerWindow` 同款自定义标题栏，接入主题与主窗口退出关闭）；默认开启“实时刷新”，可选择显示行数、立即刷新、清空日志、打开日志目录，并保持“停在底部则跟随新日志、否则保留滚动位置”。`IFileServerService` 新增 `ReadLogLinesAsync(int maxLines, CancellationToken)` 实时读取接口（基于 `LogTailReader` 共享读取）。
+- **概览页快捷启动**：`AppSettings` 新增 `QuickLaunchServiceIds`（持久化已固定的已安装服务记录 Id，`NormalizeSettings` 去重清洗）；新增 `QuickLaunchDialog` 管理勾选、`ViewModels/QuickLaunchItem` 展示状态 / 资源占用 / 启停按钮 / 管理入口 / 移除；概览页可一键启动停止（沿用 `ElevationService` 权限检查），卸载后残留 Id 自动忽略。
+- **概览页资源占用**：新增 `Core/ServiceResourceMonitor`（按进程名 + 安装目录归属，使用两次采样差值计算 CPU 占用、工作集合计内存，支持 Nginx / PostgreSQL 多进程）；`ServiceManager.GetProcessName` 暴露进程名；`FileSystemHelper.CalculateDirectorySizeAsync` 异步统计 MyEnvHome 目录大小（忽略无权限目录与重解析点，概览页按 15 秒节流、手动刷新强制重算）。概览页新增 CPU / 内存 / MyEnvHome 磁盘三张资源卡片，运行中服务与快捷启动项也显示单实例 CPU / 内存占用；概览统计与运行列表文本均通过小问号提示说明。
+- **文档**：`README.md`、`README_EN.md` 更新概览与文件服务功能说明。
+- **验证**：`dotnet build MyEnv/MyEnv.csproj -c Debug -p:Platform=x64 --nologo -v minimal` 通过（0 错误，仅既有 MSB3774 警告）。
+- **待人工验证**：打开用户管理即显示 admin 密码、新增 / 取消新增 / 切换账号流程；FTP 与 WebDAV 日志独立窗口拖动、最大化、实时刷新、清空；概览快捷启动添加 / 移除 / 启停与 CPU、内存、MyEnvHome 占用刷新。
 
 ## 最新变更（第五十五轮，2026-12-19）
 
@@ -477,6 +509,7 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 - 免安装单文件发布，不写系统级环境；牺牲体积换零依赖分发。
 - 托盘菜单固定使用 `SecondWindow`（XAML MenuFlyout 由透明窗口承载），菜单项必须绑定 Command；PopupMenu 模式只执行 Command 且样式是旧式 Win32，已废弃。
 - 构建 / 清理脚本放在仓库根，以 `%~dp0` 为仓库根，发布 `MyEnv\MyEnv.csproj` 到根目录 `build\`；`clean.bat` 保留 `build/MyEnvHome`，避免误删用户数据。
+- 版本号规则：除非用户明确要求修改，版本号永不修改；版本号只在 `MyEnv\MyEnv.csproj` 的 `<Version>` 维护，`build.bat` 读取后输出 `build\MyEnv-<版本号>.exe`（不加 `v` 前缀）；用户要求改版本号时在 `updateLog\` 写中英文更新日志。
 - 数据只保留一个根目录，五个子目录固定派生，便于整体备份；指针文件固定在 exe 同级 `data-root.json`，不再放在 `MyEnvHome` 内，从根上避免出现第二个只有指针的 `MyEnvHome`。切换时整树迁移，避免记录与文件分离。
 - 运行中的 exe 无法移动：需要“程序随数据一起走”时，只登记迁移计划，退出后由隐藏 PowerShell 辅助进程移动并重启；不是立即移动，也不能在应用运行时完成。单文件发布版才允许自动迁移，多文件版移动单个 exe 会丢失依赖 dll。
 - 数据迁移和 exe 迁移必须“先数据、后 exe、失败不回滚数据”：exe 调度失败只给警告，因为数据已经安全迁移；反过来先搬 exe 再搬数据失败会让程序和数据分离且无法回退。迁移前先预检 exe 目标，避免走一半才发现 exe 搬不了。
@@ -555,6 +588,8 @@ MyEnv 是一个面向 Windows 的本地开发环境管理工具，使用 WinUI 3
 
 ### 构建 / 发布
 - 单文件发布体积异常：`build\MyEnvHome` 位于项目目录内时会被 MSBuild 默认 glob 扫描，发布从 97 MB 膨胀到 570 MB。csproj 必须加 `<DefaultItemExcludes>$(DefaultItemExcludes);build\**</DefaultItemExcludes>`。
+- 从 csproj 用 `for /f "tokens=2 delims=<>"` 取 `<Version>` 会得到 `Version`：csproj 里该行有前导空格，而空格不在 `delims` 中会进入第一个 token；必须写成 `delims=<> `（末尾带空格）。
+- 单文件 exe 改名后启动报 `MainWindow..ctor` 的 `XamlParseException`：WinUI 单文件发布把内容解压到 `%TEMP%\.net\<exe 文件名>\<hash>\`，运行时按 exe 文件名查找同名 PRI（默认 `$(TargetName).pri` = `MyEnv.pri`）；只改输出文件名会导致找不到资源。发布时用 `-p:ProjectPriFileName=MyEnv-<版本号>.pri` 让 PRI 与改名后的 exe 同名，并在发布前删掉 `bin\x64\Release` 下残留的旧 `*.pri`（残留文件会被一并打进单文件包）。
 - 构建输出路径不同：带 `-p:Platform=x64` 输出到 `bin\x64\Debug`，普通 `dotnet build` 输出到 `bin\Debug`；测试数据只存在于对应路径。`build.bat` 固定带 x64 并用 `-o` 指定发布目录。
 - 生成图标脚本不要用无 BOM 的 UTF-8：Windows PowerShell 5.1 会按 ANSI 读取，中文注释会破坏语法并报“缺少右括号”。脚本保存为 UTF-8 with BOM 即可。
 - ICO 不能直接用 PNG 帧：`System.Drawing.Icon` / GDI+ 无法解码 PNG 压缩帧，托盘图标会渲染成彩色噪点（资源管理器可能正常，但 H.NotifyIcon 走 GDI+）。必须写 32 位 DIB（`BITMAPINFOHEADER` + BGRA 倒序 + AND 掩码）。另外 `Icon(path, 256, 256)` 可能只返回 128×128，不能拿它判断 ICO 是否包含 256 帧。

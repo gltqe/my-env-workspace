@@ -69,6 +69,10 @@ public sealed class ServiceManager
         _modules.Find(service)?.StopAsync(service)
         ?? Task.FromResult(OperationResult.Fail("该服务暂未支持停止操作。"));
 
+    /// <summary>取该服务实例对应进程名（不带扩展名），用于资源占用统计。</summary>
+    public string? GetProcessName(InstalledService service) =>
+        _modules.Find(service)?.GetProcessName(service);
+
     /// <summary>配置编辑窗口使用的保存 / 校验实现。</summary>
     public IConfigService? GetConfigService(InstalledService service) =>
         _modules.Find(service)?.GetConfigService(service);

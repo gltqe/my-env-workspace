@@ -82,6 +82,12 @@ public interface IFileServerService
 
     string ReadLogTail(int maxChars);
 
+    /// <summary>
+    /// 实时读取日志末尾若干行：以共享方式打开文件，不阻止服务继续写入，
+    /// 可在日志窗口的自动刷新定时器中反复调用。
+    /// </summary>
+    Task<string> ReadLogLinesAsync(int maxLines, CancellationToken cancellationToken = default);
+
     void ClearLog();
 
     /// <summary>对外连接 URL（如 ftp://127.0.0.1:21/ 或 http://127.0.0.1:8080/webdav/）。</summary>

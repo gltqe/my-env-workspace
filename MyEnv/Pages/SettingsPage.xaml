@@ -394,7 +394,7 @@
                             <TextBlock
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="仅在下载地址属于 GitHub（github.com、*.github.com、*.githubusercontent.com）时，把代理前缀拼接到原始地址前；Gitee、本地文件和其他地址不走代理。已开始的任务不受后续修改影响。"
+                                Text="仅在下载地址属于 GitHub（github.com、*.github.com、*.githubusercontent.com）时，把代理前缀拼接到原始地址前；Gitee、本地文件和其他地址不走代理。代理提供 gh-proxy.org、v4、v6、cdn 多条线路，可在这里自由选择，第一条为默认线路。已开始的任务不受后续修改影响。"
                                 TextWrapping="Wrap" />
                         </StackPanel>
                     </StackPanel>

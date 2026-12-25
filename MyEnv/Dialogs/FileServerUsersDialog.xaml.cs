@@ -1,22 +1,30 @@
+using System.Collections.ObjectModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using MyEnv.Core;
 using MyEnv.Models;
 using MyEnv.Services.FileServers;
+using MyEnv.ViewModels;
 
 namespace MyEnv.Dialogs;
 
 /// <summary>
 /// 文件服务器用户管理对话框（FTP / WebDAV 共用）：
-/// 左侧账号列表，右侧编辑用户名、密码、用户根目录、读写权限与启用状态。
-/// 保存 / 删除会直接写入配置文件；服务端每次登录都会重新读取当前配置，因此新登录立即生效。
+/// 左侧是账号列表，右侧编辑用户名、密码、用户根目录、读写权限与启用状态。
+/// 打开时默认选中第一个账号并立即加载到右侧编辑区；保存 / 删除直接写入配置文件，
+/// 服务端每次登录都会重新读取配置，因此新登录会话即时生效。
 /// </summary>
 public sealed partial class FileServerUsersDialog : ContentDialog
 {
     private readonly IFileServerService _service;
 
-    /// <summary>当前正在编辑的原用户名；null 表示正在新增账号。</summary>
     private string? _editingOriginalUsername;
+    private string? _previousUsernameBeforeNew;
+    private bool _isNewMode;
+    private bool _suppressSelectionChanged;
+
+    /// <summary>左侧账号列表数据源。</summary>
+    public ObservableCollection<FileServerUserItem> Users { get; } = [];
 
     public FileServerUsersDialog(IFileServerService service)
     {
@@ -25,82 +33,130 @@ public sealed partial class FileServerUsersDialog : ContentDialog
         _service = service;
         Title = $"{service.ProtocolName} 用户管理";
         IntroText.Text =
-            $"管理 {service.ProtocolName} 的登录账号与权限。密码以明文保存在配置文件 {service.ConfigPath} 中"
-            + "（FTP / HTTP Basic 认证需要明文校验），请不要把配置文件分享给他人。";
+            $"管理 {service.ProtocolName} 的登录账号与权限，账号改动会保存到 {service.ConfigPath}。";
 
+        // 打开后直接选中并加载第一个账号（默认是 admin），右侧密码等信息立即可见。
         ReloadUsers(selectUsername: null);
-        ClearEditor();
     }
 
+    /// <summary>
+    /// 重新加载左侧列表，并选中指定账号（不存在时退回第一个账号）。
+    /// 选中后立即把账号加载到右侧编辑区，避免出现“列表选中了但编辑区为空”的状态。
+    /// </summary>
     private void ReloadUsers(string? selectUsername)
     {
-        var users = _service.GetUsers();
-        UsersList.Items.Clear();
-        ListViewItem? target = null;
-        foreach (var user in users)
+        _suppressSelectionChanged = true;
+        Users.Clear();
+        foreach (var user in _service.GetUsers())
         {
-            var mode = user.CanWrite ? "读写" : "只读";
-            var state = user.Enabled ? "启用" : "停用";
-            var item = new ListViewItem
-            {
-                Content = $"{user.Username}  ·  根目录 {user.RootDirectory}  ·  {mode}  ·  {state}",
-                Tag = user
-            };
-            UsersList.Items.Add(item);
-            if (selectUsername is not null &&
-                user.Username.Equals(selectUsername, StringComparison.OrdinalIgnoreCase))
-            {
-                target = item;
-            }
+            Users.Add(new FileServerUserItem(user));
         }
 
-        UsersList.SelectedItem = target ?? UsersList.Items.FirstOrDefault();
+        FileServerUserItem? target = null;
+        if (!string.IsNullOrWhiteSpace(selectUsername))
+        {
+            target = Users.FirstOrDefault(item =>
+                item.Username.Equals(selectUsername, StringComparison.OrdinalIgnoreCase));
+        }
+
+        target ??= Users.FirstOrDefault();
+        _suppressSelectionChanged = false;
+
+        if (target is not null)
+        {
+            UsersList.SelectedItem = target;
+            LoadEditor(target.Model);
+        }
+        else
+        {
+            UsersList.SelectedItem = null;
+            EnterNewUserMode(showStatus: false);
+        }
     }
 
     private void UsersList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (UsersList.SelectedItem is ListViewItem { Tag: FileServerUser user })
+        if (_suppressSelectionChanged)
         {
-            LoadEditor(user);
+            return;
         }
-        else
+
+        if (UsersList.SelectedItem is FileServerUserItem item)
         {
-            ClearEditor();
+            LoadEditor(item.Model);
+        }
+        else if (!_isNewMode)
+        {
+            EnterNewUserMode(showStatus: false);
         }
     }
 
+    /// <summary>把已有账号加载到右侧编辑区。</summary>
     private void LoadEditor(FileServerUser user)
     {
+        _isNewMode = false;
         _editingOriginalUsername = user.Username;
+
+        var isAdmin = FileServerUtils.IsProtectedAdmin(user.Username);
+        EditorTitleText.Text = "编辑账号";
+        EditorSubtitleText.Text = isAdmin
+            ? "内置管理员账号：不允许改名和删除。"
+            : "修改账号信息后点击“保存账号”，新登录会话即时生效。";
+
         UsernameTextBox.Text = user.Username;
+        // 内置管理员不允许改名，避免启用改名后绕过“禁止删除 admin”的保护。
+        UsernameTextBox.IsEnabled = !isAdmin;
         PasswordTextBox.Text = user.Password;
         UserRootTextBox.Text = user.RootDirectory;
         CanWriteCheckBox.IsChecked = user.CanWrite;
         EnabledCheckBox.IsChecked = user.Enabled;
 
-        // 内置管理员不允许改名，避免启用改名后绕过“禁止删除 admin”的保护。
-        UsernameTextBox.IsEnabled = !FileServerUtils.IsProtectedAdmin(user.Username);
-        DeleteUserButton_Known.IsEnabled = !FileServerUtils.IsProtectedAdmin(user.Username);
+        SaveUserButton.Content = "保存更改";
+        DeleteUserButton.IsEnabled = !isAdmin;
+        CancelNewButton.Visibility = Visibility.Collapsed;
     }
 
-    private void ClearEditor()
+    /// <summary>切换到“新增账号”模式：清空编辑区、取消列表选中。</summary>
+    private void EnterNewUserMode(bool showStatus)
     {
+        _isNewMode = true;
         _editingOriginalUsername = null;
+
+        _suppressSelectionChanged = true;
+        UsersList.SelectedItem = null;
+        _suppressSelectionChanged = false;
+
+        EditorTitleText.Text = "新增账号";
+        EditorSubtitleText.Text = "填写账号信息后点击“保存账号”。";
+
         UsernameTextBox.Text = string.Empty;
         UsernameTextBox.IsEnabled = true;
         PasswordTextBox.Text = string.Empty;
         UserRootTextBox.Text = FileServerDefaults.DefaultUserRootDirectory;
         CanWriteCheckBox.IsChecked = true;
         EnabledCheckBox.IsChecked = true;
-        DeleteUserButton_Known.IsEnabled = false;
+
+        SaveUserButton.Content = "保存账号";
+        DeleteUserButton.IsEnabled = false;
+        CancelNewButton.Visibility = Visibility.Visible;
+
+        if (showStatus)
+        {
+            ShowStatus("正在新增账号，填写后点击“保存账号”。", isError: false);
+            UsernameTextBox.Focus(FocusState.Programmatic);
+        }
     }
 
     private void NewUserButton_Click(object sender, RoutedEventArgs e)
     {
-        UsersList.SelectedItem = null;
-        ClearEditor();
-        UsernameTextBox.Focus(FocusState.Programmatic);
-        ShowStatus("正在新增账号，填写后点击“保存账号”。", isError: false);
+        _previousUsernameBeforeNew = _editingOriginalUsername;
+        EnterNewUserMode(showStatus: true);
+    }
+
+    private void CancelNewButton_Click(object sender, RoutedEventArgs e)
+    {
+        ReloadUsers(_previousUsernameBeforeNew);
+        ShowStatus("已取消新增账号。", isError: false);
     }
 
     private void SaveUserButton_Click(object sender, RoutedEventArgs e)
@@ -116,7 +172,7 @@ public sealed partial class FileServerUsersDialog : ContentDialog
 
         try
         {
-            if (_editingOriginalUsername is null)
+            if (_isNewMode || _editingOriginalUsername is null)
             {
                 _service.AddUser(user);
                 ReloadUsers(user.Username.Trim());
@@ -137,13 +193,14 @@ public sealed partial class FileServerUsersDialog : ContentDialog
         }
         catch (Exception ex)
         {
+            // 保存失败时保留当前输入，方便用户直接修正。
             ShowStatus(ex.Message, isError: true);
         }
     }
 
     private void DeleteUserButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_editingOriginalUsername is null)
+        if (_isNewMode || _editingOriginalUsername is null)
         {
             ShowStatus("请先在左侧选择一个账号。", isError: true);
             return;

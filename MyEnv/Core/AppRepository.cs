@@ -406,6 +406,12 @@ public sealed class AppRepository
 
         Settings.CustomCatalogLocation = (Settings.CustomCatalogLocation ?? string.Empty).Trim();
         Settings.GitHubProxyId = DownloadProxyCatalog.NormalizeId(Settings.GitHubProxyId);
+        // 快捷启动只保存已安装服务记录的 Id；去重并清理空值，避免设置文件被手动改坏后显示异常。
+        Settings.QuickLaunchServiceIds = (Settings.QuickLaunchServiceIds ?? [])
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
         return menuCatalogMigrated;
     }
 

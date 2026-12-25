@@ -293,6 +293,12 @@ public static class AppConstants
     public const int LogViewerMinimumWidth = 720;
     public const int LogViewerMinimumHeight = 460;
 
+    // 文件服务（FTP / WebDAV）日志窗口：独立窗口，可拖动和调整大小
+    public const int FileServerLogWindowWidth = 960;
+    public const int FileServerLogWindowHeight = 640;
+    public const int FileServerLogMinimumWidth = 760;
+    public const int FileServerLogMinimumHeight = 480;
+
     // 配置编辑窗口：独立窗口，可拖动、可调整大小
     public const int ConfigEditorWindowWidth = 1100;
     public const int ConfigEditorWindowHeight = 720;
@@ -394,6 +400,9 @@ public static class AppConstants
 
     // 概览页“正在下载”卡片最多展示的任务数量；更多任务引导用户去“下载”页面查看。
     public const int OverviewDownloadItemLimit = 3;
+
+    // 概览页 MyEnvHome 磁盘占用统计间隔：遍历目录有开销，不需要跟随 5 秒刷新每次都重算。
+    public const int OverviewDiskUsageRefreshIntervalMilliseconds = 15000;
 
     // 安装页版本列表的分页大小。支持版本超过这个数量时才显示搜索、筛选和翻页工具条。
     public const int InstallVersionPageSize = 5;

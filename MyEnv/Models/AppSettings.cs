@@ -80,9 +80,18 @@ public sealed class AppSettings
     /// <summary>是否对 GitHub 地址启用下载代理（安装包和 GitHub 清单共用）。默认开启。</summary>
     public bool UseGitHubDownloadProxy { get; set; } = true;
 
-    /// <summary>选中的内置 GitHub 代理站 ID，目前只有 gh-proxy。</summary>
+    /// <summary>
+    /// 选中的 GitHub 代理线路 ID（gh-proxy.org 及其 v4 / v6 / cdn 线路），默认第一条主线。
+    /// 详情见 <see cref="DownloadProxyCatalog"/>。
+    /// </summary>
     public string GitHubProxyId { get; set; } = DownloadProxyCatalog.GhProxyId;
 
     /// <summary>本地数据格式版本；旧设置缺少该字段时默认为 0，用于触发一次性安全清理。</summary>
     public int DataSchemaVersion { get; set; }
+
+    /// <summary>
+    /// 概览页“快捷启动”固定的已安装服务记录 Id 列表（对应 InstalledService.Id）。
+    /// 服务被卸载后残留的 Id 会在刷新时自动忽略。
+    /// </summary>
+    public List<string> QuickLaunchServiceIds { get; set; } = [];
 }

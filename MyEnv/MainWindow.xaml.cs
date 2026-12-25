@@ -1241,6 +1241,7 @@ public sealed partial class MainWindow : Window
     {
         // 日志查看器、配置编辑、常用配置等独立窗口随主窗口一起关闭，否则进程会被残留在后台。
         LogViewerWindow.CloseAll();
+        FileServerLogWindow.CloseAll();
         ConfigEditorWindow.CloseAll();
         MySqlCommonConfigWindow.CloseAll();
         PostgreSqlCommonConfigWindow.CloseAll();

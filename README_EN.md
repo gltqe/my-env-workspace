@@ -16,20 +16,21 @@ MyEnv is a Windows desktop tool for managing local development environments, bui
 
 The project is also an experiment in AI-led development: most of the code, from the UI to the core logic, was written by AI, while the author defined requirements, made technical trade-offs, and handled testing and acceptance.
 
-The published build is a self-contained single-file `MyEnv.exe`. Target machines do not need the .NET runtime or the Windows App SDK runtime installed.
+The published build is a self-contained single-file `MyEnv-<version>.exe` (for example `MyEnv-0.0.2.exe`). Target machines do not need the .NET runtime or the Windows App SDK runtime installed.
 
 ## Highlights
 
 - **Install and download**: versions and download URLs come from an online JSON catalog that supports GitHub, Gitee, a custom online URL, or a local JSON file; it refreshes in the background after startup and keeps the last successful cache. Background installation supports pause / resume / cancel, resumable downloads, and parallel segmented downloads for large files; canceling cleans up the task's cached files. Languages with many versions offer version search, installed filtering, and pagination (5 per page, in catalog order).
 - **Cache retention**: keep installer caches deleted immediately, for 3 / 7 / 30 / 150 days, or forever; expired files are cleaned up in the background once at every startup, without a scheduled task.
 - **Service management**: start and stop, port conflict detection, uninstall, and multiple instances, with ports and configuration validated before starting and the install directory, setup drafts, and download cache removed on uninstall. The MySQL / PostgreSQL / Redis common configuration form opens in its own window, applies everyday settings, and restarts the running service to validate them.
+- **Overview and quick launch**: the Overview page summarizes running services and installed service / language counts, and shows CPU and memory usage of running services plus the disk space used by `MyEnvHome`. Installed services can be pinned to “Quick launch” for one-click start / stop, resource usage at a glance, or jumping to the management page.
 - **Configuration and logs**: the configuration editor supports syntax highlighting, formatting, `Ctrl+F` search, validation, and saving, and resolves `include` files for Nginx (validated with `nginx -t`); the log viewer offers selectable line counts and automatic refresh.
 - **MySQL**: runs as an ordinary user process without registering a Windows service; port, connection scope, and root password are set per version with DPAPI-encrypted passwords, and the common configuration form covers port, password, connections, character set, and similar parameters.
 - **PostgreSQL**: uses the official EnterpriseDB Windows x64 ZIPs and runs as an ordinary user process; supports initdb initialization, a custom superuser name, connection scope, DPAPI-encrypted password management, the common configuration form (including rename), and log viewing.
 - **Redis**: uses the community redis-windows build and supports start / stop, port editing, password management, configuration editing, and logs, plus a redis-cli console connected to the current instance; the common configuration form includes a port availability check and per-rule RDB snapshot rules.
-- **File services (FTP / WebDAV)**: a new “File services” group in the left menu provides in-process FTP and WebDAV servers (based on the daen-env approach with FubarDev.FtpServer and NWebDav) that need no download or installation. Supports start / stop, port / bind address / IPv6, server root directory, protocol-specific options (FTP max connections, idle timeout, passive port range; WebDAV path prefix, anonymous read-only), multiple accounts with per-user root directories and read-write / read-only permissions, raw JSON configuration editing, logs, and copying connection info. Saving while running restarts the server to validate the new configuration and automatically rolls back on failure.
+- **File services (FTP / WebDAV)**: a new “File services” group in the left menu provides in-process FTP and WebDAV servers (based on the daen-env approach with FubarDev.FtpServer and NWebDav) that need no download or installation. Supports start / stop, port / bind address / IPv6, server root directory, protocol-specific options (FTP max connections, idle timeout, passive port range; WebDAV path prefix, anonymous read-only), multiple accounts with per-user root directories and read-write / read-only permissions, raw JSON configuration editing, and copying connection info. User management selects and loads an account immediately on open and supports add / save / delete; logs open in a movable standalone window with live refresh by default, selectable line counts, clearing, and opening the log directory. Saving while running restarts the server to validate the new configuration and automatically rolls back on failure.
 - **Language environments**: Java provides three independent source menus — OpenJDK, OracleJDK, and ZuluJDK — and, like Node.js, supports multiple versions side by side and one-click switching; switching writes only the current user's `JAVA_HOME` / `PATH` and never system-level settings. Node.js bundles npm and supports one-click npm registry switching.
-- **GitHub proxy**: under Settings → Download settings, “Use GitHub proxy” is enabled by default (currently `gh-proxy.com`) and applies only to GitHub URLs. Installer downloads and GitHub-hosted catalogs share the same proxy; Gitee, local files, and other addresses connect directly.
+- **GitHub proxy**: under Settings → Download settings, “Use GitHub proxy” is enabled by default (using the `gh-proxy.org` main line by default, with `v4` / `v6` / `cdn` lines selectable in the drop-down) and applies only to GitHub URLs. Installer downloads and GitHub-hosted catalogs share the same proxy; Gitee, local files, and other addresses connect directly.
 - **On-demand administrator privileges**: write operations first probe actual read/write access without side effects. If access is denied and the app is not elevated, it asks “This operation requires administrator privileges. Restart the application as administrator?”; accepting restarts the app elevated on the same page without automatically replaying the action, while canceling UAC stays in the current instance. A non-writable data root at startup uses the same prompt flow.
 - **Appearance and integration**: light / dark / follow-system modes, Mica and Acrylic materials, system tray, global hotkey, and single-instance behavior, with feature explanations shown on hover via small question-mark icons.
 
@@ -37,7 +38,7 @@ The published build is a self-contained single-file `MyEnv.exe`. Target machines
 
 ### Use the published build
 
-1. Get `MyEnv.exe` from the Releases page or build it yourself.
+1. Get `MyEnv-<version>.exe` from the Releases page or build it yourself.
 2. Run it; no .NET runtime or Windows App SDK runtime installation is required.
 3. On first launch it creates the data root `MyEnvHome` next to the executable.
 4. Open the service or language page, install a version, then start the service or switch the environment.
@@ -53,8 +54,10 @@ Requirements:
 Double-click `build.bat` in the repository root. It publishes a Release, x64, self-contained, single-file build to:
 
 ```
-build\MyEnv.exe
+build\MyEnv-0.0.2.exe
 ```
+
+The version in the file name is read automatically from `<Version>` in `MyEnv\MyEnv.csproj` (currently `0.0.2`), so the script needs no edits.
 
 For development, run from the repository root:
 
@@ -83,7 +86,7 @@ Versions and download URLs are maintained in `catalog/download-catalog.json` in 
 
 - After startup the app refreshes the online catalog in the background. The default source is GitHub; under Settings → Download settings you can switch to Gitee, enter a custom online JSON URL, pick a local JSON file, or refresh manually.
 - If fetching fails, the last successful local cache is kept with a notice; with no cache at all, the install page offers retry or changing the catalog source.
-- With the GitHub proxy enabled, GitHub-hosted catalogs and installer URLs are prefixed with `gh-proxy.com`; Gitee, local files, and other non-GitHub addresses are not proxied.
+- With the GitHub proxy enabled, GitHub-hosted catalogs and installer URLs are prefixed with the selected `gh-proxy.org` line (`gh-proxy.org` by default, or `v4.gh-proxy.org` / `v6.gh-proxy.org` / `cdn.gh-proxy.org`); Gitee, local files, and other non-GitHub addresses are not proxied.
 - Nginx, MySQL, PostgreSQL, Redis, OpenJDK / OracleJDK / ZuluJDK, and Node.js entries all live in the same catalog; adding or removing versions requires only a catalog update, not a new program release.
 
 ## Data and configuration directories
@@ -91,7 +94,7 @@ Versions and download URLs are maintained in `catalog/download-catalog.json` in 
 By default all data is stored in `MyEnvHome` next to the executable:
 
 ```
-MyEnv.exe
+MyEnv-0.0.2.exe
 data-root.json                  # created only after moving the data root
 MyEnvHome/
 ├─ config/                      # settings and installation records
@@ -123,7 +126,7 @@ MyEnvHome/
 
 Notes:
 
-- Copying `MyEnvHome` is enough to back up or move the complete state. You can also migrate it from Settings → Data root and optionally move `MyEnv.exe` together with it.
+- Copying `MyEnvHome` is enough to back up or move the complete state. You can also migrate it from Settings → Data root and optionally move the program file (`MyEnv-<version>.exe`) together with it.
 - Installer cache retention is configured under Settings → Cache. MyEnv checks once in the background at each startup and does not stay running for cleanup. Removing cached installers never affects installed services or configuration; they can simply be downloaded again.
 - Running services must be stopped before the data root is migrated; if migration fails, the original directory is kept and remains in use.
 - Java / Node.js environment switching writes only the current user's `JAVA_HOME` and `PATH`; no system-level setting is modified. Windows always reads the system `PATH` before the user `PATH`, so other `node.exe` / `java.exe` entries you configured yourself (for example nvm link directories or other JDKs) may still win; the switch result tells you when this happens, and "Environment variable switching" below explains how to remove those entries.
